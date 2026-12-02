@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## v5.14.0 — 2026-12-02
 
 - A word is also shown as a form of other words: `var` is an adjective and the past tense of *være* (and the imperative of *vare*), so the card shows all of them, each meaning once, with one *var → være* line per base word even when it has several entries (also on cards and in saved results, which are merged when shown). Lexin's first `form_entries` results are checked even when the word has its own entry, and saved entries add the base words Lexin's first results missed (added when a result is shown, so saved results are unchanged). `sources.lexin.also_forms = false` turns it off.
 - Words no dictionary has are left out of the deck instead of becoming empty cards (only when every dictionary answered; after a timeout or error the card is kept as before) (`output.skip_not_found`, default `true`); the log, error file and run report list them, with a hint when a saved word differs only in å/æ/ø (`kjott` → *did you mean kjøtt?*). `kjott` and `unde` in the 2026-11-27 deck were such typos.
@@ -10,6 +10,8 @@
 - Database page: **Open another…** / **Create new…** database file (for example a separate one for English words; changes `dictionary_cache.path`), and **Export word list** (this search, all saved words, only words found directly, or the form index; XLSX or CSV, with Word as the first column).
 - Advanced page: **Export settings** / **Import settings…** (the imported file is checked like Save; the current one is kept as `config.backup-<date>.toml`). Excel input page: **Download template** (`Template.xlsx`, or the same five columns when it is missing).
 - Database page: searching an inflected form also says, from the form index, which saved base word it belongs to (`gikk` → *gå*); click the base word to search it.
+- Compatibility: backward-compatible minor release. Two optional settings, both on by default: `sources.lexin.also_forms` and `output.skip_not_found`. With the defaults, words no dictionary has are no longer exported as empty cards, and cards of words that are also forms of other words (`var`) gain those entries, with repeated *var → være* notes merged; re-imported notes may be reported as updated. Anki fields, model IDs, note GUIDs, the database layout and `app.api` are unchanged. The GUI server has a new `GET /media/<name>` route (plain sound or image file names from the audio and output media folders).
+- Validation: full automated test suite on a clean copy of this commit, `python main.py --check`, `git diff --check` and the flash-cards tests. A code review of the whole change (9 findings, 7 fixed; a Dictionary lookup during a run and a Skip pressed between words are left as they are). In the browser on a copy of the real database: Dictionary results for `var` (vare and være, one note each), `gå` (45 table sounds and the headword sound play), offline and not-found states, Persian, light/dark and mobile layouts; word-list export, the template download, and a live run where Skip during a Lexin lookup worked and `kjott.` was left out with *did you mean kjøtt?*.
 
 ## v5.13.0 — 2026-11-27
 
