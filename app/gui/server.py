@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 import webbrowser
 
 from app.app_config import ConfigError
@@ -44,6 +44,7 @@ class Job:
         self.progress = None
         self.stopping = False
         self.stop_file = None
+        self.skip_file = None
         self.started = time.time()
 
     def read(self):
@@ -56,8 +57,9 @@ class Job:
             if len(self.lines) > MAX_LINES:
                 del self.lines[:1000]
         self.returncode = self.process.wait()
-        if self.stop_file is not None:
-            self.stop_file.unlink(missing_ok=True)
+        for path in (self.stop_file, self.skip_file):
+            if path is not None:
+                path.unlink(missing_ok=True)
 
     @property
     def running(self):
@@ -72,6 +74,7 @@ class GuiApp:
         self.job = None
         self.lock = threading.Lock()
         self.dialog_lock = threading.Lock()
+        self.lookup_lock = threading.Lock()  # One dictionary lookup (and browser) at a time.
 
     # Tasks -----------------------------------------------------------------
     def start(self, kind, extra=()):
@@ -81,8 +84,9 @@ class GuiApp:
             command = [sys.executable, '-u', str(self.launcher), '--config', str(self.config_path), *extra]
             # Stop creates this file; main.py finishes the current step, saves and exits (see StopRequest).
             stop_file = Path(tempfile.gettempdir()) / f'anki-card-generator-stop-{self.token[:12]}-{time.time_ns()}'
+            skip_file = stop_file.with_name(stop_file.name.replace('-stop-', '-skip-'))  # Skip: the current word only.
             env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1',
-                       ANKI_CARD_GENERATOR_STOP_FILE=str(stop_file))
+                       ANKI_CARD_GENERATOR_STOP_FILE=str(stop_file), ANKI_CARD_GENERATOR_SKIP_FILE=str(skip_file))
             flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
             process = subprocess.Popen(command, cwd=self.launcher.parent, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -90,6 +94,7 @@ class GuiApp:
                                        start_new_session=os.name != 'nt')
             self.job = Job(kind, process)
             self.job.stop_file = stop_file
+            self.job.skip_file = skip_file
             threading.Thread(target=self.job.read, daemon=True).start()
             return self.job
 
@@ -107,6 +112,14 @@ class GuiApp:
         else:
             # Jobs started without a stop file (for example by projects that subclass GuiApp): Ctrl+Break / SIGINT.
             job.process.send_signal(signal.CTRL_BREAK_EVENT if os.name == 'nt' else signal.SIGINT)
+        return True
+
+    def skip(self):
+        """Leave the current word of a run out; the run goes on with the next word."""
+        job = self.job
+        if not job or not job.running or job.kind != 'run' or job.stopping or job.skip_file is None:
+            return False
+        job.skip_file.write_text('skip', encoding='utf-8')
         return True
 
     def job_state(self, since=0):
@@ -169,6 +182,80 @@ class GuiApp:
         except ValueError:
             return path.as_posix()
 
+    def choose_database(self, create):
+        """Pick another database file (or a new one) in a native dialog and use it from now on:
+        dictionary_cache.path in config.toml changes. Returns the path as written there, or None."""
+        import tkinter as tk
+        from tkinter import filedialog
+        current = self.cache().path
+        start = current.parent if current.parent.is_dir() else self.config_path.parent
+        types = [('SQLite databases', '*.sqlite3 *.sqlite *.db'), ('All files', '*.*')]
+        with self.dialog_lock:
+            root = tk.Tk()
+            try:
+                root.withdraw()
+                root.attributes('-topmost', True)
+                if create:
+                    chosen = filedialog.asksaveasfilename(parent=root, initialdir=str(start), filetypes=types,
+                                                          defaultextension='.sqlite3', confirmoverwrite=False,
+                                                          initialfile='dictionaries-new.sqlite3', title='New database')
+                else:
+                    chosen = filedialog.askopenfilename(parent=root, initialdir=str(start), filetypes=types,
+                                                        title='Open a database')
+            finally:
+                root.destroy()
+        if not chosen:
+            return None
+        return self.use_database(chosen, create)
+
+    def use_database(self, chosen, create=False):
+        from app.dictionary_cache import DictionaryCache
+        path = Path(chosen).resolve()
+        if create:
+            DictionaryCache(path).create()
+        elif not path.is_file():
+            raise ValueError(f'{path.name} does not exist')
+        else:
+            from contextlib import closing
+            with closing(sqlite3.connect(f'file:{path.as_posix()}?mode=ro', uri=True)) as check:
+                check.execute('SELECT 1 FROM results LIMIT 1')  # Not a database of this program: refuse it.
+        try:
+            value = path.relative_to(self.config_path.parent).as_posix()
+        except ValueError:
+            value = path.as_posix()
+        text = config_doc.read_text(self.config_path)
+        config_doc.save(self.config_path, [{'path': ['dictionary_cache', 'path'], 'value': value}], None,
+                        config_doc.version(text))
+        return value
+
+    MEDIA_TYPES = {'.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
+                   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+                   '.webp': 'image/webp'}
+
+    def media(self, name):
+        """(bytes, content type) of a sound or image file in the audio folder or the output media folder;
+        only plain file names with a known media extension (never a path, never SVG or HTML)."""
+        kind = self.MEDIA_TYPES.get(Path(name).suffix.lower())
+        if not kind or not name or name != Path(name).name or name.startswith('.') or '\\' in name:
+            return None
+        settings = self._settings()
+        folders = [self.resolve(settings.get('audio', {}).get('directory', 'Audio')),
+                   self.resolve(settings.get('output', {}).get('directory', 'Output')) / 'media']
+        for folder in folders:
+            path = folder / name
+            if path.is_file() and path.resolve().parent == folder.resolve():
+                return path.read_bytes(), kind
+        return None
+
+    def dictionary(self, word):
+        from app.gui.tools import lookup_word
+        with self.lookup_lock:
+            result = lookup_word(self.config_path, word)
+        settings = self._settings()
+        style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
+        result['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
+        return result
+
     def input_files(self):
         folder = self.config_path.parent
         found = []
@@ -203,10 +290,12 @@ def make_handler(app, port_holder):
         def log_message(self, *args):  # Keep the terminal for useful messages.
             pass
 
-        def _send(self, status, body, content_type='application/json'):
+        def _send(self, status, body, content_type='application/json', filename=None):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type', content_type + '; charset=utf-8')
+            if filename:
+                self.send_header('X-Filename', filename)
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'max-age=86400' if content_type == 'font/ttf' else 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
@@ -242,6 +331,13 @@ def make_handler(app, port_holder):
                 if not path or not path.is_file():
                     return self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found'})
                 return self._send(HTTPStatus.OK, path.read_bytes(), 'font/ttf')
+            if route.startswith('/media/'):
+                # Pronunciations and images a dictionary result plays or shows (the Dictionary page).
+                # Plain GET without the token, like the fonts: <audio> cannot send headers.
+                found = app.media(unquote(route[len('/media/'):]))
+                if found is None:
+                    return self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found'})
+                return self._send(HTTPStatus.OK, *found)
             if route == '/' or route.startswith('/static/'):
                 name = 'index.html' if route == '/' else route[len('/static/'):]
                 if name not in STATIC_FILES:
@@ -340,6 +436,34 @@ def make_handler(app, port_holder):
                         return self._send(HTTPStatus.OK, {'before': before, 'after': after})
                 if self.path == '/api/stop':
                     return self._send(HTTPStatus.OK, {'stopped': app.stop()})
+                if self.path == '/api/skip':
+                    return self._send(HTTPStatus.OK, {'skipped': app.skip()})
+                if self.path == '/api/settings/export':
+                    from app.gui.tools import export_settings
+                    return self._send(HTTPStatus.OK, export_settings(app.config_path), 'application/toml',
+                                      f'{app.config_path.stem}-{time.strftime("%Y-%m-%d")}.toml')
+                if self.path == '/api/settings/import':
+                    if app.job and app.job.running:
+                        return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
+                    from app.gui.tools import import_settings
+                    return self._send(HTTPStatus.OK, {'backup': import_settings(app.config_path, body.get('text'))})
+                if self.path == '/api/template':
+                    from app.gui.tools import XLSX, template_bytes
+                    return self._send(HTTPStatus.OK, template_bytes(app.launcher.parent), XLSX, 'Template.xlsx')
+                if self.path == '/api/db/export':
+                    from app.gui.tools import word_list
+                    status = body.get('status') or None
+                    if status not in (None, 'found', 'indirect', 'offline', 'not_found'):
+                        raise ValueError('Unknown status filter')
+                    data, name, kind = word_list(app.cache(), body.get('scope'), body.get('format', 'xlsx'),
+                                                 str(body.get('q') or ''), body.get('source') or None, status)
+                    return self._send(HTTPStatus.OK, data, kind, name)
+                if self.path == '/api/db/choose':
+                    if app.job and app.job.running:
+                        return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
+                    return self._send(HTTPStatus.OK, {'path': app.choose_database(bool(body.get('create')))})
+                if self.path == '/api/dictionary':
+                    return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or '')))
                 if self.path == '/api/browse':
                     kind = body.get('kind')
                     if kind not in ('input', 'style'):

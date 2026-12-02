@@ -28,6 +28,8 @@ NOTE = '<div class="lexin-form-note">gikk → <b>gå</b></div>'
 GAA = entry('gå', 'go, walk', ['å gå', 'går', 'gikk', 'har gått'])
 GAA2 = entry('gå', 'leave', ['å gå', 'går', 'gikk', 'har gått'])
 HUS = entry('hus', 'house', ['et hus', 'huset', 'husene'])
+VARE = entry('være', 'be', ['å være', 'er', 'var', 'har vært'])
+VAR = entry('var', 'careful', ['var', 'vart', 'vare'])
 
 
 def docs(*raws):
@@ -216,10 +218,34 @@ class OfflineLookupTests(unittest.TestCase):
                     self.assertEqual(content, '')
                     self.assertEqual(ctx.dictionary_cache.search('gikk')['total'], 0)  # Errors are not saved.
 
+    def test_a_headword_also_shows_saved_words_it_is_a_form_of_without_repeats(self):
+        self.data['sources']['lexin']['offline_forms'] = False  # Lexin is asked; its "var" is the adjective.
+        ctx = self.context()
+        ctx.dictionary_cache.put('k', 'lexin', 'være', VARE, '', docs('<ul>v</ul>'), [])
+        with patch.object(ctx, '_lexin', return_value=clean_entry(VAR)):
+            content = ctx.lexin('var', 1)
+        self.assertIn('careful', content)  # The adjective "var" itself.
+        self.assertIn('var → <b>være</b>', content)  # And the past tense of "være".
+        self.assertEqual(content.count('>be<'), 1)
+        self.assertTrue(ctx.last_other_bases)
+        saved = ctx.dictionary_cache.search('var')['rows']
+        self.assertEqual(ctx.dictionary_cache.entry(saved[0]['key'])['content'], clean_entry(VAR))  # Added when shown.
+        again = self.context()
+        with patch.object(again, '_lexin', return_value=clean_entry(VAR) + '<div class="lexin-form-note">var → <b>være</b></div>'
+                          + clean_entry(VARE)):
+            again.dictionary_cache.delete_keys([saved[0]['key']])
+            content = again.lexin('var', 1)
+        self.assertEqual(content.count('>be<'), 1)  # Lexin already showed "være": not repeated.
+        self.data['sources']['lexin']['also_forms'] = False
+        off = self.context()
+        off.dictionary_cache.delete_keys([r['key'] for r in off.dictionary_cache.search('var')['rows']])
+        with patch.object(off, '_lexin', return_value=clean_entry(VAR)):
+            self.assertNotIn('være', off.lexin('var', 1))
+
     def test_offline_forms_can_be_turned_off(self):
         ctx = self.context()
         ctx.dictionary_cache.put('k', 'lexin', 'gå', GAA, '', docs('<ul>a</ul>'), [])
-        self.data['sources']['lexin']['offline_forms'] = False
+        self.data['sources']['lexin'].update(offline_forms=False, also_forms=False)
         with patch.object(ctx, '_lexin', return_value='<p>online</p>') as online:
             self.assertEqual(ctx.lexin('gikk', 1), '<p>online</p>')
         online.assert_called_once()

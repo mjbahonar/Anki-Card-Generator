@@ -33,14 +33,19 @@ MARKERS = {'å': 'verb', 'en': 'noun:masculine', 'ei': 'noun:feminine', 'et': 'n
 def split_lookup(text, language='no'):
     """("en skål!", "no") -> ("skål", "noun:masculine"): the word to look up and what its marker says.
 
-    A trailing "!" is always dropped. Markers are read only for Norwegian (no/nb/nn) and only
-    when a word follows them. They never filter results: every meaning of the word is shown."""
-    words = ' '.join(str(text).split()).rstrip('!').strip()
+    A final "!" or "." is always dropped, except the dots of an abbreviation ("f.eks.", "bl.a.").
+    Markers are read only for Norwegian (no/nb/nn) and only when a word follows them, so a marker
+    typed alone ("en", "å") is looked up as itself. They never filter results: every meaning is shown."""
+    written = ' '.join(str(text).split())
+    words = written.rstrip('!.').strip()
+    kept = written.rstrip('!').strip()
+    if '.' in kept.rsplit(' ', 1)[-1].rstrip('.'):  # An abbreviation ("f.eks.") keeps its final dot.
+        words = kept
     if language in ('no', 'nb', 'nn'):
         first, _, rest = words.partition(' ')
         if rest.strip() and first.casefold() in MARKERS:
             return rest.strip(), MARKERS[first.casefold()]
-    return words or str(text).strip(), None
+    return words or written or str(text).strip(), None
 
 
 def inflected_forms(entry_html):
@@ -84,6 +89,28 @@ def form_note(word, base):
     """Short line above an entry found through an inflected form, e.g. "gikk → gå"."""
     return ('<div class="lexin-form-note">' + html.escape(str(word)) + ' → <b>' + html.escape(base)
             + '</b></div>')
+
+
+FORM_NOTE = re.compile(r'<div class="lexin-form-note">.*?<b>(.*?)</b></div>', re.S)
+
+
+def merge_form_notes(content):
+    """One "var → være" line per base word: entries of a base word that came with their own copy of the
+    note (several meanings, or added from the saved entries later) are moved under its first note."""
+    parts = FORM_NOTE.split(content or '')
+    if len(parts) < 5:  # Fewer than two notes.
+        return content
+    groups = {}  # Base word -> indices of its notes in parts, in order of first appearance.
+    for i in range(1, len(parts), 2):
+        groups.setdefault(html.unescape(parts[i]).strip().casefold(), []).append(i)
+    if all(len(indices) == 1 for indices in groups.values()):
+        return content
+    notes = [match.group(0) for match in FORM_NOTE.finditer(content)]
+    out = [parts[0]]
+    for indices in groups.values():
+        out.append(notes[(indices[0] - 1) // 2])
+        out.extend(parts[i + 1] for i in indices)
+    return ''.join(out)
 
 
 def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None):
@@ -216,11 +243,13 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
                              audio_directory=None, copy_to=None, timeout_seconds=20,
                              verbose=True, on_error=None, remaining_timeout=None, variant='bokmal',
                              table_audio=False, on_table_media=None, audio_cache=True, table_fallback=None, on_entry=None,
-                             table_cached_fallback=None, max_entries=2, on_not_found=None, form_entries=0):
+                             table_cached_fallback=None, max_entries=2, on_not_found=None, form_entries=0,
+                             also_forms=False):
     """Inspect only the first max_entries results; return exact matches and one headword sound.
 
     Without an exact headword, the first form_entries results are checked for the typed word in
     their inflection tables (an inflected form); those entries are returned with a short note.
+    With also_forms they are checked even when there is one ("var" is also the past of "være").
     on_not_found() is called only when Lexin answered and the word is definitely absent:
     the page says "Ingen treff" or no inspected result matches as a headword or form.
     Timeouts and other failures go to on_error instead."""
@@ -265,16 +294,19 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
             if any(normalize_headword(text) == wanted for text in texts):
                 exact.append(index)
         matches = [(index, None) for index in exact]
-        if not matches and form_entries:
+        if form_entries and (also_forms or not matches):
             for index in range(min(form_entries, entries.count())):
+                if index in exact:
+                    continue
                 entry = entries.nth(index)
                 lemmas = entry.locator(lemma_selector)
                 if lemmas.count() and wanted in inflected_forms(entry.inner_html()):
                     grunnform = lemmas.first.locator('.grunnform')
                     base = (grunnform.first.inner_text() if grunnform.count() else lemmas.first.inner_text()).strip()
-                    matches.append((index, base))
-            if matches:
-                log(f'[LEXIN] {word!r} is an inflected form of ' + ', '.join(sorted({b for _, b in matches})))
+                    if normalize_headword(base) != wanted:
+                        matches.append((index, base))
+            if any(base for _, base in matches):
+                log(f'[LEXIN] {word!r} is an inflected form of ' + ', '.join(sorted({b for _, b in matches if b})))
         for index, base in matches:
             page.set_default_timeout(timeout_ms())
             entry = entries.nth(index)

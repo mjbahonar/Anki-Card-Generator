@@ -240,6 +240,43 @@ class DatabaseEndpointTests(ServerTests):
         self.assertEqual(self.request('POST', '/api/run', {'kind': 'refresh_word', 'word': ' '})[0], 400)
 
 
+class DownloadEndpointTests(ServerTests):
+    def test_downloads_need_the_token_and_name_their_file(self):
+        from unittest.mock import Mock
+        from app.dictionary_cache import DictionaryCache
+        self.assertEqual(self.request('POST', '/api/settings/export', {}, token=False)[0], 403)
+        status, data = self.request('POST', '/api/settings/export', {})
+        self.assertEqual((status, data), (200, self.path.read_bytes()))
+        status, data = self.request('POST', '/api/template', {})
+        self.assertEqual((status, data[:2]), (200, b'PK'))  # An .xlsx file.
+        DictionaryCache(self.path.parent / 'Cache' / 'dictionaries.sqlite3').put('k1', 'lexin', 'hus', '<p>house</p>', '', [], [])
+        status, data = self.request('POST', '/api/db/export', {'scope': 'all', 'format': 'csv'})
+        self.assertEqual(status, 200)
+        self.assertIn('hus', data.decode('utf-8-sig'))
+        self.assertEqual(self.request('POST', '/api/db/export', {'scope': 'all', 'format': 'exe'})[0], 400)
+        self.app.job = Mock(running=True)
+        self.assertEqual(self.request('POST', '/api/settings/import', {'text': self.path.read_text(encoding='utf-8')})[0], 409)
+        self.assertEqual(self.request('POST', '/api/db/choose', {'create': True})[0], 409)
+        self.app.job = None
+        self.assertEqual(self.request('POST', '/api/settings/import', {'text': 'broken = ['})[0], 400)
+
+
+class MediaEndpointTests(ServerTests):
+    def test_media_serves_only_sound_and_image_files_from_their_folders(self):
+        import tomllib as toml
+        settings = toml.loads(self.path.read_text(encoding='utf-8'))
+        audio = self.path.parent / settings['audio']['directory']
+        audio.mkdir(parents=True, exist_ok=True)
+        (audio / 'lexin_no_gå_1.mp3').write_bytes(b'ID3 sound')
+        (audio / 'notes.svg').write_bytes(b'<svg/>')
+        status, data = self.request('GET', '/media/lexin_no_g%C3%A5_1.mp3', token=False)
+        self.assertEqual((status, data), (200, b'ID3 sound'))
+        for bad in ('/media/notes.svg', '/media/..%2Fconfig.toml', '/media/missing.mp3', '/media/%2E%2E%5Cx.mp3'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.request('GET', bad, token=False)[0], 404)
+        self.assertEqual(self.request('GET', '/media/lexin_no_g%C3%A5_1.mp3', host='evil.example:80')[0], 403)
+
+
 class StringsTests(unittest.TestCase):
     def test_persian_covers_every_string_and_setting_with_the_same_placeholders(self):
         import re

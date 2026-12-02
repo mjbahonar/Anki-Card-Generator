@@ -18,6 +18,7 @@ const ICONS = {
   output: '<path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   appearance: '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 21a2.5 2.5 0 0 1 0-5h2a3 3 0 0 0 3-3"/>',
   advanced: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  dictionary: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/><circle cx="11.5" cy="9.5" r="3"/><path d="m14 12 2.5 2.5"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   other: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
 };
@@ -111,6 +112,29 @@ async function api(method, url, body) {
   return data;
 }
 
+async function download(url, body, fallbackName) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST', headers: { 'X-GUI-Token': state.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+  } catch {
+    throw { status: 0, error: t('error.network') };
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw { status: response.status, error: data.error || response.statusText };
+  }
+  const name = response.headers.get('X-Filename') || fallbackName;
+  const link = el('a', { href: URL.createObjectURL(await response.blob()), download: name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  return name;
+}
+
 function banner(kind, text) {
   const node = $('#banner');
   node.hidden = !text;
@@ -153,6 +177,7 @@ async function load(keepBanner = false) {
   document.documentElement.lang = state.lang;
   document.title = t('app.title') + ' — ' + t('app.subtitle');
   document.querySelectorAll('[data-t]').forEach((node) => { node.textContent = t(node.dataset.t); });
+  document.querySelectorAll('[data-t-title]').forEach((node) => { node.title = t(node.dataset.tTitle); });
   document.querySelectorAll('[data-t-label]').forEach((node) => { node.setAttribute('aria-label', t(node.dataset.tLabel)); });
   $('#version').textContent = 'v' + info.app_version;
   $('#config-path').textContent = info.config_path;
@@ -161,7 +186,7 @@ async function load(keepBanner = false) {
   $('#language-picker').hidden = info.languages.length < 2;
 
   state.schema = info.schema;
-  info.schema.tabs.push({ id: 'database', groups: [] }); // Cache browser; not part of config.toml.
+  info.schema.tabs.push({ id: 'dictionary', groups: [] }, { id: 'database', groups: [] }); // Not part of config.toml.
   state.fields.clear(); state.baseline.clear(); state.values.clear(); state.invalid.clear();
   for (const tab of info.schema.tabs) for (const group of tab.groups) for (const field of group.fields) {
     const key = dotted(field.path);
@@ -238,9 +263,12 @@ function renderPage() {
   $('#page-title').textContent = t('tab.' + tab.id, {}, humanize(tab.id));
   $('#page-desc').textContent = t('tab.' + tab.id + '.desc', {}, '');
   const page = $('#page');
+  document.querySelector('.content')?.classList.toggle('content-wide', tab.id === 'dictionary');
   if (tab.id === 'dictionaries') page.replaceChildren(renderSources(tab));
   else if (tab.id === 'database') page.replaceChildren(renderDatabase());
-  else page.replaceChildren(...tab.groups.map(renderGroup));
+  else if (tab.id === 'dictionary') page.replaceChildren(renderDictionary());
+  else page.replaceChildren(...tab.groups.map(renderGroup),
+    ...(tab.id === 'input' ? [renderTemplateCard()] : tab.id === 'advanced' ? [renderSettingsFile()] : []));
 }
 
 function renderGroup(group) {
@@ -495,6 +523,325 @@ function renderDecks(group) {
       others.map(renderField)));
 }
 
+// ---------------------------------------------------------------- extra cards
+function renderTemplateCard() {
+  const button = el('button', { class: 'btn', text: t('template.download'), onclick: async () => {
+    button.disabled = true;
+    try { await download('/api/template', {}, 'Template.xlsx'); } catch (e) { banner('error', e.error); } finally { button.disabled = false; }
+  } });
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' }, el('h2', { text: t('template.title') })),
+    el('div', { class: 'card-body' }, el('div', { class: 'field' },
+      el('div', { class: 'cache-row' }, button),
+      el('div', { class: 'field-help', text: t('template.desc') }))));
+}
+
+function renderSettingsFile() {
+  const exportButton = el('button', { class: 'btn', text: t('settings.export'), onclick: async () => {
+    try { await download('/api/settings/export', {}, 'config.toml'); } catch (e) { banner('error', e.error); }
+  } });
+  const picker = el('input', { type: 'file', accept: '.toml,text/plain', hidden: true });
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    if (dirtyCount() && !(await confirmBox(t('confirm.reload')))) return;
+    if (!(await confirmBox(t('settings.import_confirm', { name: file.name })))) return;
+    try {
+      const result = await api('POST', '/api/settings/import', { text: await file.text() });
+      await load(true);
+      banner('ok', t('settings.imported', { backup: result.backup }));
+    } catch (e) { banner('error', e.status === 409 ? t('error.busy') : e.error); }
+  });
+  const importButton = el('button', { class: 'btn', text: t('settings.import'), disabled: state.job.running,
+    onclick: () => picker.click() });
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' }, el('h2', { text: t('settings.title') })),
+    el('div', { class: 'card-body' }, el('div', { class: 'field' },
+      el('div', { class: 'cache-row' }, exportButton, importButton, picker),
+      el('div', { class: 'field-help', text: t('settings.desc') }))));
+}
+
+// ---------------------------------------------------------------- dictionary tab
+function savedSearches() {
+  try {
+    const list = JSON.parse(localStorage.getItem('dict.recent') || '[]');
+    return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : [];
+  } catch { return []; }
+}
+const dict = { q: '', result: null, loading: false, recent: savedSearches() };
+const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
+// Inside a result sheet: the card style, plus clickable pronunciation buttons.
+const PAPER_CSS = `:host { display: block; }
+  .lexin-form-play { cursor: pointer; transition: background .15s, color .15s, border-color .15s, transform .1s; }
+  .lexin-form-play:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .lexin-form-play:active { transform: scale(.94); }
+  .lexin-form-play.playing { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .gt-container { background: var(--panel) !important; max-width: none !important; margin: 0 0 16px !important; padding: 18px 22px !important;
+    border: 1px solid var(--line) !important; border-radius: 18px !important; box-shadow: var(--shadow) !important; }
+  .gt-container:last-child { margin-bottom: 0 !important; }
+  .lexin-form-note { margin-top: 6px !important; }
+  img { max-width: 100%; height: auto; }
+  .lexin-content { font-size: 15px; line-height: 1.55; }
+  .lexin-content dt { color: var(--muted) !important; font-size: 11.5px !important; letter-spacing: .02em; }
+  .lexin-content dt span + span { text-transform: uppercase; font-size: 10.5px; letter-spacing: .06em; opacity: .85; }
+  .lexin-content dd[lang="en"] { color: var(--muted); }
+  .lexin-content dd[lang="en"] b { color: var(--text); font-size: 1.08em; }
+  .lexin-content .grunnform { font-size: 1.35em; font-weight: 750; color: var(--accent); font-family: Georgia, "Times New Roman", serif; }
+  .lexin-content .pronunciation { color: var(--muted); margin-inline-start: 6px; }
+  .lexin-content hr { border-top-color: var(--line) !important; opacity: .8; }
+  /* Inflection tables: rounded, quiet headers, each form a chip with its own play button. */
+  .lexin-content .dictionary-ordbank { margin: 14px 0 !important; }
+  .lexin-content table { border-collapse: separate !important; border-spacing: 0; min-width: 420px; font-size: 14px !important;
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--panel-2); margin-bottom: 10px; }
+  .lexin-content th, .lexin-content td { border: 0 !important; border-inline-end: 1px solid var(--line) !important;
+    border-bottom: 1px solid var(--line) !important; padding: 8px 12px !important; }
+  .lexin-content tr > :last-child { border-inline-end: 0 !important; }
+  .lexin-content tbody tr:last-child > *, .lexin-content table > tr:last-child > * { border-bottom: 0 !important; }
+  .lexin-content th { background: color-mix(in srgb, var(--accent) 7%, var(--panel)) !important; color: var(--muted);
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .lexin-content td { background: var(--panel); font-weight: 600; color: var(--text); }
+  .lexin-content td > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .lexin-content td em { font-weight: 400; color: var(--muted); }
+  .lexin-content td.dict-current { background: var(--accent-soft); color: var(--accent); }
+  .lexin-content td.dict-current em { color: inherit; opacity: .8; }
+  .lexin-form-play { width: 28px !important; min-height: 28px !important; height: 28px; margin: 0 !important; font-size: 11px !important;
+    border-color: var(--line) !important; color: var(--muted) !important; background: var(--panel) !important; flex: none; }
+  .lexin-form-play:hover { border-color: var(--accent) !important; color: var(--accent) !important; background: var(--accent-soft) !important; }
+  .lexin-form-play.playing { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--accent-text) !important; }
+  /* The word and its forms in examples. */
+  mark.dict-hit { background: none; color: var(--accent); font-weight: 650; }
+  mark.dict-hit.self { background: var(--accent-soft); border-radius: 5px; padding: 0 3px; font-weight: 750; }
+  @media (max-width: 600px) {
+    .gt-container { padding: 14px 12px !important; }
+    .lexin-content dt span + span { text-transform: none; letter-spacing: 0; font-size: 11px; }
+    .lexin-content table { min-width: 340px; font-size: 13px !important; }
+    .lexin-content th, .lexin-content td { padding: 6px 8px !important; }
+  }`;
+let dictPlayer = null;
+const DARK = matchMedia('(prefers-color-scheme: dark)');
+DARK.addEventListener('change', () => document.querySelectorAll('.dict-paper').forEach((paper) =>
+  paper.shadowRoot?.querySelector('.dict-sheet')?.classList.toggle('nightMode', DARK.matches)));
+
+const mediaUrl = (name) => '/media/' + encodeURIComponent(name);
+
+function playSound(src, button) {
+  if (dictPlayer) { dictPlayer.audio.pause(); dictPlayer.button?.classList.remove('playing'); }
+  const audio = new Audio(src);
+  dictPlayer = { audio, button };
+  button?.classList.add('playing');
+  const done = () => { button?.classList.remove('playing'); if (dictPlayer?.audio === audio) dictPlayer = null; };
+  audio.addEventListener('ended', done);
+  audio.addEventListener('error', done);
+  audio.play().catch(done);
+}
+
+// Dictionary HTML on its own sheet: shadow DOM keeps the card style apart from the page. Scripts and
+// event attributes are removed (the page's security policy would block them anyway); sounds and
+// images point to /media/.
+// Forms in an entry's inflection tables, without the "å", "har" and "!" around them.
+function tableForms(entry) {
+  const forms = new Set();
+  entry.querySelectorAll('td span').forEach((span) => {
+    if (span.closest('button')) return;
+    const copy = span.cloneNode(true);
+    copy.querySelectorAll('em').forEach((em) => em.remove());
+    copy.textContent.split(/[\s,/;()]+/).forEach((form) => { if (form.length > 1) forms.add(form.toLowerCase()); });
+  });
+  return forms;
+}
+
+// Marks the looked-up word (and the other forms of each entry's word) in the Norwegian examples, and its
+// cell in the inflection table.
+function markWord(content, word) {
+  const self = (word || '').toLowerCase().trim();
+  if (!self) return;
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const entries = content.querySelectorAll('.gt-container');
+  (entries.length ? [...entries] : [content]).forEach((entry) => {
+    entry.querySelectorAll('td').forEach((td) => {
+      const span = td.querySelector('span');
+      if (!span) return;
+      const copy = span.cloneNode(true);
+      copy.querySelectorAll('em').forEach((em) => em.remove());
+      if (copy.textContent.trim().toLowerCase() === self) td.classList.add('dict-current');
+    });
+    const forms = [...new Set([self, ...tableForms(entry)])].sort((a, b) => b.length - a.length);
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}])(' + forms.map(escape).join('|') + ')(?![\\p{L}\\p{N}])', 'giu');
+    entry.querySelectorAll('dd[lang="nb"], dd[lang="nn"]').forEach((dd) => {
+      if (dd.querySelector('.grunnform, table')) return;
+      const walker = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach((node) => {
+        const text = node.nodeValue;
+        pattern.lastIndex = 0;
+        if (!pattern.test(text)) return;
+        pattern.lastIndex = 0;
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        for (const match of text.matchAll(pattern)) {
+          frag.append(text.slice(last, match.index));
+          const mark = document.createElement('mark');
+          mark.className = 'dict-hit' + (match[0].toLowerCase() === self ? ' self' : '');
+          mark.textContent = match[0];
+          frag.append(mark);
+          last = match.index + match[0].length;
+        }
+        frag.append(text.slice(last));
+        node.replaceWith(frag);
+      });
+    });
+  });
+}
+
+// An inert document of dictionary HTML. Event attributes are dropped from the text first: the page's
+// security policy would block them anyway, but parsing them still logs a warning for each one.
+function parseInert(html) {
+  const text = String(html || '').replace(/<[a-z][^>]*>/gi, (tag) =>
+    tag.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
+  return new DOMParser().parseFromString(text, 'text/html');
+}
+
+function resultSheet(html, css, rtl, word) {
+  const host = el('div', { class: 'dict-paper', dir: rtl ? 'rtl' : 'ltr' });
+  const root = host.attachShadow({ mode: 'open' });
+  const parsed = parseInert(html).body;
+  parsed.querySelectorAll('script, iframe, object, embed, link, meta, style, form, base').forEach((node) => node.remove());
+  parsed.querySelectorAll('*').forEach((node) => {
+    for (const attr of [...node.attributes]) {
+      if (/^on/i.test(attr.name) || (/^(href|src|xlink:href)$/i.test(attr.name) && /^\s*javascript:/i.test(attr.value))) node.removeAttribute(attr.name);
+    }
+  });
+  parsed.querySelectorAll('audio[src], img[src], source[src]').forEach((node) => {
+    const src = node.getAttribute('src');
+    if (src && !/[/\\:]/.test(src)) node.setAttribute('src', mediaUrl(src));
+  });
+  parsed.querySelectorAll('a[href]').forEach((a) => { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); });
+  const content = document.createDocumentFragment();
+  content.append(...[...parsed.childNodes].map((node) => document.adoptNode(node)));
+  markWord(content, word);
+  const style = document.createElement('style');
+  style.textContent = (css || '') + PAPER_CSS;
+  // The card style's own night mode (as in AnkiDroid) follows the page's light/dark theme.
+  const sheet = el('div', { class: 'dict-sheet' + (DARK.matches ? ' nightMode' : '') });
+  sheet.append(content);
+  root.append(style, sheet);
+  root.addEventListener('click', (e) => {
+    const button = e.target.closest('.lexin-form-play');
+    if (!button) return;
+    const audio = button.nextElementSibling;
+    if (audio && audio.tagName === 'AUDIO' && audio.src) playSound(audio.src, button);
+  });
+  return host;
+}
+
+function baseWords(result) {
+  const bases = new Set();
+  for (const source of result.sources) {
+    if (source.status !== 'ok' || !source.html.includes('lexin-form-note')) continue;
+    parseInert(source.html).querySelectorAll('.lexin-form-note b').forEach((b) => bases.add(b.textContent.trim()));
+  }
+  const looked = (result.lookup || result.word).toLowerCase();
+  return [...bases].filter((b) => b && b.toLowerCase() !== looked);
+}
+
+function rememberSearch(word) {
+  dict.recent = [word, ...dict.recent.filter((w) => w.toLowerCase() !== word.toLowerCase())].slice(0, 10);
+  localStorage.setItem('dict.recent', JSON.stringify(dict.recent));
+}
+
+function renderDictionary() {
+  const input = el('input', { type: 'search', value: dict.q, placeholder: t('dict.placeholder'), 'aria-label': t('dict.title'),
+    autocomplete: 'off', spellcheck: 'false', lang: 'no' });
+  const button = el('button', { class: 'btn primary dict-go', text: t('dict.search') });
+  const recent = el('div', { class: 'dict-recent' });
+  const out = el('div', { class: 'dict-results', 'aria-live': 'polite' });
+
+  const search = async (word) => {
+    const q = (word ?? input.value).trim();
+    if (!q || dict.loading) return;
+    input.value = q;
+    dict.q = q;
+    dict.loading = true;
+    button.disabled = true;
+    rememberSearch(q);
+    drawRecent();
+    out.replaceChildren(el('div', { class: 'dict-skeleton' }, el('div', { class: 'sk sk-title' }), el('div', { class: 'sk sk-line' }),
+      el('div', { class: 'sk sk-block' }), el('div', { class: 'hint', text: t('dict.searching', { word: q }) })));
+    try {
+      dict.result = await api('POST', '/api/dictionary', { word: q });
+      if (dict.q === q) show(dict.result);
+    } catch (e) {
+      out.replaceChildren(el('div', { class: 'dict-empty' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
+        el('p', { text: e.error })));
+    } finally {
+      dict.loading = false;
+      button.disabled = false;
+    }
+  };
+
+  const drawRecent = () => {
+    recent.replaceChildren(...(dict.recent.length ? [
+      el('span', { class: 'dict-recent-label', text: t('dict.recent') }),
+      ...dict.recent.map((w) => el('button', { class: 'dict-chip', text: w, lang: 'no', onclick: () => search(w) })),
+      el('button', { class: 'dict-chip ghost', text: t('dict.clear_recent'), onclick: () => {
+        dict.recent = []; localStorage.removeItem('dict.recent'); drawRecent();
+      } })] : []));
+  };
+
+  const show = (result) => {
+    const found = result.sources.filter((s) => s.status === 'ok');
+    const missing = result.sources.filter((s) => s.status !== 'ok');
+    if (!found.length) {
+      out.replaceChildren(el('div', { class: 'dict-empty' },
+        el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
+        el('h3', { text: t('dict.nothing', { word: result.word }) }),
+        (result.suggestions || []).length ? el('div', { class: 'dict-suggest' }, el('span', { text: t('dict.did_you_mean') }),
+          result.suggestions.map((w) => el('button', { class: 'dict-chip accent', text: w, lang: 'no', onclick: () => search(w) }))) : null,
+        missing.length ? el('div', { class: 'dict-missing' }, missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : ''),
+          title: s.message, text: `${sourceName(s.name)} · ${s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) })}` }))) : null));
+      return;
+    }
+    const bases = baseWords(result);
+    const play = result.audio ? el('button', { class: 'dict-play', title: t('dict.play'), 'aria-label': t('dict.play'), html: SPEAKER,
+      onclick: (e) => playSound(mediaUrl(result.audio), e.currentTarget) }) : null;
+    const head = el('div', { class: 'dict-head' },
+      el('div', { class: 'dict-word-row' }, el('h2', { class: 'dict-word', lang: 'no', dir: 'ltr', text: result.word }), play),
+      bases.length ? el('div', { class: 'dict-bases' }, el('span', { class: 'dict-bases-label', text: t('dict.also_form') }),
+        bases.map((b) => el('button', { class: 'dict-chip accent', lang: 'no', text: b, title: t('dict.look_up', { word: b }), onclick: () => search(b) }))) : null,
+      el('div', { class: 'dict-pills' },
+        found.map((s) => el('span', { class: 'dict-pill ' + (s.offline ? 'info' : 'ok') },
+          el('b', { text: sourceName(s.name) }), ' · ' + (s.offline ? t('dict.offline') : s.cached ? t('dict.saved') : t('dict.fetched')))),
+        missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : 'muted'), title: s.message },
+          el('b', { text: sourceName(s.name) }), ' · ' + (s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) }))))));
+    out.replaceChildren(head, ...found.map((s) => el('section', { class: 'dict-source' },
+      el('div', { class: 'dict-source-head' }, el('span', { class: 'dict-dot' }), el('h3', { text: sourceName(s.name) }),
+        s.offline ? el('span', { class: 'badge info', text: t('dict.offline') }) : null),
+      resultSheet(s.html, result.css, s.rtl, result.lookup || result.word))));
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') search();
+    if (e.key === 'Escape') { input.value = ''; }
+  });
+  button.addEventListener('click', () => search());
+  drawRecent();
+  if (dict.result) show(dict.result);
+  else out.replaceChildren(el('div', { class: 'dict-welcome' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
+    el('h3', { text: t('dict.welcome_title') }), el('p', { text: t('dict.help') })));
+  setTimeout(() => input.focus(), 0);
+  return el('div', { class: 'dict' },
+    el('div', { class: 'dict-search' }, el('span', { class: 'dict-search-icon', html: SEARCH_ICON }), input, button),
+    recent, out);
+}
+
+function concise(message) {
+  const text = String(message || '').split('\n')[0];
+  return text.length > 80 ? text.slice(0, 77) + '…' : text;
+}
+
 // ---------------------------------------------------------------- database tab
 const db = { q: '', source: '', status: '', rows: [], total: 0, open: new Set(), selected: new Set() };
 
@@ -616,10 +963,22 @@ async function renderSearch(card, reset) {
   const status = el('select', { 'aria-label': t('db.status') }, [['', t('db.all')], ['found', t('db.found')], ['indirect', t('db.indirect')], ['offline', t('db.offline')], ['not_found', t('db.not_found')]]
     .map(([v, label]) => el('option', { value: v, text: label, selected: v === db.status })));
   const list = el('div', { class: 'db-rows' });
+  const indexNote = el('div', { class: 'db-index-note', hidden: true });
   const count = el('span', { class: 'hint' });
   const selectAll = el('input', { type: 'checkbox', 'aria-label': t('db.select_all'), title: t('db.select_all') });
   const deleteSelected = el('button', { class: 'btn small danger-text', disabled: true });
   const deleteMatching = el('button', { class: 'btn small danger-text' });
+  const scope = el('select', { 'aria-label': t('export.scope') },
+    ['filtered', 'all', 'direct', 'forms'].map((v) => el('option', { value: v, text: t('export.' + v) })));
+  const format = el('select', { 'aria-label': t('export.format') }, ['xlsx', 'csv'].map((v) => el('option', { value: v, text: v.toUpperCase() })));
+  const exportButton = el('button', { class: 'btn small', text: t('export.button'), onclick: async () => {
+    exportButton.disabled = true;
+    try {
+      const name = await download('/api/db/export', { scope: scope.value, format: format.value, q: db.q, source: db.source, status: db.status },
+        'words.' + format.value);
+      banner('ok', t('export.saved', { name }));
+    } catch (e) { banner('error', e.error); } finally { exportButton.disabled = false; }
+  } });
   const updateBulk = () => {
     const shown = db.rows.map((r) => r.key);
     db.selected = new Set([...db.selected].filter((k) => shown.includes(k)));
@@ -647,12 +1006,29 @@ async function renderSearch(card, reset) {
   const run = async (more) => {
     db.q = input.value.trim(); db.source = source.value; db.status = status.value;
     const offset = more ? db.rows.length : 0;
+    if (!more) showIndex(db.q);
     try {
       const result = await api('GET', `/api/db/search?q=${encodeURIComponent(db.q)}&source=${encodeURIComponent(db.source)}&status=${db.status}&offset=${offset}`);
       db.rows = more ? db.rows.concat(result.rows) : result.rows;
       db.total = result.total;
       drawRows();
     } catch (e) { list.replaceChildren(el('div', { class: 'empty', text: e.error })); }
+  };
+  // The form index: which saved base word an inflected form belongs to (gikk -> gå).
+  const showIndex = async (q) => {
+    indexNote.hidden = true;
+    if (!q) return;
+    let info;
+    try { info = await api('GET', '/api/db/forms?q=' + encodeURIComponent(q)); } catch (e) { return; }
+    if (q !== db.q || !info.bases.length) return;  // A newer search has started, or the index does not know it.
+    const variantName = (v) => t('forms.variant_' + v, {}, v);
+    indexNote.replaceChildren(...[
+      el('span', { class: 'badge info', text: t('db.index_form', { word: q }) }),
+      ...info.bases.map((b) => el('button', { class: 'btn ghost small form-base-link', title: t('db.index_open', { word: b.headword }),
+        onclick: () => { input.value = b.headword; run(false); } },
+        el('b', { text: b.headword }), el('span', { class: 'hint', text: ` ${variantName(b.variant)} · ${t('forms.meanings', { count: b.entries })}` }))),
+      info.headword.length ? el('span', { class: 'hint', text: t('forms.headword_wins') }) : null].filter(Boolean));
+    indexNote.hidden = false;
   };
   const drawRows = () => {
     count.textContent = t('db.showing', { shown: db.rows.length, total: db.total });
@@ -667,8 +1043,10 @@ async function renderSearch(card, reset) {
   card.replaceChildren(
     el('div', { class: 'card-head' }, el('h2', { text: t('db.search') }), count),
     el('div', { class: 'card-body' }, el('div', { class: 'db-filters' }, input, source, status),
+      indexNote,
       el('div', { class: 'db-bulk' }, el('label', { class: 'db-select-all' }, selectAll, el('span', { text: t('db.select_all') })),
-        el('span', { class: 'spacer' }), deleteSelected, deleteMatching), list));
+        el('span', { class: 'spacer' }), deleteSelected, deleteMatching),
+      el('div', { class: 'db-export' }, el('span', { class: 'hint', text: t('export.title') }), scope, format, exportButton), list));
   run(false);
 }
 
@@ -721,6 +1099,19 @@ function renderCacheTools() {
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: t('cache.title') })),
     el('div', { class: 'card-body' }, el('div', { class: 'field' },
+      el('div', { class: 'field-label' }, el('label', { text: t('dbfile.title') })),
+      el('div', { class: 'cache-row' }, el('code', { class: 'db-path', text: String(state.values.get('dictionary_cache.path') || '') }),
+        ...[[false, 'dbfile.open'], [true, 'dbfile.create']].map(([create, label]) => el('button', {
+          class: 'btn', text: t(label), disabled: state.job.running, onclick: async (e) => {
+            if (dirtyCount() && !(await confirmBox(t('confirm.reload')))) return;
+            e.target.disabled = true;
+            try {
+              const result = await api('POST', '/api/db/choose', { create });
+              if (result.path) { await load(true); banner('ok', t(create ? 'dbfile.created' : 'dbfile.opened', { path: result.path })); }
+            } catch (err) { banner('error', err.status === 409 ? t('error.busy') : err.error); } finally { e.target.disabled = false; }
+          } }))),
+      el('div', { class: 'field-help', text: t('dbfile.desc') })),
+      el('div', { class: 'field' },
       el('div', { class: 'field-label' }, el('label', { text: t('cache.source') })),
       el('div', { class: 'cache-row' }, select, el('button', {
         class: 'btn', text: t('cache.clear'), disabled: state.job.running,
@@ -755,11 +1146,13 @@ function finishText(job) {
 function refreshChrome() {
   const count = dirtyCount();
   const running = state.job.running;
+  const progress = state.job.progress;
   const invalid = state.invalid.size > 0;
   $('#save').disabled = !count || running || invalid || state.busy;
   $('#revert').disabled = !count || running || state.busy;
   $('#run').hidden = running;
   $('#stop').hidden = !running;
+  $('#skip').hidden = !(running && state.job.kind === 'run' && progress && !state.job.stopping);
   $('#run').disabled = invalid || state.busy;
   $('#check').disabled = running || invalid || state.busy;
   $('#reload').disabled = running || state.busy;
@@ -768,7 +1161,6 @@ function refreshChrome() {
     row.classList.toggle('changed', !same(state.values.get(key), state.baseline.get(key)));
   });
   const dot = $('#dirty-dot');
-  const progress = state.job.progress;
   $('#progress').hidden = !(running && progress);
   if (running) {
     dot.className = 'dot busy';
@@ -909,6 +1301,10 @@ async function boot() {
   $('#run').addEventListener('click', () => start('run'));
   $('#check').addEventListener('click', () => start('check'));
   $('#stop').addEventListener('click', async () => { await api('POST', '/api/stop', {}); poll(); });
+  $('#skip').addEventListener('click', async () => {
+    try { await api('POST', '/api/skip', {}); } catch (e) { banner('error', e.error); }
+    poll();
+  });
   $('#toggle-log').addEventListener('click', () => showLog($('#log-panel').hidden));
   $('#close-log').addEventListener('click', () => showLog(false));
   $('#clear-log').addEventListener('click', () => { $('#log').textContent = ''; });

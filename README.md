@@ -47,7 +47,7 @@ Edit the existing sections in **`config.toml`**:
 
 The distributed configuration enables only **Lexin Bokmål–English**. For English, set the source language to `en` and enable compatible sources such as Cambridge, Oxford or Fastdic. Changing the language does not enable dictionaries automatically.
 
-Prefer forms over editing text? Run `python main.py --gui` to open a settings window in your browser. It edits the same `config.toml` (comments are kept): choose the workbook with **Browse…**, switch or add decks, turn and reorder dictionaries, browse and tidy the dictionary cache on the **Database** page, and use **Check**, **Run** and **Stop**, which start the same commands as below. The window is available in English and Persian (choose at the bottom of the side bar). Keep the terminal open while you use it.
+Prefer forms over editing text? Run `python main.py --gui` to open a settings window in your browser. It edits the same `config.toml` (comments are kept): choose the workbook with **Browse…**, switch or add decks, turn and reorder dictionaries, look words up on the **Dictionary** page, browse, export and tidy the dictionary cache on the **Database** page, download the input template, back up or import settings, and use **Check**, **Run**, **Skip word** and **Stop**, which start the same commands as below. The window is available in English and Persian (choose at the bottom of the side bar). Keep the terminal open while you use it.
 
 Tip: in VS Code, install the recommended **Even Better TOML** extension for colored, validated `config.toml` editing.
 

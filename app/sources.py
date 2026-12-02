@@ -187,6 +187,7 @@ class SourceContext:
         self.last_not_found = False
         self.last_offline = False
         self.last_lexin_missed = False
+        self.last_other_bases = False
         if self.dictionary_cache is None:
             return loader()
         key = cache_key(name, word, self.config, audio, key_extra)
@@ -259,6 +260,8 @@ class SourceContext:
             self.cache_capture = previous
 
     def check_budget(self):
+        if getattr(self, 'skip_check', None) is not None:
+            self.skip_check()  # Skip pressed in the settings GUI: leave this word at the next step.
         if self.source_deadline is not None and time.monotonic() >= self.source_deadline:
             raise TimeoutError('Source time limit exceeded; moving to the next source')
 
@@ -444,15 +447,65 @@ class SourceContext:
         return cached_exercise_audio(form, language, self)
 
     def lexin(self, word, number, audio=False):
-        """Lexin result for the text as written. "å", "en/ei/et" and a final "!" are removed before the
-        lookup and never filter meanings, so "å lese" shares the cached result of "lese"."""
-        from app.lexin_scraper import split_lookup
+        """Lexin result for the text as written. "å", "en/ei/et" and a final "!" or "." are removed before
+        the lookup and never filter meanings, so "å lese" shares the cached result of "lese"."""
+        from app.lexin_scraper import merge_form_notes, split_lookup
         lookup, marker = split_lookup(word, self.language)
         a_infinitive = marker == 'verb' and len(lookup) > 2 and lookup.endswith('a')
-        return self.cache_result(
+        content = self.cache_result(
             'lexin', lookup,
             lambda: self._lexin_with_index(lookup, number, audio, a_infinitive, word),
             audio, key_extra='a_infinitive' if a_infinitive else None, alias=word)
+        if content and not a_infinitive:
+            content = self._lexin_other_bases(lookup, word, content)
+        variant = self.config.section('sources').get('lexin', {}).get('variant')
+        if variant == 'both':  # Bokmål then nynorsk: each part keeps its own notes.
+            return content
+        return merge_form_notes(content)  # One "var → være" line per base word, saved results too.
+
+    def _lexin_other_bases(self, word, written, content):
+        """The word's own entries plus saved words it is also an inflected form of: "var" is an adjective
+        and the past tense of "være". Entries already shown (same visible text) are not repeated.
+        Added when the result is shown, so saved results are unchanged and follow the index."""
+        settings = self.config.section('sources').get('lexin', {})
+        variant = settings.get('variant', 'nynorsk' if self.language == 'nn' else 'bokmal')
+        if (self.dictionary_cache is None or not settings.get('also_forms', True) or variant == 'both'
+                or not lexin_form_entries(self.config)):
+            return content
+        try:
+            entries = self.dictionary_cache.form_entries(word, variant, other_bases=True)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            self.issue(written, 'dictionary_cache', exc)
+            return content
+        from app.dictionary_cache import visible_text
+        from app.lexin_scraper import clean_entry, form_note
+        shown = visible_text(content)
+        extra = []
+        for entry in entries:
+            html = clean_entry(entry['html'])
+            text = visible_text(html)
+            if text in shown:
+                continue
+            shown += ' ' + text
+            self._restore_entry_audio(entry)
+            extra.append(form_note(word, entry['headword']) + html)
+        if not extra:
+            return content
+        content += ''.join(extra)
+        sound = self.lexin_results.get(written, ('', ''))[1]
+        self.lexin_results[written] = (content, sound)
+        self.last_other_bases = True
+        return content
+
+    def _restore_entry_audio(self, entry):
+        for filename, kind, data in entry['media']:  # Table pronunciations the entry plays.
+            if kind != 'audio' or Path(filename).name != filename:
+                continue
+            path = self.audio_dir / filename
+            if not path.is_file():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            self.register_audio(path)
 
     def _lexin_with_index(self, word, number, audio, a_infinitive, written):
         """Form index first when offline_forms is on; otherwise Lexin, and the index only when Lexin
@@ -488,14 +541,7 @@ class SourceContext:
             return ''
         from app.lexin_scraper import clean_entry, form_note
         for entry in entries:
-            for filename, kind, data in entry['media']:  # Table pronunciations the entry plays.
-                if kind != 'audio' or Path(filename).name != filename:
-                    continue
-                path = self.audio_dir / filename
-                if not path.is_file():
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(data)
-                self.register_audio(path)
+            self._restore_entry_audio(entry)
         content = ''.join(form_note(word, entry['headword']) + clean_entry(entry['html']) for entry in entries)
         self.lexin_results[written] = (content, '')
         self.lexin_audio_attempted.add(written)
@@ -553,6 +599,7 @@ class SourceContext:
                     on_entry=lambda markup: self.capture_entry(markup, page.url),
                     max_entries=self.config.section('sources').get('lexin', {}).get('entries', 2),
                     form_entries=lexin_form_entries(self.config),
+                    also_forms=self.config.section('sources').get('lexin', {}).get('also_forms', True),
                     on_not_found=lambda selected=selected: absent.append(selected))
             contents.append(content)
             sound = selected_sound or sound

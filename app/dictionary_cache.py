@@ -27,6 +27,7 @@ def cache_key(name, word, config, audio=False, extra=None):
         # do not depend on it, so it must not change their key (5.8.0-5.9.0 included it by mistake).
         settings.pop('form_entries', None)
         settings.pop('offline_forms', None)  # How an answer was found, not what it is.
+        settings.pop('also_forms', None)  # Saved entries of other base words are added when shown.
         if extra:
             settings['lookup'] = extra  # e.g. "a_infinitive": "å kjøpa" also shows the verb "kjøpe".
         settings.setdefault('variant', 'nynorsk' if config.data['language']['source'] == 'nn' else 'bokmal')
@@ -64,6 +65,19 @@ ENTRY_SPLIT = re.compile(r'(?=<div class="lexin-form-note">)|(?=<div class="gt-c
 ENTRY_REF = re.compile(r'<!--entry:([0-9a-f]{64})-->')
 LEXIN_ID = re.compile(r'ordbank-speaker-id-(\d+)')
 TAG = re.compile(r'<[^>]+>')  # For comparing entries by the text a card shows.
+
+
+def fold_letters(word):
+    """kjøtt, kjott and kjoett fold alike: å/æ/ø and the ways they are typed without them."""
+    text = normalize_headword(str(word))
+    for old, new in (('aa', 'a'), ('ae', 'a'), ('oe', 'o'), ('å', 'a'), ('æ', 'a'), ('ø', 'o')):
+        text = text.replace(old, new)
+    return text
+
+
+def visible_text(markup):
+    """The text a card shows, with spacing normalized: entries with the same text are one meaning."""
+    return ' '.join(htmllib.unescape(TAG.sub(' ', markup)).split())
 
 
 def pack(text):
@@ -513,6 +527,23 @@ class DictionaryCache:
             db.close()
         return converted, totals[0], totals[1]
 
+    def suggest(self, word, limit=3):
+        """Saved words that differ from word only in å/æ/ø or their usual spellings (kjott -> kjøtt)."""
+        wanted = fold_letters(word)
+        if not self.path.is_file() or not wanted:
+            return []
+        db = self.connect()
+        try:
+            words = [w for (w,) in db.execute(
+                "SELECT headword FROM entries UNION SELECT word FROM results WHERE length(content) > 0")]
+        finally:
+            db.close()
+        found = {}
+        for candidate in words:
+            if fold_letters(candidate) == wanted and normalize_headword(candidate) != normalize_headword(word):
+                found.setdefault(normalize_headword(candidate), candidate)
+        return sorted(found.values(), key=str.casefold)[:limit]
+
     def form_info(self, word):
         """What the form index knows about a word: whether it is a stored headword (and its forms),
         and which stored headwords list it as an inflected form."""
@@ -537,31 +568,91 @@ class DictionaryCache:
             db.close()
         return info
 
-    def form_entries(self, form, variant):
+    def form_entries(self, form, variant, other_bases=False):
         """Stored entries whose inflection table holds form, when form is not itself a stored headword.
         One entry per meaning (the newest copy, with table audio when there is one). [] when the index
-        cannot answer."""
+        cannot answer. other_bases: the entries of other headwords even when form is one itself
+        ("var" -> the entries of "være")."""
         if not self.path.is_file():
             return []
         key = normalize_headword(form)
         db = self.connect()
         try:
-            if db.execute('SELECT 1 FROM entries WHERE headword_key=? AND variant=? LIMIT 1', (key, variant)).fetchone():
+            if not other_bases and db.execute('SELECT 1 FROM entries WHERE headword_key=? AND variant=? LIMIT 1',
+                                              (key, variant)).fetchone():
                 return []  # The word is a headword itself: Lexin's own result is needed.
-            rows = db.execute('SELECT e.id, e.headword, e.lexin_id, e.html FROM entry_forms f JOIN entries e ON e.id = f.entry_id '
-                              'WHERE f.form=? AND e.variant=? ORDER BY e.saved_at DESC', (key, variant)).fetchall()
-            # One entry per meaning. lexin_id is the headword's pronunciation id, shared by all its meanings,
-            # so it cannot tell meanings apart; the visible text can. Copies with the same text (for
-            # example with and without table-audio buttons) are one meaning: keep the one with audio.
-            chosen = {}
-            for entry_id, headword, _lexin_id, blob in rows:
-                html = unpack(blob)
-                identity = ' '.join(htmllib.unescape(TAG.sub(' ', html)).split())
-                if identity in chosen and ('<audio' not in html or '<audio' in chosen[identity]['html']):
-                    continue
-                media = db.execute('SELECT m.filename, m.kind, a.data FROM entry_media m JOIN assets a USING(digest) '
-                                   'WHERE m.entry_id=?', (entry_id,)).fetchall()
-                chosen[identity] = {'id': entry_id, 'headword': headword, 'html': html, 'media': media}
-            return sorted(chosen.values(), key=lambda e: (normalize_headword(e['headword']), e['id']))
+            rows = db.execute('SELECT e.id, e.headword, e.html FROM entry_forms f JOIN entries e ON e.id = f.entry_id '
+                              'WHERE f.form=? AND e.variant=? AND e.headword_key != ? ORDER BY e.saved_at DESC',
+                              (key, variant, key)).fetchall()
+            return self._one_per_meaning(db, rows)
+        finally:
+            db.close()
+
+    @staticmethod
+    def _one_per_meaning(db, rows):
+        """(id, headword, html blob) rows, newest first -> one entry per meaning. lexin_id is the headword's
+        pronunciation id, shared by all its meanings, so it cannot tell meanings apart; the visible text
+        can. Copies with the same text (for example with and without table-audio buttons) are one
+        meaning: keep the one with audio."""
+        chosen = {}
+        for entry_id, headword, blob in rows:
+            html = unpack(blob)
+            identity = visible_text(html)
+            if identity in chosen and ('<audio' not in html or '<audio' in chosen[identity]['html']):
+                continue
+            media = db.execute('SELECT m.filename, m.kind, a.data FROM entry_media m JOIN assets a USING(digest) '
+                               'WHERE m.entry_id=?', (entry_id,)).fetchall()
+            chosen[identity] = {'id': entry_id, 'headword': headword, 'html': html, 'media': media}
+        return sorted(chosen.values(), key=lambda e: (normalize_headword(e['headword']), e['id']))
+
+    def offline_answer(self, word, variant, audio_dir=None):
+        """Card HTML from saved entries alone, for when Lexin cannot be reached: the word's own entries,
+        then the words it is an inflected form of, each meaning once. '' when nothing is saved.
+        audio_dir: where the table pronunciations those entries play are restored."""
+        if not self.path.is_file():
+            return ''
+        from app.lexin_scraper import clean_entry, form_note, merge_form_notes
+        key = normalize_headword(word)
+        db = self.connect()
+        try:
+            own = self._one_per_meaning(db, db.execute(
+                'SELECT id, headword, html FROM entries WHERE headword_key=? AND variant=? ORDER BY saved_at DESC',
+                (key, variant)).fetchall())
+        finally:
+            db.close()
+        shown, parts = '', []
+        for entry in own + self.form_entries(word, variant, other_bases=True):
+            html = clean_entry(entry['html'])
+            text = visible_text(html)
+            if text in shown:
+                continue
+            shown += ' ' + text
+            parts.append(html if normalize_headword(entry['headword']) == key else form_note(word, entry['headword']) + html)
+            for filename, kind, data in entry['media'] if audio_dir is not None else ():
+                path = Path(audio_dir) / filename
+                if kind == 'audio' and Path(filename).name == filename and not path.is_file():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+        return merge_form_notes(''.join(parts))
+
+    def form_index(self):
+        """[inflected form, base word, variant] for every indexed form that is not the base word itself."""
+        if not self.path.is_file():
+            return []
+        db = self.connect()
+        try:
+            return [list(row) for row in db.execute(
+                'SELECT DISTINCT f.form, e.headword, e.variant FROM entry_forms f JOIN entries e ON e.id = f.entry_id '
+                'WHERE f.form != e.headword_key ORDER BY f.form, e.headword, e.variant')]
+        finally:
+            db.close()
+
+    def create(self):
+        """Make an empty database at this path (in the current layout); refuses to overwrite a file."""
+        if self.path.exists():
+            raise FileExistsError(f'{self.path.name} already exists')
+        db = self.connect()
+        try:
+            db.execute(f'PRAGMA user_version = {self.STORE_VERSION}')
         finally:
             db.close()

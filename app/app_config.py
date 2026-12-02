@@ -58,9 +58,11 @@ def load_config(path, check_files=True):
                 raise ConfigError(f'Missing {section}.{key}')
         optional = ({'source_timeout_seconds'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
-                    {'saved_decks'} if section == 'anki' else set())
+                    {'saved_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
             raise ConfigError(f'Unknown setting in [{section}]: {set(data[section]) - set(keys) - optional}')
+    if type(data['output'].get('skip_not_found', True)) is not bool:
+        raise ConfigError('output.skip_not_found must be true or false')
     cache = data.setdefault('dictionary_cache', {'enabled': True, 'path': 'Cache/dictionaries.sqlite3', 'refresh': False})
     if (not isinstance(cache, dict) or set(cache) - {'enabled', 'path', 'refresh'}
             or type(cache.get('enabled', True)) is not bool or type(cache.get('refresh', False)) is not bool
@@ -163,7 +165,7 @@ def load_config(path, check_files=True):
             raise ConfigError(f'Unknown source: {name}. Available: {", ".join(SOURCE_SPECS)}')
         if not isinstance(settings, dict) or type(settings.get('enabled')) is not bool:
             raise ConfigError(f'sources.{name}.enabled must be true or false')
-        allowed = ({'enabled', 'variant', 'table_audio', 'entries', 'form_entries', 'offline_forms'} if name == 'lexin' else
+        allowed = ({'enabled', 'variant', 'table_audio', 'entries', 'form_entries', 'offline_forms', 'also_forms'} if name == 'lexin' else
                    {'enabled', 'count', 'priority'} if name == 'images' else
                    {'enabled', 'examples_per_definition'} if name in ['fastdic', 'cambridge', 'oxford'] else {'enabled'})
         if set(settings) - allowed:
@@ -172,8 +174,9 @@ def load_config(path, check_files=True):
             raise ConfigError('sources.lexin.variant must be bokmal, nynorsk or both')
         if name == 'lexin' and type(settings.get('table_audio', False)) is not bool:
             raise ConfigError('sources.lexin.table_audio must be true or false')
-        if name == 'lexin' and type(settings.get('offline_forms', True)) is not bool:
-            raise ConfigError('sources.lexin.offline_forms must be true or false')
+        for option in ('offline_forms', 'also_forms'):
+            if name == 'lexin' and type(settings.get(option, True)) is not bool:
+                raise ConfigError(f'sources.lexin.{option} must be true or false')
         if name == 'lexin' and (type(settings.get('form_entries', 3)) is not int
                                 or not 0 <= settings.get('form_entries', 3) <= 10):
             raise ConfigError('sources.lexin.form_entries must be a whole number from 0 to 10 (0 = off)')

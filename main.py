@@ -94,6 +94,12 @@ def export_outputs(rows, config, stem, context, recovery=False):
 
 
 STOP_FILE_ENV = 'ANKI_CARD_GENERATOR_STOP_FILE'
+SKIP_FILE_ENV = 'ANKI_CARD_GENERATOR_SKIP_FILE'
+
+
+class SkipWord(BaseException):
+    """The settings GUI's Skip: leave the current word out and go on with the next one. A BaseException,
+    so the handlers that keep a run going after a failed source do not catch it."""
 
 
 class StopRequest:
@@ -106,6 +112,8 @@ class StopRequest:
         self.requested = False
         path = os.environ.get(STOP_FILE_ENV)
         self.file = Path(path) if path else None
+        skip = os.environ.get(SKIP_FILE_ENV)
+        self.skip_file = Path(skip) if skip else None
         self.previous = {}
 
     def __enter__(self):
@@ -133,15 +141,41 @@ class StopRequest:
             self.requested = True
             print('\nStop requested: finishing the current step, then saving finished words...', flush=True)
 
-    def check(self):
+    def check(self, skip=False):
+        """Stop (KeyboardInterrupt) when requested; with skip, also SkipWord when Skip was pressed."""
         if not self.requested and self.file is not None and self.file.exists():
             self.request()
         if self.requested:
             raise KeyboardInterrupt
+        if skip:
+            self.check_skip()
+
+    def check_skip(self):
+        """Raise SkipWord when Skip was pressed. Also called while a dictionary is being read (through
+        its time budget), so a slow lookup is left at its next step."""
+        if self.skip_file is not None and self.skip_file.exists():
+            raise SkipWord
+
+    def skip_done(self):
+        if self.skip_file is not None:
+            self.skip_file.unlink(missing_ok=True)
+
+
+def did_you_mean(context, word):
+    """A hint like ' (did you mean kjøtt?)' when saved words differ only in å/æ/ø (kjott -> kjøtt)."""
+    store = getattr(context, 'dictionary_cache', None)
+    if store is None:
+        return ''
+    from app.lexin_scraper import split_lookup
+    try:
+        found = store.suggest(split_lookup(word, getattr(context, 'language', None))[0])
+    except Exception:  # Only a hint.
+        return ''
+    return f' (did you mean {", ".join(found)}?)' if found else ''
 
 
 def front_word(word, config):
-    """The word as shown on a vocabulary card: as written, or without å/en/ei/et and a final "!"."""
+    """The word as shown on a vocabulary card: as written, or without å/en/ei/et and a final "!" or "."."""
     if options(config, 'normal').get('show_markers', True):
         return word
     from app.lexin_scraper import split_lookup
@@ -172,6 +206,7 @@ def run(config, context_factory=SourceContext):
     stem = output_stem(config)
     rows, context = [], context_factory(config)
     context.errors.extend(input_skips)
+    skip_empty = config.section('output').get('skip_not_found', True)
     report = ConsoleReport(active, len(words) + len(input_skips))
     recovery_failures = []
     keep_awake = nullcontext()
@@ -185,102 +220,121 @@ def run(config, context_factory=SourceContext):
     fatal = False
     try:
         with keep_awake, StopRequest() as stop:
+            context.skip_check = stop.check_skip
             for number, record in enumerate(records, 1):
                 stop.check()
+                stop.skip_done()  # A Skip that came after the previous word finished has nothing left to skip.
                 word = record['Words']
                 print(f'\n[{number}/{len(words)}] {word}', flush=True)
                 report.word(number, word, record['Kind'])
-                row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
-                if row['Kind'] != 'normal':
-                    previous = len(context.errors)
-                    row['Sound'] = ''
-                    if config.section('audio')['enabled'] and options(config, row['Kind'])['audio']:
-                        text = word if row['Kind'] == 'listen' else row['Answer']
-                        if row['Kind'] == 'gap':
-                            text = complete_gap(word, row['Answer'])
+                errors_before, rows_before = len(context.errors), len(rows)
+                try:
+                    row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
+                    if row['Kind'] != 'normal':
+                        previous = len(context.errors)
+                        row['Sound'] = ''
+                        if config.section('audio')['enabled'] and options(config, row['Kind'])['audio']:
+                            text = word if row['Kind'] == 'listen' else row['Answer']
+                            if row['Kind'] == 'gap':
+                                text = complete_gap(word, row['Answer'])
+                            try:
+                                with context.source_budget():
+                                    row['Sound'] = exercise_audio(text, language_settings(config)[1], context)
+                            except Exception as exc:
+                                context.issue(word, 'google_tts', exc)
+                        print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else 'unavailable or disabled'), flush=True)
+                        report.audio(row['Sound'])
+                        for issue in context.errors[previous:]:
+                            print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
+                        if row['Kind'] == 'listen' and not row['Sound']:
+                            context.issue(word, 'listen', 'Skipped: listening card has no audio')
+                            print('  SKIP listening card has no audio', flush=True)
+                            report.skip('Listening card has no audio')
+                            continue
+                        rows.append(render_exercise(row, config))
+                        every = config.section('output')['autosave_every']
+                        if every and number % every == 0:
+                            _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
+                            recovery_failures.extend(failed)
+                        if number < len(words):
+                            time.sleep(config.section('runtime')['word_delay_seconds'])
+                        continue
+                    rows.append(row)
+                    for name in active:
+                        stop.check(skip=True)
+                        started = time.monotonic()
+                        previous = len(context.errors)
+                        context.definitely_absent = False
                         try:
                             with context.source_budget():
-                                row['Sound'] = exercise_audio(text, language_settings(config)[1], context)
+                                row[name] = dictionary_content(name, word, number, context)
+                            if not row[name]:
+                                if len(context.errors) == previous:
+                                    context.issue(word, name, 'No exact entry/content received')
+                                failed = any(error['source'] == name for error in context.errors[previous:]
+                                             if error['message'] != 'No exact entry/content received')
+                                report.source(name, 'FAIL' if failed else 'EMPTY', started,
+                                              context.errors[-1]['message'],
+                                              cached=getattr(context, 'last_cache_hit', False),
+                                              not_found=not failed and (getattr(context, 'last_not_found', False)
+                                                                        or getattr(context, 'definitely_absent', False)))
+                                if getattr(context, 'last_not_found', False):
+                                    print(f'  CACHE not in {name} (saved earlier); recheck with --refresh-word', flush=True)
+                            else:
+                                report.source(name, 'OK', started, cached=getattr(context, 'last_cache_hit', False)
+                                              or getattr(context, 'last_offline', False))
+                                if getattr(context, 'last_cache_hit', False):
+                                    print('  CACHE reused saved dictionary result', flush=True)
+                                elif getattr(context, 'last_lexin_missed', False):
+                                    print('  CACHE Lexin had no match; inflected form built from saved entries', flush=True)
+                                elif getattr(context, 'last_offline', False):
+                                    print('  CACHE inflected form built from saved entries (no lookup)', flush=True)
+                                for issue in context.errors[previous:]:
+                                    print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
                         except Exception as exc:
-                            context.issue(word, 'google_tts', exc)
-                    print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else 'unavailable or disabled'), flush=True)
-                    report.audio(row['Sound'])
-                    for issue in context.errors[previous:]:
-                        print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
-                    if row['Kind'] == 'listen' and not row['Sound']:
-                        context.issue(word, 'listen', 'Skipped: listening card has no audio')
-                        print('  SKIP listening card has no audio', flush=True)
-                        report.skip('Listening card has no audio')
-                        continue
-                    rows.append(render_exercise(row, config))
-                    every = config.section('output')['autosave_every']
-                    if every and number % every == 0:
-                        _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
-                        recovery_failures.extend(failed)
-                    if number < len(words):
-                        time.sleep(config.section('runtime')['word_delay_seconds'])
-                    continue
-                rows.append(row)
-                for name in active:
-                    stop.check()
-                    started = time.monotonic()
+                            context.issue(word, name, exc)
+                            row[name] = ''
+                            report.source(name, 'FAIL', started, context.errors[-1]['message'])
+                    stop.check(skip=True)
                     previous = len(context.errors)
-                    context.definitely_absent = False
                     try:
                         with context.source_budget():
-                            row[name] = dictionary_content(name, word, number, context)
-                        if not row[name]:
-                            if len(context.errors) == previous:
-                                context.issue(word, name, 'No exact entry/content received')
-                            failed = any(error['source'] == name for error in context.errors[previous:]
-                                         if error['message'] != 'No exact entry/content received')
-                            report.source(name, 'FAIL' if failed else 'EMPTY', started,
-                                          context.errors[-1]['message'],
-                                          cached=getattr(context, 'last_cache_hit', False),
-                                          not_found=not failed and (getattr(context, 'last_not_found', False)
-                                                                    or getattr(context, 'definitely_absent', False)))
-                            if getattr(context, 'last_not_found', False):
-                                print(f'  CACHE not in {name} (saved earlier); recheck with --refresh-word', flush=True)
-                        else:
-                            report.source(name, 'OK', started, cached=getattr(context, 'last_cache_hit', False)
-                                          or getattr(context, 'last_offline', False))
-                            if getattr(context, 'last_cache_hit', False):
-                                print('  CACHE reused saved dictionary result', flush=True)
-                            elif getattr(context, 'last_lexin_missed', False):
-                                print('  CACHE Lexin had no match; inflected form built from saved entries', flush=True)
-                            elif getattr(context, 'last_offline', False):
-                                print('  CACHE inflected form built from saved entries (no lookup)', flush=True)
-                            for issue in context.errors[previous:]:
-                                print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
+                            row['Sound'] = (select_audio(word, number, context, spoken=front_word(word, config))
+                                            if options(config, 'normal')['audio'] else '')
                     except Exception as exc:
-                        context.issue(word, name, exc)
-                        row[name] = ''
-                        report.source(name, 'FAIL', started, context.errors[-1]['message'])
-                stop.check()
-                previous = len(context.errors)
-                try:
-                    with context.source_budget():
-                        row['Sound'] = (select_audio(word, number, context, spoken=front_word(word, config))
-                                        if options(config, 'normal')['audio'] else '')
-                except Exception as exc:
-                    context.issue(word, 'audio', exc)
-                    row['Sound'] = ''
-                print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else
-                      'unavailable' if config.section('audio')['enabled'] else 'disabled'), flush=True)
-                report.audio(row['Sound'])
-                for error in context.errors[previous:]:
-                    print(f'  WARN  {error["source"]}: {concise(error["message"])}', flush=True)
-                row['FrontField'] = f'<span dir="{direction(config.section("language")["source"])}">' + html.escape(front_word(word, config)) + '</span>' + (' ' + row['Sound'] if row['Sound'] else '')
-                normal_options = options(config, 'normal')
-                if normal_options['title'] or normal_options['instruction']:
-                    qlang, alang = language_settings(config)
-                    from app.exercises import language_name
-                    hint = normal_options['instruction'].format(question_language=language_name(config, qlang), answer_language=language_name(config, alang))
-                    row['FrontField'] = '<div class="gt-title">' + html.escape(normal_options['title']) + '</div><div class="exercise-instruction">' + html.escape(hint) + '</div>' + row['FrontField']
-                every = config.section('output')['autosave_every']
-                if every and number % every == 0:
-                    _, autosave_failures = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
-                    recovery_failures.extend(autosave_failures)
+                        context.issue(word, 'audio', exc)
+                        row['Sound'] = ''
+                    print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else
+                          'unavailable' if config.section('audio')['enabled'] else 'disabled'), flush=True)
+                    report.audio(row['Sound'])
+                    for error in context.errors[previous:]:
+                        print(f'  WARN  {error["source"]}: {concise(error["message"])}', flush=True)
+                    row['FrontField'] = f'<span dir="{direction(config.section("language")["source"])}">' + html.escape(front_word(word, config)) + '</span>' + (' ' + row['Sound'] if row['Sound'] else '')
+                    normal_options = options(config, 'normal')
+                    if normal_options['title'] or normal_options['instruction']:
+                        qlang, alang = language_settings(config)
+                        from app.exercises import language_name
+                        hint = normal_options['instruction'].format(question_language=language_name(config, qlang), answer_language=language_name(config, alang))
+                        row['FrontField'] = '<div class="gt-title">' + html.escape(normal_options['title']) + '</div><div class="exercise-instruction">' + html.escape(hint) + '</div>' + row['FrontField']
+                    statuses = [source['status'] for source in report.words[-1]['sources'].values()] if report.words else []
+                    if (skip_empty and active and statuses and all(status == 'EMPTY' for status in statuses)
+                            and not row.get('Meaning')):  # Errors are not "not found": those words stay.
+                        rows.remove(row)
+                        hint = did_you_mean(context, word)
+                        context.issue(word, 'not_found', 'Left out of the deck: no dictionary has this word' + hint)
+                        print('  SKIP no dictionary has this word; left out of the deck' + hint, flush=True)
+                        report.skip('Not found; left out' + hint)
+                    every = config.section('output')['autosave_every']
+                    if every and number % every == 0:
+                        _, autosave_failures = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
+                        recovery_failures.extend(autosave_failures)
+                except SkipWord:
+                    del rows[rows_before:]
+                    context.errors[errors_before:] = [{'word': word, 'source': 'skipped', 'message': 'Skipped by the user'}]
+                    print('  SKIP skipped by the user; not saved', flush=True)
+                    report.skip('Skipped by the user')
+                    stop.skip_done()
+                    continue
                 if number < len(words):
                     time.sleep(config.section('runtime')['word_delay_seconds'])
     except KeyboardInterrupt:
@@ -291,6 +345,7 @@ def run(config, context_factory=SourceContext):
         context.issue('', 'runtime', exc)
         print('Run stopped; saving available words: ' + concise(exc), flush=True)
     finally:
+        context.skip_check = None  # Saving the files is not a word to skip.
         try:
             context.close()
         except Exception as exc:

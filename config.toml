@@ -69,6 +69,7 @@ entries = 2                    # First N Lexin results checked; exact headword m
 form_entries = 3               # Without an exact headword: first N results checked for an inflected form
                                # (gikk -> gå, husene -> hus); 0 = off
 offline_forms = true           # Answer an unseen inflected form (gikk) from saved entries (gå) without Lexin
+also_forms = true              # Also show saved words the word is a form of (var -> være)
 
 # Additional sources: set enabled = true to use one; sections define display order.
 [sources.bokmalsordboka]
@@ -189,6 +190,7 @@ directory = "Output"
 formats = ["xlsx", "csv", "apkg", "html", "json", "report"]
 filename_prefix = "words"      # Name: <input file>_<prefix>_<date-time>
 autosave_every = 5              # Recovery CSV after every 5 records; 0 disables
+skip_not_found = true          # Leave out words no dictionary has (typos) instead of empty cards
 
 [anki]
 deck_name = "My Vocabulary"     # Active deck; do not change a deck's name after its first import

@@ -1,4 +1,4 @@
-"""å / en / ei / et and a final "!" guide the Lexin lookup; the card may hide them."""
+"""å / en / ei / et and a final "!" or "." guide the Lexin lookup; the card may hide them."""
 from pathlib import Path
 import tempfile
 import tomllib
@@ -25,7 +25,10 @@ class MarkerTests(unittest.TestCase):
     def test_split_lookup(self):
         cases = {'å kjøpa': ('kjøpa', 'verb'), 'ei jul': ('jul', 'noun:feminine'), 'en skål!': ('skål', 'noun:masculine'),
                  'et spøkelse': ('spøkelse', 'noun:neuter'), 'ei/en bok': ('bok', 'noun:feminine'),
-                 'skål!': ('skål', None), '  hus  ': ('hus', None), 'en': ('en', None), 'Å  lese': ('lese', 'verb')}
+                 'skål!': ('skål', None), '  hus  ': ('hus', None), 'en': ('en', None), 'Å  lese': ('lese', 'verb'),
+                 'å': ('å', None), 'ei': ('ei', None), 'et.': ('et', None), 'hus.': ('hus', None),
+                 'en skål.': ('skål', 'noun:masculine'), 'f.eks.': ('f.eks.', None), 'bl.a.': ('bl.a.', None),
+                 'f.eks. hus.': ('f.eks. hus', None)}
         for text, expected in cases.items():
             self.assertEqual(split_lookup(text, 'no'), expected, text)
         self.assertEqual(split_lookup('en skål', 'en'), ('en skål', None))  # English "en" is not a marker.
@@ -37,6 +40,16 @@ class MarkerTests(unittest.TestCase):
             mock.inner_html.return_value = entry(word, kat, meaning, forms)
             mock.locator.return_value.first.locator.return_value.first.inner_text.return_value = word
         return page
+
+    def test_a_headword_also_shows_entries_it_is_an_inflected_form_of(self):
+        rows = [('var', 'adjective', 'careful', ['var', 'vart']), ('være', 'verb', 'be', ['å være', 'er', 'var', 'har vært'])]
+        content, _ = scrape_and_process_lexin('var', 1, self.page(rows), download_audio=False, verbose=False,
+                                              form_entries=3, also_forms=True)
+        self.assertIn('careful', content)
+        self.assertIn('var → <b>være</b>', content)
+        content, _ = scrape_and_process_lexin('var', 1, self.page(rows), download_audio=False, verbose=False,
+                                              form_entries=3)
+        self.assertNotIn('være', content)
 
     def test_markers_never_filter_meanings(self):
         rows = [('skål', 'interjection', 'cheers', []), ('skål', 'noun masculine or feminine', 'bowl', ['skåla'])]
