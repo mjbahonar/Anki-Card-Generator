@@ -70,6 +70,7 @@ form_entries = 3               # Without an exact headword: first N results chec
                                # (gikk -> gå, husene -> hus); 0 = off
 offline_forms = true           # Answer an unseen inflected form (gikk) from saved entries (gå) without Lexin
 also_forms = true              # Also show saved words the word is a form of (var -> være)
+translation = "english"        # Lexin field language: english, persian or ukrainian (cards keep their structure)
 
 # Additional sources: set enabled = true to use one; sections define display order.
 [sources.bokmalsordboka]

@@ -247,10 +247,10 @@ class GuiApp:
                 return path.read_bytes(), kind
         return None
 
-    def dictionary(self, word):
+    def dictionary(self, word, dictionary=None):
         from app.gui.tools import lookup_word
         with self.lookup_lock:
-            result = lookup_word(self.config_path, word)
+            result = lookup_word(self.config_path, word, dictionary=dictionary)
         settings = self._settings()
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
         result['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
@@ -400,8 +400,18 @@ def make_handler(app, port_holder):
                         if source is not None and source not in SOURCE_SPECS:
                             raise ValueError('Unknown dictionary')
                         extra = ['--refresh-word=' + word] + (['--source', source] if source else [])
+                        translation = body.get('translation')
+                        if translation is not None:
+                            from app.lexin_scraper import LEXIN_TRANSLATIONS
+                            if source != 'lexin' or translation not in LEXIN_TRANSLATIONS:
+                                raise ValueError('Unknown Lexin language')
+                            extra += ['--lexin-translation', translation]
                     elif kind == 'refresh_offline':
                         extra = ['--refresh-offline']
+                    elif kind == 'fetch_lexin':
+                        if body.get('translation') not in ('persian', 'ukrainian'):
+                            raise ValueError('Unknown Lexin language')
+                        extra = ['--fetch-lexin', body['translation']]
                     elif kind == 'upgrade_cache':
                         extra = ['--upgrade-cache']
                     elif kind == 'clear_cache':
@@ -430,7 +440,8 @@ def make_handler(app, port_holder):
                         return self._send(HTTPStatus.OK, {'removed': cache.delete_matching(
                             str(body.get('q') or ''), body.get('source') or None, status)})
                     if self.path == '/api/db/forget_not_found':
-                        return self._send(HTTPStatus.OK, {'removed': cache.delete_not_found(body.get('source') or None)})
+                        return self._send(HTTPStatus.OK, {'removed': cache.delete_not_found(
+                            body.get('source') or None, body.get('translation') or None)})
                     if self.path == '/api/db/compact':
                         before, after = cache.compact()
                         return self._send(HTTPStatus.OK, {'before': before, 'after': after})
@@ -463,7 +474,10 @@ def make_handler(app, port_holder):
                         return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
                     return self._send(HTTPStatus.OK, {'path': app.choose_database(bool(body.get('create')))})
                 if self.path == '/api/dictionary':
-                    return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or '')))
+                    return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or ''), body.get('dictionary')))
+                if self.path == '/api/dictionary/choices':
+                    from app.gui.tools import dictionary_choices
+                    return self._send(HTTPStatus.OK, {'choices': dictionary_choices(app.config_path)})
                 if self.path == '/api/browse':
                     kind = body.get('kind')
                     if kind not in ('input', 'style'):

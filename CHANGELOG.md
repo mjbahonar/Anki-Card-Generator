@@ -1,5 +1,12 @@
 # Release notes
 
+## v5.15.0 — 2026-12-03
+
+- **Lexin Persian and Ukrainian**: `sources.lexin.translation = "persian"` or `"ukrainian"` (Dictionaries page: *Translation language*) fills the Lexin field from Lexin Bokmål–Persian or Bokmål–Ukrainian instead of English (nynorsk too). The card structure is unchanged and a card holds one language; Persian is right-to-left. Each language is cached and indexed separately, so offline answers never mix languages; English results keep their keys.
+- **Dictionary page**: choose the dictionary to search: those on in the settings, or any single one (Lexin English, Persian, Ukrainian, Bokmålsordboka, ...).
+- **Lexin in other languages** (Database page) and `python main.py --fetch-lexin persian|ukrainian`: saves every word saved from Lexin (English) in that language too, text only (no recordings downloaded; the Norwegian ones are shared). Already saved words are skipped, so Stop and a later start go on where it stopped. **Fetch all offline answers again** refreshes each answer in its own language. The Database overview shows one row per Lexin language (Lexin · English, Lexin · Persian, …), each with its own **Recheck not found**.
+- Tested: 241 unit tests, `--check`, flash-cards tests; live Lexin Persian and Ukrainian lookups (hus, gikk) and a short Persian fetch job in the GUI. Known limitation: the fetch job looks up one word per `word_delay`, so fetching all ~8,700 Lexin words takes hours (it can be stopped and resumed).
+
 ## v5.14.0 — 2026-12-02
 
 - A word is also shown as a form of other words: `var` is an adjective and the past tense of *være* (and the imperative of *vare*), so the card shows all of them, each meaning once, with one *var → være* line per base word even when it has several entries (also on cards and in saved results, which are merged when shown). Lexin's first `form_entries` results are checked even when the word has its own entry, and saved entries add the base words Lexin's first results missed (added when a result is shown, so saved results are unchanged). `sources.lexin.also_forms = false` turns it off.

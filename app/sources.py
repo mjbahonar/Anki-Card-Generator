@@ -473,7 +473,8 @@ class SourceContext:
                 or not lexin_form_entries(self.config)):
             return content
         try:
-            entries = self.dictionary_cache.form_entries(word, variant, other_bases=True)
+            entries = self.dictionary_cache.form_entries(word, lexin_store_variant(variant, lexin_translation(self.config)),
+                                                         other_bases=True)
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.issue(written, 'dictionary_cache', exc)
             return content
@@ -533,7 +534,7 @@ class SourceContext:
                 or self.config.data.get('dictionary_cache', {}).get('refresh', False)):
             return ''
         try:
-            entries = self.dictionary_cache.form_entries(word, variant)
+            entries = self.dictionary_cache.form_entries(word, lexin_store_variant(variant, lexin_translation(self.config)))
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.issue(written, 'dictionary_cache', exc)
             return ''
@@ -600,6 +601,8 @@ class SourceContext:
                     max_entries=self.config.section('sources').get('lexin', {}).get('entries', 2),
                     form_entries=lexin_form_entries(self.config),
                     also_forms=self.config.section('sources').get('lexin', {}).get('also_forms', True),
+                    translation=lexin_translation(self.config),
+                    fetch_audio=not getattr(self, 'lexin_text_only', False),
                     on_not_found=lambda selected=selected: absent.append(selected))
             contents.append(content)
             sound = selected_sound or sound
@@ -624,6 +627,17 @@ class SourceContext:
                             raise
             finally:
                 self.session.close()
+
+
+def lexin_translation(config):
+    """Lexin's translation language for the Lexin field: english (default), persian or ukrainian."""
+    return config.section('sources').get('lexin', {}).get('translation', 'english')
+
+
+def lexin_store_variant(variant, translation='english'):
+    """The variant name saved entries of this Lexin dictionary carry: bokmal, nynorsk, or for other
+    translation languages bokmal-persian, nynorsk-ukrainian, ... so the languages never mix."""
+    return variant if translation == 'english' else f'{variant}-{translation}'
 
 
 def lexin_form_entries(config):

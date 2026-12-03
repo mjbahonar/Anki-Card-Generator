@@ -48,6 +48,7 @@ CHOICES = {
     'practice.answer_language': ('suggest', LANGUAGE_CODES),
     'input.order': ('select', ['excel', 'random']),
     'sources.lexin.variant': ('select', ['bokmal', 'nynorsk', 'both']),
+    'sources.lexin.translation': ('select', ['english', 'persian', 'ukrainian']),
     'sources.images.priority': ('ordered', ['bing', 'commons', 'google']),
     'audio.priority': ('ordered', AUDIO_PROVIDERS),
     'audio.word.*': ('ordered', AUDIO_PROVIDERS),

@@ -14,7 +14,7 @@ from pathlib import Path
 import sqlite3
 import zlib
 
-from app.lexin_scraper import clean_entry, inflected_forms, normalize_headword
+from app.lexin_scraper import LEXIN_TRANSLATIONS, clean_entry, inflected_forms, normalize_headword
 
 
 def cache_key(name, word, config, audio=False, extra=None):
@@ -28,6 +28,8 @@ def cache_key(name, word, config, audio=False, extra=None):
         settings.pop('form_entries', None)
         settings.pop('offline_forms', None)  # How an answer was found, not what it is.
         settings.pop('also_forms', None)  # Saved entries of other base words are added when shown.
+        if settings.get('translation', 'english') == 'english':
+            settings.pop('translation', None)  # English results keep the keys they were saved with.
         if extra:
             settings['lookup'] = extra  # e.g. "a_infinitive": "å kjøpa" also shows the verb "kjøpe".
         settings.setdefault('variant', 'nynorsk' if config.data['language']['source'] == 'nn' else 'bokmal')
@@ -53,6 +55,23 @@ def cache_key(name, word, config, audio=False, extra=None):
 # indirect translation. Statuses: found (direct), indirect, not_found.
 INDIRECT_MARK = '%lexin-form-note%'
 FORM_NOTE = re.compile(r'lexin-form-note">.*?→ <b>(.*?)</b>', re.S)
+
+
+def key_translation(key):
+    """Lexin's translation language a saved Lexin result was looked up in (english when not stated)."""
+    try:
+        settings = json.loads(key)[3]
+    except (ValueError, IndexError, TypeError):
+        return 'english'
+    return settings.get('translation', 'english') if isinstance(settings, dict) else 'english'
+
+
+# The Lexin translation language of a results row, in SQL ('english' for Lexin English, '' for others).
+# Keys are json.dumps(..., sort_keys=True), so a non-English Lexin key holds '"translation": "persian"'.
+TRANSLATION_SQL = ("CASE WHEN source != 'lexin' THEN '' "
+                   + ''.join(f"""WHEN key LIKE '%"translation": "{name}"%' THEN '{name}' """
+                             for name in LEXIN_TRANSLATIONS if name != 'english')
+                   + "ELSE 'english' END")
 
 
 def indirect_bases(content):
@@ -115,9 +134,14 @@ def split_lexin(content, documents):
         lemma = soup.select_one('.grunnform')
         raw = raws[number]
         match = LEXIN_ID.search(raw)
+        variant = 'nynorsk' if soup.select_one('dd[lang="nn"]') else 'bokmal'
+        title = soup.select_one('.gt-title')
+        target = title.get_text(strip=True).rsplit('–', 1)[-1].strip().lower() if title else 'english'
+        if target in LEXIN_TRANSLATIONS and target != 'english':
+            variant += '-' + target  # Lexin Persian / Ukrainian entries: their own variant, never mixed with English.
         entries.append({'id': digest, 'html': part, 'raw': raw,
                         'headword': lemma.get_text(' ', strip=True) if lemma else '',
-                        'variant': 'nynorsk' if soup.select_one('dd[lang="nn"]') else 'bokmal',
+                        'variant': variant,
                         'lexin_id': match.group(1) if match else ''})
         if len(with_html) == len(blocks):
             documents[with_html[number]] = {k: v for k, v in documents[with_html[number]].items() if k != 'html'}
@@ -222,15 +246,21 @@ class DictionaryCache:
         info['file_bytes'] = self.path.stat().st_size
         db = self.connect()
         try:
-            for source, total, missing, indirect, text, oldest, newest in db.execute(
-                    "SELECT source, COUNT(*), SUM(content=''), SUM(content LIKE ?), SUM(LENGTH(content)+LENGTH(documents)), "
-                    "MIN(saved_at), MAX(saved_at) FROM results GROUP BY source ORDER BY COUNT(*) DESC", (INDIRECT_MARK,)):
-                info['sources'].append({'source': source, 'results': total, 'not_found': missing or 0,
-                                        'indirect': indirect or 0, 'text_bytes': text or 0,
+            # One row per dictionary; Lexin once per translation language (English, Persian, Ukrainian).
+            for source, translation, total, missing, indirect, text, oldest, newest in db.execute(
+                    f"SELECT source, {TRANSLATION_SQL} AS tr, COUNT(*), SUM(content=''), SUM(content LIKE ?), "
+                    "SUM(LENGTH(content)+LENGTH(documents)), MIN(saved_at), MAX(saved_at) FROM results "
+                    "GROUP BY source, tr ORDER BY COUNT(*) DESC", (INDIRECT_MARK,)):
+                info['sources'].append({'source': source, 'translation': translation, 'results': total,
+                                        'not_found': missing or 0, 'indirect': indirect or 0, 'text_bytes': text or 0,
                                         'oldest': oldest, 'newest': newest})
-            stored = dict(db.execute('SELECT source, SUM(LENGTH(html) + LENGTH(raw)) FROM entries GROUP BY source'))
+            stored = {}
+            for source, variant, size in db.execute('SELECT source, variant, SUM(LENGTH(html) + LENGTH(raw)) '
+                                                    'FROM entries GROUP BY source, variant'):
+                translation = variant.split('-', 1)[1] if '-' in variant else 'english'  # bokmal-persian -> persian
+                stored[source, translation] = stored.get((source, translation), 0) + (size or 0)
             for item in info['sources']:
-                item['text_bytes'] += stored.get(item['source']) or 0  # Shared, compressed Lexin entries.
+                item['text_bytes'] += stored.get((item['source'], item['translation']), 0)  # Shared, compressed Lexin entries.
             info['entries'] = db.execute('SELECT COUNT(*) FROM entries').fetchone()[0]
             info['forms'] = db.execute('SELECT COUNT(DISTINCT form) FROM entry_forms').fetchone()[0]
             info['results'] = sum(s['results'] for s in info['sources'])
@@ -296,7 +326,8 @@ class DictionaryCache:
         return {'total': total, 'rows': [
             {'key': key, 'word': word, 'source': src, 'not_found': bool(missing), 'saved_at': saved,
              'indirect': indirect_bases(note), 'offline': bool(offline), 'lexin_missed': bool(missed),
-             'text_bytes': text or 0, 'media_files': files, 'media_bytes': size}
+             'text_bytes': text or 0, 'media_files': files, 'media_bytes': size,
+             'translation': key_translation(key) if src == 'lexin' else ''}
             for key, word, src, missing, saved, text, note, offline, missed, files, size in rows]}
 
     def entry(self, key):
@@ -350,15 +381,20 @@ class DictionaryCache:
         finally:
             db.close()
 
-    def delete_not_found(self, source=None):
-        """Forget "not in this dictionary" results so those words are looked up again."""
+    def delete_not_found(self, source=None, translation=None):
+        """Forget "not in this dictionary" results so those words are looked up again. translation:
+        only that Lexin language's (english, persian, ukrainian)."""
         if not self.path.is_file():
             return 0
+        clause, args = "DELETE FROM results WHERE content = ''", []
+        if source:
+            clause, args = clause + ' AND source = ?', args + [source]
+        if translation:
+            clause, args = clause + f' AND {TRANSLATION_SQL} = ?', args + [translation]
         db = self.connect()
         try:
             with db:
-                return db.execute("DELETE FROM results WHERE content = ''" + (' AND source = ?' if source else ''),
-                                  (source,) if source else ()).rowcount
+                return db.execute(clause, args).rowcount
         finally:
             db.close()
 

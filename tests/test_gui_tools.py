@@ -107,7 +107,7 @@ class DictionaryTests(Folder):
             def __exit__(self, *exc):
                 return False
 
-            def word(self, word, audio=True):
+            def word(self, word, sources=None, audio=True):
                 return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, status, html, 'offline'),),
                                   None, (), ())
         return Fake
@@ -134,3 +134,37 @@ class DictionaryTests(Folder):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DictionaryChoiceTests(Folder):
+    def test_choices_list_lexin_once_per_language_and_search_one_dictionary(self):
+        choices = tools.dictionary_choices(self.config)
+        ids = [c['id'] for c in choices]
+        self.assertEqual(ids[:3], ['lexin:english', 'lexin:persian', 'lexin:ukrainian'])
+        self.assertNotIn('images', ids)
+        self.assertNotIn('oxford', ids)  # English-only dictionary; the source language is Norwegian.
+        seen = {}
+
+        class Fake:
+            def __init__(self, config):
+                seen['translation'] = config.section('sources')['lexin'].get('translation')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def word(self, word, sources=None, audio=True):
+                seen['sources'] = sources
+                return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>خانه</p>'),),
+                                  None, (), ())
+
+        result = tools.lookup_word(self.config, 'hus', Fake, dictionary='lexin:persian')
+        self.assertEqual((seen['sources'], seen['translation']), (['lexin'], 'persian'))
+        self.assertEqual(result['sources'][0]['translation'], 'persian')
+        tools.lookup_word(self.config, 'hus', Fake, dictionary='all')
+        self.assertIsNone(seen['sources'])
+        for bad in ('lexin:german', 'images', 'nothing'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                tools.lookup_word(self.config, 'hus', Fake, dictionary=bad)

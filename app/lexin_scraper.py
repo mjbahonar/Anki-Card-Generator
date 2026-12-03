@@ -13,6 +13,12 @@ from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
 
+# Lexin's translation languages offered here (the part after "bokmal-" in Lexin's address). The
+# Lexin card field holds one of them: the card structure is the same whichever is chosen.
+LEXIN_TRANSLATIONS = {'english': ('English', 'en'), 'persian': ('Persian', 'fa'), 'ukrainian': ('Ukrainian', 'uk')}
+RTL_LANGUAGES = {'fa', 'ar', 'ur', 'ckb', 'he'}
+
+
 def normalize_headword(text):
     return " ".join(unicodedata.normalize("NFC", text).replace("|", "").split()).casefold()
 
@@ -113,7 +119,7 @@ def merge_form_notes(content):
     return ''.join(out)
 
 
-def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None):
+def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None, translation='english'):
     """Keep the full entry, including inflection, without site controls or scripts."""
     soup = BeautifulSoup(entry_html, 'html.parser')
     for node in soup.select('.tts-btn, .ordbank-table.mobile, summary, script, style, iframe, img, audio, button'):
@@ -131,6 +137,8 @@ def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None):
             continue
         node.attrs = {key: value for key, value in node.attrs.items()
                       if key in {'class', 'lang', 'colspan', 'rowspan'}}
+        if node.get('lang') in RTL_LANGUAGES:
+            node['dir'] = 'rtl'  # Persian and other right-to-left translations.
     for span in soup.select('.ordbank-table.desktop td > div > span'):
         form = normalize_headword(span.get_text(' ', strip=True))
         filename = (table_sounds or {}).get(form)
@@ -146,7 +154,8 @@ def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None):
             button.string = '▶'
             audio.insert_before(button)
     title = 'Nynorsk' if variant == 'nynorsk' else 'Bokmål'
-    return (f'<div class="gt-container lexin-container"><div class="gt-title">Lexin · {title}–English</div>'
+    target = LEXIN_TRANSLATIONS.get(translation, (str(translation).title(),))[0]
+    return (f'<div class="gt-container lexin-container"><div class="gt-title">Lexin · {title}–{target}</div>'
             '<hr class="gt-separator"><div class="lexin-content"><ul class="search-table">'
             + str(soup) + '</ul></div></div>')
 
@@ -186,8 +195,10 @@ def save_lexin_audio(response, word, audio_directory=None, copy_to=None, languag
 
 
 def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_error=None,
-                         on_media=None, cache=True, fallback=None, cached_fallback=None, native_state=None):
-    """Only the exact entry's desktop inflection controls; repeated forms share media."""
+                         on_media=None, cache=True, fallback=None, cached_fallback=None, native_state=None,
+                         fetch=True):
+    """Only the exact entry's desktop inflection controls; repeated forms share media.
+    fetch=False: only sounds already saved (text-only lookups such as other Lexin languages)."""
     sounds = {}
     native_state = native_state if native_state is not None else {'unavailable': False}
     entry.locator('details').evaluate_all('(nodes) => nodes.forEach(node => node.open = true)')
@@ -208,6 +219,8 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
                 if cached_sound:
                     sounds[key] = cached_sound[7:-1]
                     continue
+            if not valid and not fetch:
+                continue  # Text only: no new recordings, only those already saved.
             if not valid:
                 if native_state['unavailable'] and fallback:
                     fallback_sound = fallback(form, language)
@@ -244,12 +257,14 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
                              verbose=True, on_error=None, remaining_timeout=None, variant='bokmal',
                              table_audio=False, on_table_media=None, audio_cache=True, table_fallback=None, on_entry=None,
                              table_cached_fallback=None, max_entries=2, on_not_found=None, form_entries=0,
-                             also_forms=False):
+                             also_forms=False, translation='english', fetch_audio=True):
     """Inspect only the first max_entries results; return exact matches and one headword sound.
 
     Without an exact headword, the first form_entries results are checked for the typed word in
     their inflection tables (an inflected form); those entries are returned with a short note.
     With also_forms they are checked even when there is one ("var" is also the past of "være").
+    translation: Lexin's translation language (english, persian, ukrainian). fetch_audio=False: text only;
+    table buttons are added only for recordings that are already saved.
     on_not_found() is called only when Lexin answered and the word is definitely absent:
     the page says "Ingen treff" or no inspected result matches as a headword or form.
     Timeouts and other failures go to on_error instead."""
@@ -262,13 +277,15 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
 
     if variant not in ('bokmal', 'nynorsk'):
         raise ValueError('Lexin variant must be bokmal or nynorsk')
+    if translation not in LEXIN_TRANSLATIONS:
+        raise ValueError('Lexin translation must be one of: ' + ', '.join(LEXIN_TRANSLATIONS))
     language = 'nn' if variant == 'nynorsk' else 'nb'
     lemma_selector = f'dd[data-type="LEM"][lang="{language}"]'
     log(f'[LEXIN] ({word_number}) {word}')
     contents, seen_entries = [], set()
     sound_tag = ''
     try:
-        page.goto(f'https://lexin.oslomet.no/#/findwords/message.{variant}-english?q=' + quote(str(word), safe=''),
+        page.goto(f'https://lexin.oslomet.no/#/findwords/message.{variant}-{translation}?q=' + quote(str(word), safe=''),
                   wait_until='domcontentloaded', timeout=timeout_ms())
         results = page.locator('.search-table ' + lemma_selector)
         no_results = page.locator('div.text-danger', has_text='Ingen treff')
@@ -313,7 +330,7 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
             lemma = entry.locator(lemma_selector).first
             forms = lemma.locator('.grunnform')
             markup = entry.inner_html()
-            rendered = render_lexin_entry(markup, variant)
+            rendered = render_lexin_entry(markup, variant, translation=translation)
             if rendered in seen_entries:
                 continue
             seen_entries.add(rendered)
@@ -322,7 +339,7 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
             if on_entry:
                 on_entry('<ul class="search-table">' + markup + '</ul>')
             # The headword recording says the base word, not the typed form; other providers say the form.
-            if download_audio and not audio_attempted and base is None:
+            if download_audio and fetch_audio and not audio_attempted and base is None:
                 audio_attempted = True
                 button = lemma.locator('.tts-btn').first
                 for form_index in range(forms.count()):
@@ -343,8 +360,9 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
                 sounds = download_table_audio(entry, page, audio_directory,
                                               'nn' if variant == 'nynorsk' else 'no', timeout_ms,
                                               on_error, on_table_media, audio_cache, table_fallback,
-                                              cached_fallback=table_cached_fallback, native_state=table_native_state)
-                rendered = render_lexin_entry(entry.inner_html(), variant, sounds)
+                                              cached_fallback=table_cached_fallback, native_state=table_native_state,
+                                              fetch=fetch_audio)
+                rendered = render_lexin_entry(entry.inner_html(), variant, sounds, translation)
                 contents[-1] = form_note(word, base) + rendered if base else rendered
         if not contents:
             log(f'[LEXIN] No exact headword or inflected form for {word!r}')

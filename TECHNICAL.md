@@ -266,6 +266,16 @@ For reading the database from other programs (a bot or a website), see the [data
 
 With `output.skip_not_found = true` (default) a normal word for which every enabled dictionary answered without a result (and that has no Meaning; after a timeout or error the card is kept) is left out of the deck instead of becoming an empty card. The log prints `SKIP no dictionary has this word`, the error file lists it under `not_found` and the run report marks it as not saved. When saved words differ from it only in å/æ/ø or their typed forms (`aa`, `ae`, `oe`), they are suggested: `kjott` → *did you mean kjøtt?*. `false` keeps the old behaviour.
 
+### Lexin in Persian and Ukrainian
+
+`sources.lexin.translation` chooses the language of the Lexin field: `english` (default), `persian` or `ukrainian` (Lexin's `bokmal-persian`, `nynorsk-ukrainian`, ... dictionaries). The card structure stays the same: the Lexin field holds one language, so a card never mixes English and Persian. Persian text is marked `dir="rtl"`.
+
+Each language is saved separately: its results have their own cache key (English keys are unchanged), and its saved entries carry their own variant (`bokmal-persian`), so offline answers and the form index of one language never use another's entries. The Database page shows the language of each Lexin result.
+
+The Dictionary page has a dictionary picker: the dictionaries on in the settings, or any single one (Lexin once per language), on or off. The choice is remembered in the browser.
+
+**Lexin in other languages** (Database page) and `python main.py --fetch-lexin persian` (or `ukrainian`) look up every word saved from Lexin (English) in that language too and save it, text only: no recordings are downloaded, the Norwegian ones are shared by file name, and table play buttons are added for recordings already saved. Words already saved in that language are skipped, so Stop and a later start go on where it stopped. **Fetch all offline answers again** refreshes each offline answer in its own language. The Database overview counts Lexin per language (one row each, with its own **Recheck not found**); the language is read from the cache key.
+
 ### Inflected forms in Lexin
 
 When Lexin has no exact headword for the input (for example *gikk*, *husene*, *bøker*, *større*), the first `sources.lexin.form_entries` results (default 3; `0` = off) are checked for the input in their inflection table. Matching entries are used with a short note above them, such as `gikk → gå`; when several base words fit (*bøker*: *bøk* and *bok*), all are shown. Related results that only mention the form in an example are not matched. The Lexin headword recording says the base word, so for an inflected form the card's pronunciation comes from the next provider in `[audio.word]` (for example Google TTS saying *gikk*). An exact headword always wins.

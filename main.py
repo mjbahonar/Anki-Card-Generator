@@ -427,7 +427,7 @@ def refresh_offline(config_path):
     store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
     rows = [row for row in store.search(source='lexin', status='offline', limit=1_000_000)['rows']
             if not row.get('lexin_missed')]
-    words = list(dict.fromkeys(row['word'] for row in rows))
+    words = list(dict.fromkeys((row['word'], row['translation'] or 'english') for row in rows))
     if not words:
         print('No offline answers to refresh.')
         return 0
@@ -438,10 +438,12 @@ def refresh_offline(config_path):
     counts = Counter()
     try:
         with api.Lookup(config) as lookup, StopRequest() as stop:
-            for number, word in enumerate(words, 1):
+            for number, (word, translation) in enumerate(words, 1):
                 stop.check()
-                print(f'[{number}/{len(words)}] {word}', flush=True)
-                store.delete_keys([row['key'] for row in rows if row['word'] == word])
+                print(f'[{number}/{len(words)}] {word}' + (f' ({translation})' if translation != 'english' else ''), flush=True)
+                store.delete_keys([row['key'] for row in rows if row['word'] == word
+                                   and (row['translation'] or 'english') == translation])
+                config.data['sources']['lexin']['translation'] = translation  # Each answer in its own language.
                 item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
                 bases = next((r['indirect'] for r in store.search(word, 'lexin')['rows'] if r['word'] == word), [])
                 counts[item.status] += 1
@@ -454,8 +456,55 @@ def refresh_offline(config_path):
     return 0 if not counts['fail'] else 1
 
 
-def refresh_word(config_path, word, source=None):
-    """Forget one word's cached results (all settings variants) and fetch it again now."""
+def fetch_lexin(config_path, translation):
+    """Save the words already saved from Lexin (English) in another Lexin translation language as well,
+    text only: no recordings are downloaded (the Norwegian ones are shared). Words already saved in that
+    language are skipped, so Stop and a later start go on where it stopped."""
+    from app import api
+    from app.dictionary_cache import DictionaryCache
+    from app.lexin_scraper import LEXIN_TRANSLATIONS
+    if translation not in LEXIN_TRANSLATIONS or translation == 'english':
+        raise ConfigError('--fetch-lexin needs one of: ' + ', '.join(t for t in LEXIN_TRANSLATIONS if t != 'english'))
+    config = load_config(config_path, check_files=False)
+    if not config.data.get('dictionary_cache', {}).get('enabled', True):
+        print('The dictionary cache is disabled; nothing would be saved.')
+        return 1
+    if 'lexin' not in api.enabled_sources(config):
+        print('Lexin is not enabled in config.toml (and the source language must be Norwegian).')
+        return 1
+    store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
+    rows = store.search(source='lexin', limit=10_000_000)['rows']
+    done = {row['word'].casefold() for row in rows if row['translation'] == translation}
+    words = list(dict.fromkeys(row['word'] for row in rows if row['translation'] == 'english'
+                               and not row['not_found'] and not row['offline'] and row['word'].casefold() not in done))
+    if not words:
+        print(f'Every word saved from Lexin is already saved in Lexin {translation.title()}.')
+        return 0
+    config.data['sources']['lexin']['translation'] = translation
+    print(f'Saving {len(words)} words in Lexin {translation.title()} (text only) ...', flush=True)
+    counts = Counter()
+    delay = config.section('runtime')['word_delay_seconds']
+    try:
+        with api.Lookup(config) as lookup, StopRequest() as stop:
+            lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
+            for number, word in enumerate(words, 1):
+                stop.check()
+                item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
+                counts[item.status] += 1
+                print(f'[{number}/{len(words)}] {item.status.upper():<5} {word}'
+                      + (f' | {concise(item.message)}' if item.status == 'fail' else ''), flush=True)
+                if number < len(words) and not item.cached:
+                    time.sleep(delay)
+    except KeyboardInterrupt:
+        print(f'Stopped after {sum(counts.values())} of {len(words)} words; start again to go on.', flush=True)
+        return 2
+    print(f'Done: {counts["ok"]} saved, {counts["empty"]} not in Lexin {translation.title()}, {counts["fail"]} failed.', flush=True)
+    return 0 if not counts['fail'] else 1
+
+
+def refresh_word(config_path, word, source=None, translation=None):
+    """Forget one word's cached results (all settings variants) and fetch it again now. translation (Lexin
+    only): just that Lexin language's results are forgotten and fetched, the other languages stay."""
     from app import api
     from app.dictionary_cache import DictionaryCache
     word = word.strip()
@@ -464,7 +513,13 @@ def refresh_word(config_path, word, source=None):
     config = load_config(config_path, check_files=False)  # No workbook needed for one word.
     config.data['sources'].get('lexin', {})['offline_forms'] = False  # "Look it up again" means ask Lexin.
     cache = config.data['dictionary_cache']
-    removed = DictionaryCache(config.resolve(cache['path'])).delete_word(word, source)
+    if translation:
+        config.data['sources'].setdefault('lexin', {})['translation'] = translation
+        store = DictionaryCache(config.resolve(cache['path']))
+        removed = store.delete_keys([row['key'] for row in store.search(word, 'lexin', limit=10_000)['rows']
+                                     if row['word'] == word and row['translation'] == translation])
+    else:
+        removed = DictionaryCache(config.resolve(cache['path'])).delete_word(word, source)
     print(f'Removed {removed} cached results for {word!r} ({source or "all sources"}).', flush=True)
     enabled = api.enabled_sources(config)
     names = [source] if source else enabled
@@ -499,6 +554,8 @@ def main(argv=None):
                        help="Delete one word's cached results and look it up again now (enabled dictionaries)")
     modes.add_argument('--refresh-offline', action='store_true',
                        help='Look up every answer built offline from saved entries again in Lexin')
+    modes.add_argument('--fetch-lexin', metavar='LANGUAGE', choices=['persian', 'ukrainian'],
+                       help='Save the words saved from Lexin (English) in Lexin Persian or Ukrainian too (text only)')
     modes.add_argument('--upgrade-cache', action='store_true',
                        help='Store saved Lexin entries once and compressed (a backup is made first)')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
@@ -506,9 +563,13 @@ def main(argv=None):
     parser.add_argument('--no-browser', action='store_true', help='With --gui, print the link instead of opening it')
     parser.add_argument('--source', choices=list(SOURCE_SPECS),
                         help='Restrict --clear-cache or --refresh-word to one dictionary')
+    parser.add_argument('--lexin-translation', choices=['english', 'persian', 'ukrainian'],
+                        help='With --refresh-word --source lexin: only this Lexin language')
     args = parser.parse_args(argv)
     if args.source and args.clear_cache is None and args.refresh_word is None:
         parser.error('--source requires --clear-cache or --refresh-word')
+    if args.lexin_translation and (args.refresh_word is None or args.source != 'lexin'):
+        parser.error('--lexin-translation requires --refresh-word and --source lexin')
     if hasattr(signal, 'SIGBREAK'):
         # The GUI's Stop button sends Ctrl+Break on Windows; treat it like Ctrl+C so finished words are saved.
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
@@ -541,11 +602,13 @@ def main(argv=None):
             print(f'Removed {count} cached results for {args.clear_cache!r} ({args.source or "all sources"}). Local media files retained.')
             return 0
         if args.refresh_word is not None:
-            return refresh_word(args.config, args.refresh_word, args.source)
+            return refresh_word(args.config, args.refresh_word, args.source, args.lexin_translation)
         if args.upgrade_cache:
             return upgrade_cache(args.config)
         if args.refresh_offline:
             return refresh_offline(args.config)
+        if args.fetch_lexin:
+            return fetch_lexin(args.config, args.fetch_lexin)
         config = load_config(args.config)
         if args.check:
             records, skipped = read_records(config)

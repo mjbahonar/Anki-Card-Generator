@@ -334,7 +334,7 @@ function textControl(field, id, value) {
   if (field.mode === 'select') {
     const options = field.options.includes(value) ? field.options : [value, ...field.options];
     return el('select', { id, onchange: (e) => setValue(field, e.target.value) },
-      options.map((option) => el('option', { value: option, text: option, selected: option === value })));
+      options.map((option) => el('option', { value: option, text: t('option.' + option, {}, option), selected: option === value })));
   }
   if (field.mode === 'file') return fileControl(field, id, value);
   const suggestions = field.mode === 'suggest' ? field.options : null;
@@ -569,7 +569,11 @@ function savedSearches() {
     return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : [];
   } catch { return []; }
 }
-const dict = { q: '', result: null, loading: false, recent: savedSearches() };
+const dict = { q: '', result: null, loading: false, recent: savedSearches(), choices: null,
+  source: localStorage.getItem('dict.source') || 'all' };
+// "Lexin · Persian" for a Lexin result in another translation language; the dictionary's name otherwise.
+const dictSourceName = (name, translation) =>
+  name === 'lexin' && translation ? `${sourceName(name)} · ${t('option.' + translation, {}, translation)}` : sourceName(name);
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>';
 const SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
 // Inside a result sheet: the card style, plus clickable pronunciation buttons.
@@ -586,8 +590,9 @@ const PAPER_CSS = `:host { display: block; }
   .lexin-content { font-size: 15px; line-height: 1.55; }
   .lexin-content dt { color: var(--muted) !important; font-size: 11.5px !important; letter-spacing: .02em; }
   .lexin-content dt span + span { text-transform: uppercase; font-size: 10.5px; letter-spacing: .06em; opacity: .85; }
-  .lexin-content dd[lang="en"] { color: var(--muted); }
-  .lexin-content dd[lang="en"] b { color: var(--text); font-size: 1.08em; }
+  .lexin-content dd[lang]:not([lang="nb"]):not([lang="nn"]) { color: var(--muted); }
+  .lexin-content dd[lang]:not([lang="nb"]):not([lang="nn"]) b { color: var(--text); font-size: 1.08em; }
+  .lexin-content dd[lang="fa"] { font-family: "Vazirmatn", "Segoe UI", system-ui, sans-serif; font-size: 1.05em; text-align: start; }
   .lexin-content .grunnform { font-size: 1.35em; font-weight: 750; color: var(--accent); font-family: Georgia, "Times New Roman", serif; }
   .lexin-content .pronunciation { color: var(--muted); margin-inline-start: 6px; }
   .lexin-content hr { border-top-color: var(--line) !important; opacity: .8; }
@@ -758,6 +763,26 @@ function renderDictionary() {
   const button = el('button', { class: 'btn primary dict-go', text: t('dict.search') });
   const recent = el('div', { class: 'dict-recent' });
   const out = el('div', { class: 'dict-results', 'aria-live': 'polite' });
+  // Which dictionary to search: the ones on in the settings, or any single one (Lexin per language).
+  const picker = el('select', { class: 'dict-picker', 'aria-label': t('dict.search_in'), title: t('dict.search_in'),
+    onchange: () => {
+      dict.source = picker.value;
+      localStorage.setItem('dict.source', dict.source);
+      if (dict.q) search(dict.q);
+    } });
+  const fillPicker = (choices) => {
+    const option = (c) => el('option', { value: c.id, text: dictSourceName(c.source, c.translation), selected: c.id === dict.source });
+    const on = choices.filter((c) => c.enabled), off = choices.filter((c) => !c.enabled);
+    picker.replaceChildren(el('option', { value: 'all', text: t('dict.all_dictionaries'), selected: dict.source === 'all' }),
+      on.length ? el('optgroup', { label: t('dict.on_in_settings') }, on.map(option)) : null,
+      off.length ? el('optgroup', { label: t('dict.other_dictionaries') }, off.map(option)) : null);
+    if (picker.value !== dict.source) { dict.source = 'all'; picker.value = 'all'; }
+  };
+  if (dict.choices) fillPicker(dict.choices);
+  else {
+    fillPicker([]);
+    api('POST', '/api/dictionary/choices', {}).then((r) => { dict.choices = r.choices; fillPicker(r.choices); }).catch(() => {});
+  }
 
   const search = async (word) => {
     const q = (word ?? input.value).trim();
@@ -771,7 +796,7 @@ function renderDictionary() {
     out.replaceChildren(el('div', { class: 'dict-skeleton' }, el('div', { class: 'sk sk-title' }), el('div', { class: 'sk sk-line' }),
       el('div', { class: 'sk sk-block' }), el('div', { class: 'hint', text: t('dict.searching', { word: q }) })));
     try {
-      dict.result = await api('POST', '/api/dictionary', { word: q });
+      dict.result = await api('POST', '/api/dictionary', { word: q, dictionary: dict.source });
       if (dict.q === q) show(dict.result);
     } catch (e) {
       out.replaceChildren(el('div', { class: 'dict-empty' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
@@ -801,7 +826,7 @@ function renderDictionary() {
         (result.suggestions || []).length ? el('div', { class: 'dict-suggest' }, el('span', { text: t('dict.did_you_mean') }),
           result.suggestions.map((w) => el('button', { class: 'dict-chip accent', text: w, lang: 'no', onclick: () => search(w) }))) : null,
         missing.length ? el('div', { class: 'dict-missing' }, missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : ''),
-          title: s.message, text: `${sourceName(s.name)} · ${s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) })}` }))) : null));
+          title: s.message, text: `${dictSourceName(s.name, s.translation)} · ${s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) })}` }))) : null));
       return;
     }
     const bases = baseWords(result);
@@ -813,11 +838,11 @@ function renderDictionary() {
         bases.map((b) => el('button', { class: 'dict-chip accent', lang: 'no', text: b, title: t('dict.look_up', { word: b }), onclick: () => search(b) }))) : null,
       el('div', { class: 'dict-pills' },
         found.map((s) => el('span', { class: 'dict-pill ' + (s.offline ? 'info' : 'ok') },
-          el('b', { text: sourceName(s.name) }), ' · ' + (s.offline ? t('dict.offline') : s.cached ? t('dict.saved') : t('dict.fetched')))),
+          el('b', { text: dictSourceName(s.name, s.translation) }), ' · ' + (s.offline ? t('dict.offline') : s.cached ? t('dict.saved') : t('dict.fetched')))),
         missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : 'muted'), title: s.message },
-          el('b', { text: sourceName(s.name) }), ' · ' + (s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) }))))));
+          el('b', { text: dictSourceName(s.name, s.translation) }), ' · ' + (s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) }))))));
     out.replaceChildren(head, ...found.map((s) => el('section', { class: 'dict-source' },
-      el('div', { class: 'dict-source-head' }, el('span', { class: 'dict-dot' }), el('h3', { text: sourceName(s.name) }),
+      el('div', { class: 'dict-source-head' }, el('span', { class: 'dict-dot' }), el('h3', { text: dictSourceName(s.name, s.translation) }),
         s.offline ? el('span', { class: 'badge info', text: t('dict.offline') }) : null),
       resultSheet(s.html, result.css, s.rtl, result.lookup || result.word))));
   };
@@ -833,7 +858,7 @@ function renderDictionary() {
     el('h3', { text: t('dict.welcome_title') }), el('p', { text: t('dict.help') })));
   setTimeout(() => input.focus(), 0);
   return el('div', { class: 'dict' },
-    el('div', { class: 'dict-search' }, el('span', { class: 'dict-search-icon', html: SEARCH_ICON }), input, button),
+    el('div', { class: 'dict-search' }, el('span', { class: 'dict-search-icon', html: SEARCH_ICON }), input, picker, button),
     recent, out);
 }
 
@@ -878,19 +903,20 @@ function renderDatabase() {
 async function loadStats(card) {
   let stats;
   try { stats = await api('GET', '/api/db/stats'); } catch (e) { card.replaceChildren(el('div', { class: 'card-body', text: e.error })); return; }
-  db.sources = stats.sources.map((s) => s.source);
+  db.sources = [...new Set(stats.sources.map((s) => s.source))];
   const tile = (label, value, sub) => el('div', { class: 'tile' }, el('span', { class: 'tile-label', text: label }),
     el('strong', { text: value }), sub ? el('span', { class: 'tile-sub', text: sub }) : null);
   const audio = stats.media.find((m) => m.kind === 'audio') || { files: 0, bytes: 0 };
   const table = el('table', { class: 'db-table' },
     el('thead', {}, el('tr', {}, [t('db.source'), t('db.results'), t('db.indirect'), t('db.not_found'), t('db.text'), t('db.last_saved'), ''].map((h) => el('th', { text: h })))),
     el('tbody', {}, stats.sources.map((s) => el('tr', {},
-      el('td', { text: sourceName(s.source) }), el('td', { text: String(s.results) }),
+      el('td', { text: dictSourceName(s.source, s.translation) }), el('td', { text: String(s.results) }),
       el('td', { text: String(s.indirect || 0) }), el('td', { text: String(s.not_found) }), el('td', { text: formatBytes(s.text_bytes) }),
       el('td', { text: s.newest || '' }),
       el('td', {}, s.not_found ? el('button', { class: 'btn ghost small', text: t('db.forget_not_found'),
         disabled: state.job.running,
-        onclick: () => dbAction('/api/db/forget_not_found', { source: s.source }, t('db.forget_confirm', { source: sourceName(s.source), count: s.not_found })) }) : null)))));
+        onclick: () => dbAction('/api/db/forget_not_found', { source: s.source, translation: s.translation || null },
+          t('db.forget_confirm', { source: dictSourceName(s.source, s.translation), count: s.not_found })) }) : null)))));
   card.replaceChildren(
     el('div', { class: 'card-head' }, el('h2', { text: t('db.overview') }), el('span', { class: 'hint', text: stats.path }),
       el('span', { class: 'spacer' }),
@@ -1060,7 +1086,7 @@ function renderDbRow(row) {
       if (db.open.has(row.key)) db.open.delete(row.key); else db.open.add(row.key);
       line.replaceWith(renderDbRow(row));
     } }),
-    el('span', { class: 'db-source', text: sourceName(row.source) }),
+    el('span', { class: 'db-source', text: dictSourceName(row.source, row.translation !== 'english' ? row.translation : '') }),
     el('span', { class: 'badge ' + (row.not_found ? 'warn' : row.indirect.length ? 'info' : 'ok'),
       title: row.lexin_missed ? t('db.missed_help') : row.offline ? t('db.offline_help') : row.indirect.length ? t('db.indirect_help') : '',
       text: row.not_found ? t('db.not_found') : row.indirect.length
@@ -1070,7 +1096,8 @@ function renderDbRow(row) {
       .flatMap((part, i) => [i ? ' · ' : null, el('bdi', { text: part })])),
     el('span', { class: 'db-actions' },
       el('button', { class: 'btn ghost small', text: t('db.fetch_again'), disabled: state.job.running, title: t('db.fetch_again_help'),
-        onclick: () => start('refresh_word', { word: row.word, source: row.source }) }),
+        onclick: () => start('refresh_word', { word: row.word, source: row.source,
+          ...(row.source === 'lexin' ? { translation: row.translation || 'english' } : {}) }) }),
       el('button', { class: 'btn ghost small danger-text', text: t('db.delete'), disabled: state.job.running,
         onclick: () => dbAction('/api/db/delete', { keys: [row.key] }, t('db.delete_confirm', { word: row.word, source: sourceName(row.source) })) })),
     open ? details : null);
@@ -1134,7 +1161,24 @@ function renderCacheTools() {
           class: 'btn', text: t('cache.offline_refresh'), disabled: state.job.running,
           onclick: async () => { if (await confirmBox(t('cache.offline_confirm'))) start('refresh_offline'); },
         })),
-        el('div', { class: 'field-help', text: t('cache.offline_desc') }))));
+        el('div', { class: 'field-help', text: t('cache.offline_desc') })),
+      renderLexinCopy()));
+}
+
+// Save the words already saved from Lexin (English) in Lexin Persian or Ukrainian too, text only.
+function renderLexinCopy() {
+  const target = el('select', { 'aria-label': t('cache.lexin_language') },
+    ['persian', 'ukrainian'].map((v) => el('option', { value: v, text: `Lexin · ${t('option.' + v)}` })));
+  return el('div', { class: 'field' },
+    el('div', { class: 'field-label' }, el('label', { text: t('cache.lexin_title') })),
+    el('div', { class: 'cache-row' }, target, el('button', {
+      class: 'btn', text: t('cache.lexin_fetch'), disabled: state.job.running,
+      onclick: async () => {
+        const name = `Lexin · ${t('option.' + target.value)}`;
+        if (await confirmBox(t('cache.lexin_confirm', { name }))) start('fetch_lexin', { translation: target.value });
+      },
+    })),
+    el('div', { class: 'field-help', text: t('cache.lexin_desc') }));
 }
 
 function finishText(job) {

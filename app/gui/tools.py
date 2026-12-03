@@ -124,10 +124,47 @@ def word_list(store, scope, fmt='xlsx', query='', source=None, status=None):
 
 
 # Dictionary page -------------------------------------------------------------
-def lookup_word(config_path, word, lookup_factory=None):
+def dictionary_choices(config_path):
+    """The dictionaries the Dictionary page can search: every dictionary for the source language (Lexin
+    once per translation language), each marked whether it is on in the settings."""
+    from app.lexin_scraper import LEXIN_TRANSLATIONS
+    from app.sources import SOURCE_SPECS, lexin_translation, supported
+    config = load_config(config_path, check_files=False)
+    language = config.section('language')['source']
+    choices = []
+    for name in SOURCE_SPECS:
+        if name == 'images' or not supported(name, language):
+            continue
+        enabled = bool(config.section('sources').get(name, {}).get('enabled'))
+        if name == 'lexin':
+            choices += [{'id': 'lexin:' + target, 'source': name, 'translation': target,
+                         'enabled': enabled and lexin_translation(config) == target} for target in LEXIN_TRANSLATIONS]
+        else:
+            choices.append({'id': name, 'source': name, 'translation': '', 'enabled': enabled})
+    return choices
+
+
+def _one_dictionary(config, dictionary):
+    """Turn config (in memory only) into one that searches just this dictionary; its source name."""
+    from app.lexin_scraper import LEXIN_TRANSLATIONS
+    from app.sources import SOURCE_SPECS, supported
+    name, _, target = str(dictionary).partition(':')
+    if name not in SOURCE_SPECS or name == 'images' or not supported(name, config.section('language')['source']):
+        raise ValueError('Unknown dictionary')
+    settings = config.data['sources'].setdefault(name, {'enabled': True})
+    settings['enabled'] = True
+    if name == 'lexin':
+        if target not in LEXIN_TRANSLATIONS:
+            raise ValueError('Unknown Lexin language')
+        settings['translation'] = target
+    return name
+
+
+def lookup_word(config_path, word, lookup_factory=None, dictionary=None):
     """Look a word up like a run does: saved results first, then the dictionaries (results are saved).
     When Lexin cannot be reached, the saved entries answer: the word's own and the words it is a form
-    of. Returns {'word', 'lookup' (the word without å/en/ei/et), 'audio' (file name or ''), 'suggestions',
+    of. dictionary: 'all' / None for the enabled dictionaries, or one choice id ('oxford', 'lexin:persian').
+    Returns {'word', 'lookup' (the word without å/en/ei/et), 'audio' (file name or ''), 'suggestions',
     'sources': [{name, title, rtl, status, html, message, cached, offline}]}."""
     from app import api
     from app.lexin_scraper import split_lookup
@@ -135,11 +172,15 @@ def lookup_word(config_path, word, lookup_factory=None):
     word = ' '.join(str(word).split())
     if not word or len(word) > 200:
         raise ValueError('Type a word to look up')
+    names = None if dictionary in (None, '', 'all') else [_one_dictionary(config, dictionary)]
+    from app.sources import lexin_store_variant, lexin_translation
+    translation = lexin_translation(config)
     factory = lookup_factory or api.Lookup
     with factory(config) as lookup:
-        result = lookup.word(word, audio=True)  # The headword pronunciation, like a card's.
+        result = lookup.word(word, sources=names, audio=True)  # The headword pronunciation, like a card's.
     sources = [{'name': s.name, 'title': s.title, 'rtl': s.rtl, 'status': s.status, 'html': s.html,
-                'message': s.message, 'cached': s.cached, 'offline': False} for s in result.sources]
+                'message': s.message, 'cached': s.cached, 'offline': False,
+                'translation': translation if s.name == 'lexin' else ''} for s in result.sources]
     lexin = next((s for s in sources if s['name'] == 'lexin'), None)
     suggestions = []
     lookup_text = split_lookup(word, config.section('language')['source'])[0]  # "å gå" -> "gå"
@@ -149,7 +190,7 @@ def lookup_word(config_path, word, lookup_factory=None):
         if lexin is not None and lexin['status'] == 'fail':
             settings = config.section('sources').get('lexin', {})
             variant = settings.get('variant', 'nynorsk' if config.section('language')['source'] == 'nn' else 'bokmal')
-            content = store.offline_answer(lookup_text, 'bokmal' if variant == 'both' else variant,
+            content = store.offline_answer(lookup_text, lexin_store_variant('bokmal' if variant == 'both' else variant, translation),
                                            audio_dir=config.resolve(config.section('audio')['directory']))
             if content:
                 lexin.update(status='ok', html=content, offline=True)

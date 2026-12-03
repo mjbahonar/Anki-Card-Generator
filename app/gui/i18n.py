@@ -34,6 +34,16 @@ STRINGS = {
         'dict.placeholder': 'Type a word, e.g. var or gikk',
         'dict.search': 'Look up',
         'dict.help': 'Saved results are shown at once. Anything not saved is looked up in the enabled dictionaries and saved, like a run. Without internet, Lexin answers from the saved entries: the word itself and the words it is a form of.',
+        'dict.search_in': 'Dictionary to search',
+        'dict.all_dictionaries': 'All dictionaries on in the settings',
+        'dict.on_in_settings': 'On in the settings',
+        'dict.other_dictionaries': 'Other dictionaries',
+        'option.english': 'English',
+        'option.persian': 'Persian',
+        'option.ukrainian': 'Ukrainian',
+        'option.bokmal': 'Bokmål',
+        'option.nynorsk': 'Nynorsk',
+        'option.both': 'Both',
         'dict.searching': 'Looking up "{word}"…',
         'dict.saved': 'Saved',
         'dict.fetched': 'Just fetched',
@@ -199,6 +209,8 @@ STRINGS = {
         'field.sources.lexin.also_forms': 'Also show the words it is a form of',
         'help.sources.lexin.also_forms': '"var" is a word of its own and also the past tense of "være": both are shown, '
                                          'each meaning once. From the first Lexin results and the saved entries.',
+        'help.sources.lexin.translation': 'Translation language of the Lexin field: English, Persian or Ukrainian. '
+                                          'The card structure is the same; each card shows one language.',
         'field.sources.lexin.entries': 'Results checked for the exact word',
         'field.cards.normal.show_markers': 'Show å / en / ei / et on the card',
         'file.browse': 'Browse…',
@@ -266,6 +278,10 @@ STRINGS = {
         'forms.headword_wins': 'Because it is a base word itself, it is always looked up as its own word.',
         'forms.variant_bokmal': 'Bokmål',
         'forms.variant_nynorsk': 'Nynorsk',
+        'forms.variant_bokmal-persian': 'Bokmål · Persian',
+        'forms.variant_bokmal-ukrainian': 'Bokmål · Ukrainian',
+        'forms.variant_nynorsk-persian': 'Nynorsk · Persian',
+        'forms.variant_nynorsk-ukrainian': 'Nynorsk · Ukrainian',
         'db.offline': 'Offline (from saved entries)',
         'db.offline_of': 'Offline → {base}',
         'db.missed_help': 'Lexin was asked and had no match; the saved entries know this as an inflected form, '
@@ -297,6 +313,14 @@ STRINGS = {
         'cache.offline_desc': 'Asks Lexin again for every answer that was built offline from saved entries, so missing '
                               'meanings are added. About 3 seconds per word; Stop keeps the rest for later.',
         'cache.offline_confirm': 'Look up every offline answer again in Lexin? This needs internet and can take a while.',
+        'cache.lexin_title': 'Lexin in other languages',
+        'cache.lexin_language': 'Lexin language',
+        'cache.lexin_fetch': 'Save the Lexin words in this language',
+        'cache.lexin_desc': 'Looks up every word saved from Lexin (English) in Lexin Persian or Ukrainian too and saves it, '
+                            'so cards and the Dictionary page have it offline. Text only: no recordings are downloaded, '
+                            'the Norwegian ones are shared. Words already saved in that language are skipped, so Stop '
+                            'and a later start go on where it stopped.',
+        'cache.lexin_confirm': 'Look up the saved Lexin words in {name} and save them? This needs internet and can take a while.',
         'cache.confirm': 'Delete all cached results for {source}? They are fetched again the next time this dictionary is used.',
 
         'action.save': 'Save',
