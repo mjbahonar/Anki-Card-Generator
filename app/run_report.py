@@ -133,7 +133,7 @@ def _cell(cell):
     return f'<td class="st {css}" title="{_e(tip)}">{text}{cached}</td>'
 
 
-def build_html(config, summary, outcomes, sources, status, started_at, elapsed, paths, input_skips):
+def build_html(config, summary, outcomes, sources, status, started_at, elapsed, paths, input_skips, database_only=False):
     data = config.data
     section = config.section
     label, tone = STATUS_LABELS.get(status, (status.title(), 'warn'))
@@ -182,7 +182,8 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
         ('Workbook', f"{Path(str(inp['file'])).name} · sheet {inp['sheet']} · {rows_text}"),
         ('Languages', f"{section('language')['source']} → {section('language')['translation_target']}"
                       f" · exercises {data.get('practice', {}).get('question_language', '')} → {data.get('practice', {}).get('answer_language', '')}"),
-        ('Anki deck', f"{section('anki')['deck_name']} · ID {section('anki')['deck_id']}"),
+        ('Anki deck', 'None: database only (words saved in the dictionary database)' if database_only
+                      else f"{section('anki')['deck_name']} · ID {section('anki')['deck_id']}"),
         ('Dictionaries', ', '.join(source_titles.get(n, n) for n in sources) or 'none'),
         ('Started', started_at.strftime('%Y-%m-%d %H:%M')),
         ('Duration', duration),
@@ -330,7 +331,8 @@ tr.skipped .w { text-decoration: line-through; color: #8a8fa6; }
 """
 
 
-def write_report(config, console_report, rows, input_skips, errors, paths, failures, partial, stem, sources):
+def write_report(config, console_report, rows, input_skips, errors, paths, failures, partial, stem, sources,
+                 database_only=False):
     """Write <stem>_report.pdf and <stem>_report.png into the output folder; returns their paths."""
     status = console_report.status(rows, errors, failures, partial)
     outcomes = word_outcomes(console_report.words, rows, sources)
@@ -341,7 +343,7 @@ def write_report(config, console_report, rows, input_skips, errors, paths, failu
     output.mkdir(parents=True, exist_ok=True)
     pdf, png = output / f'{stem}_report.pdf', output / f'{stem}_report.png'
     page_html = build_html(config, summary, outcomes, sources, status, console_report.started_at, elapsed,
-                           [*paths, pdf, png], input_skips)
+                           [*paths, pdf, png], input_skips, database_only)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)

@@ -338,6 +338,10 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 .dict-search input::placeholder { color: var(--muted); font-size: 16px; }
 :root[dir="rtl"] .dict-search { padding: 8px 18px 8px 8px; }
 :root[dir="rtl"] .dict-search input::placeholder { direction: rtl; }
+.dict-search .dict-picker { flex: 0 1 auto; width: auto; max-width: 38%; border-radius: 999px; padding: 8px 12px;
+  background: var(--panel-2); font-size: 13.5px; color: var(--text); cursor: pointer; text-overflow: ellipsis; }
+@media (max-width: 560px) { .dict-search { flex-wrap: wrap; border-radius: 22px; } .dict-search input { flex-basis: 60%; }
+  .dict-search .dict-picker { order: 5; max-width: none; flex: 1 1 100%; } }
 .dict-go { border-radius: 999px; padding: 10px 22px; font-size: 15px; }
 .dict-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 8px; padding: 0 10px; }
 .dict-recent-label { color: var(--muted); font-size: 12.5px; margin-inline-end: 4px; }
@@ -361,6 +365,12 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 .dict-play:active { transform: scale(.94); }
 .dict-play svg { width: 24px; height: 24px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .dict-play svg path + path { fill: none; }
+.dict-copy { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+  color: var(--muted); cursor: pointer; display: inline-grid; place-items: center; transition: all .15s; }
+.dict-copy:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.dict-copy:active { transform: scale(.94); }
+.dict-copy.copied { color: #16a34a; border-color: #16a34a; }
+.dict-copy svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dict-play.playing { animation: dict-pulse 1s ease-in-out infinite; }
 @keyframes dict-pulse { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 18%, transparent); } }
 .dict-bases { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

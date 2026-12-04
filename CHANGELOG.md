@@ -1,5 +1,15 @@
 # Release notes
 
+## v5.16.0 — 2026-12-04
+
+- **Database only** (`python main.py --database-only`, or the button next to Run): looks an Excel list up exactly like a run and saves every word in the dictionary database, but makes no deck or other files; only the run report (`*_database_report.pdf/.png`, marked *database only*) and the error list. Exercise rows are skipped.
+- Dictionary page: the search box was hidden behind the dictionary picker (the picker took the whole width); it is back, with the picker beside it (below it on narrow screens).
+- Dictionary page: a word Lexin finds that was not saved yet is also saved in the other Lexin languages (English, Persian, Ukrainian), in the background and text only, so the result shows at once.
+- Dictionary page: **Lexin in every language** in the dictionary picker shows Lexin English, Persian and Ukrainian together, one section each (recordings are fetched once). The chosen dictionary is kept when the page is opened again (it fell back to *All dictionaries* before the list loaded).
+- Dictionary page: a copy button next to the word copies it to the clipboard.
+- **Lexin in other languages** stops after 10 failed words in a row (for example when the internet drops) instead of going through every word; failed words are never saved, so starting again fetches them.
+- Tested: 245 unit tests, `--check`, flash-cards tests; live in the GUI: Dictionary search box and picker, Lexin in every language (hus), copy button, a new word (vaskemaskin) saved in all three Lexin languages, and a database-only run of a 3-word workbook (only the report was written).
+
 ## v5.15.0 — 2026-12-03
 
 - **Lexin Persian and Ukrainian**: `sources.lexin.translation = "persian"` or `"ukrainian"` (Dictionaries page: *Translation language*) fills the Lexin field from Lexin Bokmål–Persian or Bokmål–Ukrainian instead of English (nynorsk too). The card structure is unchanged and a card holds one language; Persian is right-to-left. Each language is cached and indexed separately, so offline answers never mix languages; English results keep their keys.

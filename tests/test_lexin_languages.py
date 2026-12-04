@@ -134,6 +134,46 @@ class FetchLexinTests(unittest.TestCase):
             self.assertEqual([r['translation'] for r in rows], ['english'])
             self.assertEqual(asked[0][3], 'persian')
 
+    def test_stops_when_lexin_cannot_be_reached(self):
+        import tomlkit
+        from unittest import mock
+        import main
+        from app import api
+        from app.api import SourceResult, WordResult
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            doc = tomlkit.parse((root / 'config.toml').read_text(encoding='utf-8'))
+            doc['dictionary_cache']['path'] = str(Path(folder) / 'c.sqlite3')
+            doc['runtime']['word_delay_seconds'] = 0
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+            loaded = main.load_config(path, check_files=False)
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            words = [f'ord{n}' for n in range(main.MAX_FAILS_IN_ROW + 5)]
+            for word in words:
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+            asked = []
+
+            class Offline:
+                def __init__(self, config):
+                    self._context = type('Context', (), {})()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def word(self, word, sources=None, audio=True):
+                    asked.append(word)
+                    return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'fail', '', 'ERR_INTERNET'),),
+                                      None, (), ())
+
+            with mock.patch.object(api, 'Lookup', Offline):
+                self.assertEqual(main.fetch_lexin(path, 'ukrainian'), 1)
+            self.assertEqual(len(asked), main.MAX_FAILS_IN_ROW)
+            self.assertEqual({r['translation'] for r in store.search(source='lexin', limit=100)['rows']}, {'english'})
+
 
 if __name__ == '__main__':
     unittest.main()

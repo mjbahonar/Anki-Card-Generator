@@ -60,6 +60,8 @@ python main.py
 
 Open the generated **`.apkg`** file from `Output` in Anki or AnkiDroid. It includes the card templates and referenced media. When updating an existing deck, keep your deck/model IDs fixed, regenerate and import the new package.
 
+To only check an Excel list and fill the dictionary database (no deck), run `python main.py --database-only` or use **Database only** in the GUI: every word is looked up exactly like a run and saved, and only the run report is written.
+
 ## Add more when you need it
 
 Each Excel row becomes one card. Leave `Type` blank for vocabulary, or choose an exercise:

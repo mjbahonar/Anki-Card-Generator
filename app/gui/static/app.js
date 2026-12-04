@@ -575,6 +575,26 @@ const dict = { q: '', result: null, loading: false, recent: savedSearches(), cho
 const dictSourceName = (name, translation) =>
   name === 'lexin' && translation ? `${sourceName(name)} · ${t('option.' + translation, {}, translation)}` : sourceName(name);
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></svg>';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+// Copy text to the clipboard; the button shows a tick for a moment.
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = el('textarea', { style: 'position:fixed;opacity:0' });
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  button.innerHTML = CHECK_ICON;
+  button.classList.add('copied');
+  button.title = t('dict.copied');
+  clearTimeout(button._reset);
+  button._reset = setTimeout(() => { button.innerHTML = COPY_ICON; button.classList.remove('copied'); button.title = t('dict.copy'); }, 1400);
+}
 const SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
 // Inside a result sheet: the card style, plus clickable pronunciation buttons.
 const PAPER_CSS = `:host { display: block; }
@@ -773,10 +793,12 @@ function renderDictionary() {
   const fillPicker = (choices) => {
     const option = (c) => el('option', { value: c.id, text: dictSourceName(c.source, c.translation), selected: c.id === dict.source });
     const on = choices.filter((c) => c.enabled), off = choices.filter((c) => !c.enabled);
-    picker.replaceChildren(el('option', { value: 'all', text: t('dict.all_dictionaries'), selected: dict.source === 'all' }),
+    picker.replaceChildren(...[el('option', { value: 'all', text: t('dict.all_dictionaries'), selected: dict.source === 'all' }),
+      choices.some((c) => c.source === 'lexin')
+        ? el('option', { value: 'lexin:all', text: t('dict.all_lexin'), selected: dict.source === 'lexin:all' }) : null,
       on.length ? el('optgroup', { label: t('dict.on_in_settings') }, on.map(option)) : null,
-      off.length ? el('optgroup', { label: t('dict.other_dictionaries') }, off.map(option)) : null);
-    if (picker.value !== dict.source) { dict.source = 'all'; picker.value = 'all'; }
+      off.length ? el('optgroup', { label: t('dict.other_dictionaries') }, off.map(option)) : null].filter(Boolean));
+    if (choices.length && picker.value !== dict.source) { dict.source = 'all'; picker.value = 'all'; }  // Not before they load.
   };
   if (dict.choices) fillPicker(dict.choices);
   else {
@@ -833,7 +855,9 @@ function renderDictionary() {
     const play = result.audio ? el('button', { class: 'dict-play', title: t('dict.play'), 'aria-label': t('dict.play'), html: SPEAKER,
       onclick: (e) => playSound(mediaUrl(result.audio), e.currentTarget) }) : null;
     const head = el('div', { class: 'dict-head' },
-      el('div', { class: 'dict-word-row' }, el('h2', { class: 'dict-word', lang: 'no', dir: 'ltr', text: result.word }), play),
+      el('div', { class: 'dict-word-row' }, el('h2', { class: 'dict-word', lang: 'no', dir: 'ltr', text: result.word }), play,
+        el('button', { class: 'dict-copy', title: t('dict.copy'), 'aria-label': t('dict.copy'), html: COPY_ICON,
+          onclick: (e) => copyText(result.word, e.currentTarget) })),
       bases.length ? el('div', { class: 'dict-bases' }, el('span', { class: 'dict-bases-label', text: t('dict.also_form') }),
         bases.map((b) => el('button', { class: 'dict-chip accent', lang: 'no', text: b, title: t('dict.look_up', { word: b }), onclick: () => search(b) }))) : null,
       el('div', { class: 'dict-pills' },
@@ -1195,9 +1219,11 @@ function refreshChrome() {
   $('#save').disabled = !count || running || invalid || state.busy;
   $('#revert').disabled = !count || running || state.busy;
   $('#run').hidden = running;
+  $('#run-db').hidden = running;
   $('#stop').hidden = !running;
   $('#skip').hidden = !(running && state.job.kind === 'run' && progress && !state.job.stopping);
   $('#run').disabled = invalid || state.busy;
+  $('#run-db').disabled = invalid || state.busy;
   $('#check').disabled = running || invalid || state.busy;
   $('#reload').disabled = running || state.busy;
   document.querySelectorAll('.field[data-key]').forEach((row) => {
@@ -1343,6 +1369,7 @@ async function boot() {
     await load();
   });
   $('#run').addEventListener('click', () => start('run'));
+  $('#run-db').addEventListener('click', () => start('run', { database_only: true }));
   $('#check').addEventListener('click', () => start('check'));
   $('#stop').addEventListener('click', async () => { await api('POST', '/api/stop', {}); poll(); });
   $('#skip').addEventListener('click', async () => {

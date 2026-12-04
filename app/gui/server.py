@@ -75,6 +75,7 @@ class GuiApp:
         self.lock = threading.Lock()
         self.dialog_lock = threading.Lock()
         self.lookup_lock = threading.Lock()  # One dictionary lookup (and browser) at a time.
+        self.extra_lookup_lock = threading.Lock()  # Saving a new word in the other Lexin languages, one at a time.
 
     # Tasks -----------------------------------------------------------------
     def start(self, kind, extra=()):
@@ -251,10 +252,21 @@ class GuiApp:
         from app.gui.tools import lookup_word
         with self.lookup_lock:
             result = lookup_word(self.config_path, word, dictionary=dictionary)
+        others = result.pop('other_lexins', [])
+        if others:  # In the background, so the result shows at once.
+            threading.Thread(target=self._save_other_lexins, args=(result['word'], others), daemon=True).start()
         settings = self._settings()
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
         result['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
         return result
+
+    def _save_other_lexins(self, word, translations):
+        from app.gui.tools import save_other_lexins
+        with self.extra_lookup_lock:
+            try:
+                save_other_lexins(self.config_path, word, translations)
+            except Exception:  # Best effort: a later search or Database > Lexin in other languages saves it.
+                pass
 
     def input_files(self):
         folder = self.config_path.parent
@@ -389,7 +401,7 @@ def make_handler(app, port_holder):
                 if self.path == '/api/run':
                     kind = body.get('kind')
                     if kind == 'run':
-                        extra = []
+                        extra = ['--database-only'] if body.get('database_only') else []
                     elif kind == 'check':
                         extra = ['--check']
                     elif kind == 'refresh_word':

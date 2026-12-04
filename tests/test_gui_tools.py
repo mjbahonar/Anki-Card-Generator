@@ -163,8 +163,64 @@ class DictionaryChoiceTests(Folder):
         result = tools.lookup_word(self.config, 'hus', Fake, dictionary='lexin:persian')
         self.assertEqual((seen['sources'], seen['translation']), (['lexin'], 'persian'))
         self.assertEqual(result['sources'][0]['translation'], 'persian')
+        self.assertEqual(result['other_lexins'], ['english', 'ukrainian'])  # Found just now: save the other languages.
         tools.lookup_word(self.config, 'hus', Fake, dictionary='all')
         self.assertIsNone(seen['sources'])
+        cached = lambda config: type('Cached', (Fake,), {'word': lambda self, word, sources=None, audio=True: WordResult(
+            word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>x</p>', cached=True),), None, (), ())})(config)
+        self.assertEqual(tools.lookup_word(self.config, 'hus', cached, dictionary='lexin:english')['other_lexins'], [])
         for bad in ('lexin:german', 'images', 'nothing'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 tools.lookup_word(self.config, 'hus', Fake, dictionary=bad)
+
+
+class EveryLexinTests(Folder):
+    def test_lexin_in_every_language_gives_one_section_each(self):
+        asked = []
+
+        class Fake:
+            def __init__(self, config):
+                self.config = config
+                self._context = type('Context', (), {})()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def word(self, word, sources=None, audio=True):
+                asked.append((sources, audio, self.config.section('sources')['lexin']['translation'],
+                              getattr(self._context, 'lexin_text_only', False)))
+                return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>x</p>'),), None, (), ())
+
+        result = tools.lookup_word(self.config, 'hus', Fake, dictionary='lexin:all')
+        self.assertEqual([s['translation'] for s in result['sources']], ['english', 'persian', 'ukrainian'])
+        self.assertEqual(asked, [(['lexin'], True, 'english', False), (['lexin'], False, 'persian', True),
+                                 (['lexin'], False, 'ukrainian', True)])
+        self.assertEqual(result['other_lexins'], [])  # Every language was just looked up.
+
+
+class SaveOtherLexinsTests(Folder):
+    def test_saves_each_language_text_only(self):
+        asked = []
+
+        class Fake:
+            def __init__(self, config):
+                self.config = config
+                self._context = type('Context', (), {})()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def word(self, word, sources=None, audio=True):
+                asked.append((word, sources, audio, self.config.section('sources')['lexin']['translation'],
+                              self._context.lexin_text_only))
+                return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>x</p>'),), None, (), ())
+
+        statuses = tools.save_other_lexins(self.config, 'hus', ['persian', 'ukrainian'], Fake)
+        self.assertEqual(statuses, {'persian': 'ok', 'ukrainian': 'ok'})
+        self.assertEqual(asked, [('hus', ['lexin'], False, 'persian', True), ('hus', ['lexin'], False, 'ukrainian', True)])

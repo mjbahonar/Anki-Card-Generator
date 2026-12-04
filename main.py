@@ -190,7 +190,10 @@ def output_stem(config, now=None):
     return f"{source}_{config.section('output')['filename_prefix']}_{stamp}"
 
 
-def run(config, context_factory=SourceContext):
+def run(config, context_factory=SourceContext, database_only=False):
+    """Look the Excel words up and write the deck and other output.formats. database_only: look every word
+    up exactly the same way (results go to the dictionary database as usual) but write no deck or other
+    files, only the run report and the error list; exercise rows are skipped (they are not looked up)."""
     records, input_skips = read_records(config)
     words, active = [record['Words'] for record in records], display_sources(config)
     for skipped_row in input_skips:
@@ -203,7 +206,10 @@ def run(config, context_factory=SourceContext):
     print(f'Source time budget: {limit}s' if limit else 'Source time budget: disabled', flush=True)
     if skipped:
         print('Skipped sources incompatible with this language: ' + ', '.join(skipped), flush=True)
-    stem = output_stem(config)
+    if database_only:
+        print('Database only: the words are looked up and saved in the dictionary database; no deck or other '
+              'files are made, only the run report.', flush=True)
+    stem = output_stem(config) + ('_database' if database_only else '')
     rows, context = [], context_factory(config)
     context.errors.extend(input_skips)
     skip_empty = config.section('output').get('skip_not_found', True)
@@ -230,6 +236,10 @@ def run(config, context_factory=SourceContext):
                 errors_before, rows_before = len(context.errors), len(rows)
                 try:
                     row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
+                    if row['Kind'] != 'normal' and database_only:
+                        print('  SKIP exercise row: nothing to look up (database only)', flush=True)
+                        report.skip('Exercise row (database only)')
+                        continue
                     if row['Kind'] != 'normal':
                         previous = len(context.errors)
                         row['Sound'] = ''
@@ -253,7 +263,7 @@ def run(config, context_factory=SourceContext):
                             continue
                         rows.append(render_exercise(row, config))
                         every = config.section('output')['autosave_every']
-                        if every and number % every == 0:
+                        if every and number % every == 0 and not database_only:
                             _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
                             recovery_failures.extend(failed)
                         if number < len(words):
@@ -325,7 +335,7 @@ def run(config, context_factory=SourceContext):
                         print('  SKIP no dictionary has this word; left out of the deck' + hint, flush=True)
                         report.skip('Not found; left out' + hint)
                     every = config.section('output')['autosave_every']
-                    if every and number % every == 0:
+                    if every and number % every == 0 and not database_only:
                         _, autosave_failures = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
                         recovery_failures.extend(autosave_failures)
                 except SkipWord:
@@ -364,7 +374,8 @@ def run(config, context_factory=SourceContext):
                 print(f'Cannot save skipped-row report: {exc}')
         report.finish(rows, context.errors, [], ['No words saved'], partial=interrupted or fatal)
         return 2 if interrupted else 1
-    paths, failures = export_outputs(rows, config, stem + ('_partial' if interrupted or fatal else ''), context)
+    paths, failures = (([], []) if database_only else
+                       export_outputs(rows, config, stem + ('_partial' if interrupted or fatal else ''), context))
     failures.extend(recovery_failures)
     if context.errors:
         error_path = config.resolve(config.section('output')['directory']) / f'{stem}_errors.json'
@@ -373,11 +384,12 @@ def run(config, context_factory=SourceContext):
             paths.append(error_path)
         except Exception as exc:
             failures.append('Error report: ' + str(exc))
-    if 'report' in config.section('output')['formats']:
+    if database_only or 'report' in config.section('output')['formats']:
         try:
             from app.run_report import write_report
             paths.extend(write_report(config, report, rows, input_skips, context.errors, paths, failures,
-                                      interrupted or fatal, stem + ('_partial' if interrupted or fatal else ''), active))
+                                      interrupted or fatal, stem + ('_partial' if interrupted or fatal else ''), active,
+                                      database_only=database_only))
         except Exception as exc:
             failures.append('Run report: ' + str(exc))
             print(f'  FAIL export report: {concise(exc)}', flush=True)
@@ -456,6 +468,9 @@ def refresh_offline(config_path):
     return 0 if not counts['fail'] else 1
 
 
+MAX_FAILS_IN_ROW = 10  # --fetch-lexin stops when Lexin cannot be reached.
+
+
 def fetch_lexin(config_path, translation):
     """Save the words already saved from Lexin (English) in another Lexin translation language as well,
     text only: no recordings are downloaded (the Norwegian ones are shared). Words already saved in that
@@ -484,6 +499,7 @@ def fetch_lexin(config_path, translation):
     print(f'Saving {len(words)} words in Lexin {translation.title()} (text only) ...', flush=True)
     counts = Counter()
     delay = config.section('runtime')['word_delay_seconds']
+    failed_in_row = 0
     try:
         with api.Lookup(config) as lookup, StopRequest() as stop:
             lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
@@ -491,8 +507,13 @@ def fetch_lexin(config_path, translation):
                 stop.check()
                 item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
                 counts[item.status] += 1
+                failed_in_row = failed_in_row + 1 if item.status == 'fail' else 0
                 print(f'[{number}/{len(words)}] {item.status.upper():<5} {word}'
                       + (f' | {concise(item.message)}' if item.status == 'fail' else ''), flush=True)
+                if failed_in_row >= MAX_FAILS_IN_ROW:
+                    print(f'Stopped: {failed_in_row} words failed in a row, so Lexin cannot be reached (is the '
+                          'internet connected?). Failed words are not saved; start again later to go on.', flush=True)
+                    return 1
                 if number < len(words) and not item.cached:
                     time.sleep(delay)
     except KeyboardInterrupt:
@@ -559,6 +580,9 @@ def main(argv=None):
     modes.add_argument('--upgrade-cache', action='store_true',
                        help='Store saved Lexin entries once and compressed (a backup is made first)')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
+    parser.add_argument('--database-only', action='store_true',
+                        help='Run: look the words up and save them in the dictionary database, but make no deck or '
+                             'other files (only the run report)')
     parser.add_argument('--port', type=int, default=0, help='Port for --gui (default: any free port)')
     parser.add_argument('--no-browser', action='store_true', help='With --gui, print the link instead of opening it')
     parser.add_argument('--source', choices=list(SOURCE_SPECS),
@@ -568,6 +592,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.source and args.clear_cache is None and args.refresh_word is None:
         parser.error('--source requires --clear-cache or --refresh-word')
+    if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
+                               or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin
+                               or args.upgrade_cache):
+        parser.error('--database-only is a kind of run; it cannot be combined with another mode')
     if args.lexin_translation and (args.refresh_word is None or args.source != 'lexin'):
         parser.error('--lexin-translation requires --refresh-word and --source lexin')
     if hasattr(signal, 'SIGBREAK'):
@@ -617,7 +645,7 @@ def main(argv=None):
                 print(f"SKIP Excel row {item['row']}: {item['message']}")
             print(f'Configuration OK: {len(words)} words. Sources: {", ".join(display_sources(config))}')
             return 0 if records else 1
-        return run(config)
+        return run(config, database_only=args.database_only)
     except (ConfigError, OSError, ValueError, ImportError) as exc:
         print(f'Cannot run: {exc}. Check config.toml and requirements.txt.', file=sys.stderr)
         return 1

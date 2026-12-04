@@ -182,6 +182,8 @@ The regular CSV/XLSX remain analysis exports. Every CSV export also writes `*_an
 
 Validation: `python -m unittest discover -s tests -v` and `python main.py --check`.
 
+**Database only** (`python main.py --database-only`, or the GUI button next to Run) runs exactly like a normal run (same sources, cache, audio, forms, Stop and Skip) but writes no deck and no `output.formats` files and makes no autosaves: only `<stem>_database_report.pdf/.png` (always, even without `report` in formats) and `<stem>_database_errors.json` when there are issues. Exercise rows are skipped, since they are not looked up.
+
 Set `input.order = "excel"` (default) to preserve worksheet order, or `"random"` to shuffle complete records on each run before fetching/exporting. The workbook is unchanged and answers/tags stay with their questions. `max_words` selects the first valid records before shuffling. This controls generation order; Anki review order is configured separately in Anki.
 
 Multi-blank `gap` exercises stay on one card. Put each answer on its own line in the Answer cell, in blank order (Excel: Alt+Enter). Both […] and [...] markers can be mixed. Counts must match and answer lines must not be empty; otherwise the row is skipped with a report. The back shows the complete text with highlighted answers and preserved line breaks. Audio reads the completed text. Grade the entire exercise yourself. Commas are literal answer text, not separators.

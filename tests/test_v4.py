@@ -199,6 +199,18 @@ class V4Tests(unittest.TestCase):
         saved = next(self.directory.glob('*_partial.json'))
         self.assertEqual(len(json.loads(saved.read_text(encoding='utf-8'))['words']), 1)
 
+    def test_database_only_looks_words_up_but_writes_no_deck_or_files(self):
+        self.config.section('output')['formats'] = ['xlsx', 'csv', 'apkg', 'html', 'json']
+        output = io.StringIO()
+        with patch('main.dictionary_content', return_value='<p>definition</p>') as looked_up,              patch('main.select_audio', return_value=''),              patch('app.run_report.write_report', return_value=[Path('report.pdf')]) as report, redirect_stdout(output):
+            self.assertEqual(run(self.config, database_only=True), 0)
+        self.assertTrue(looked_up.called)
+        self.assertEqual(report.call_count, 1)  # The run report is written even though formats has no 'report'.
+        self.assertIn('_database', report.call_args.args[8])
+        self.assertEqual([p.name for p in self.directory.glob('*')  # Only the test's input workbook is there.
+                          if not p.name.endswith('_errors.json') and p.name != 'input.xlsx'], [])
+        self.assertIn('Database only', output.getvalue())
+
     def test_html_preserves_example_direction_and_rejects_empty_content(self):
         self.assertIn('dir="ltr"', clean_html('<div dir="ltr" onclick="bad()">example</div>'))
         self.assertNotIn('onclick', clean_html('<div onclick="bad()">example</div>'))
