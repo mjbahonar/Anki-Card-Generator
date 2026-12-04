@@ -15,6 +15,47 @@ def concise(message):
     return (text.splitlines() or ['Unknown error'])[0][:180]
 
 
+NO_ENTRY = 'No exact entry/content received'
+MARKS = {'OK': '✓', 'EMPTY': '–', 'FAIL': '✗'}  # Also how the settings GUI colours the log lines.
+
+
+def line(mark, label, text=''):
+    """One step of a word: '  ✓ Lexin         found · ...'."""
+    text = f'  {mark} {label:<13} {text}'.rstrip()
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:  # A console without ✓ / ♪: show '?' rather than stop the run.
+        import sys
+        encoding = getattr(sys.stdout, 'encoding', None) or 'ascii'
+        print(text.encode(encoding, 'replace').decode(encoding), flush=True)
+
+
+def source_label(name):
+    """Short dictionary name for the log: 'Lexin', 'Cambridge Dictionary'."""
+    from app.sources import SOURCE_SPECS
+    spec = SOURCE_SPECS.get(name)
+    return (spec.title.split(' · ')[0] if spec else name)[:13]
+
+
+def audio_line(sound, warnings=(), enabled=True):
+    """'♪ Audio  Lexin recording · lexin_no_hus_….mp3'; warnings about a recording that was replaced by
+    another one are folded into the line (Lexin has no recording). Returns the warnings still to show."""
+    name = sound[7:-1] if sound.startswith('[sound:') else sound
+    replaced = [w for w in warnings if w['source'].endswith('_audio')] if name else []
+    if name:
+        kind = ('Lexin recording' if name.startswith('lexin_') else 'Google text-to-speech'
+                if name.startswith('google_tts_') else 'Fastdic recording' if name.startswith('fastdic_') else 'Recording')
+        note = ' (Lexin has no recording)' if any(w['source'] == 'lexin_audio' for w in replaced) else ''
+        line('♪', 'Audio', f'{kind}{note} · {name}')
+    else:
+        line('♪', 'Audio', 'none available' if enabled else 'off')
+    return [w for w in warnings if w not in replaced]
+
+
+def note(issue):
+    line('!', 'Note', f'{issue["source"]}: {concise(issue["message"])}')
+
+
 class ConsoleReport:
     def __init__(self, sources, total):
         self.started = time.monotonic()
@@ -35,15 +76,23 @@ class ConsoleReport:
         if self.words:
             self.words[-1].update(saved=False, note=reason)
 
-    def source(self, name, status, started, detail='', cached=False, not_found=False):
+    def source(self, name, status, started, detail='', cached=False, not_found=False, how=''):
+        """Record one dictionary's result and print it as one line: what came back and where from."""
         self.counts[name][status] += 1
         seconds = time.monotonic() - started
         if self.words:
             self.words[-1]['sources'][name] = {'status': status, 'seconds': round(seconds, 1),
                                                'detail': concise(detail) if detail else '',
                                                'cached': bool(cached), 'not_found': bool(not_found)}
-        suffix = ' | ' + concise(detail) if detail else ''
-        print(f'  {status:<5} {name:<20} {seconds:5.1f}s{suffix}', flush=True)
+        parts = ['found' if status == 'OK' else 'not in this dictionary' if status == 'EMPTY'
+                 else 'failed: ' + concise(detail)]
+        if status == 'EMPTY' and detail and detail != NO_ENTRY:
+            parts.append(concise(detail))
+        if how:
+            parts.append(how)
+        if seconds >= 0.1 and not cached:
+            parts.append(f'{seconds:.1f} s')
+        line(MARKS.get(status, '?'), source_label(name), ' · '.join(parts))
 
     def status(self, rows, errors, failures, partial=False):
         return ('PARTIAL' if partial else 'FAILED' if failures or not rows

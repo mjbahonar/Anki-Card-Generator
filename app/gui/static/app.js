@@ -273,6 +273,16 @@ function renderPage() {
 
 function renderGroup(group) {
   if (dotted(group.path) === 'anki') return renderDecks(group);
+  if (dotted(group.path) === 'runtime') {
+    const count = group.fields.find((f) => f.key === 'parallel_lookups');
+    const proxies = group.fields.find((f) => f.key === 'worker_proxies');
+    if (count && proxies) {
+      const rest = { ...group, fields: group.fields.filter((f) => f !== count && f !== proxies) };
+      const fragment = document.createDocumentFragment();
+      fragment.append(renderWorkers(count, proxies), renderGroup(rest));
+      return fragment;
+    }
+  }
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: groupTitle(group) }),
       group.help ? el('span', { class: 'hint', text: t('grouphelp.' + dotted(group.path), {}, group.help) }) : null),
@@ -418,6 +428,112 @@ function chips(field) {
     }));
   }
   return wrap;
+}
+
+// ---------------------------------------------------------------- parallel lookups
+// runtime.parallel_lookups (1-3) and runtime.worker_proxies (one URL per worker, '' = direct) as one card.
+const PROXY_DEFAULT_PORT = { http: '10809', socks5: '10808' };  // v2rayN's local ports.
+function parseProxy(url) {
+  if (!url) return { kind: 'direct', host: '', port: '' };
+  const match = /^(http|socks5):\/\/([^:/@\s]+):(\d{1,5})\/?$/i.exec(url.trim());
+  return match ? { kind: match[1].toLowerCase(), host: match[2], port: match[3] } : { kind: 'custom', url: url.trim() };
+}
+function proxyUrl(p) {
+  if (p.kind === 'direct') return '';
+  if (p.kind === 'custom') return (p.url || '').trim();
+  return `${p.kind}://${p.host.trim()}:${String(p.port).trim()}`;
+}
+function proxyValid(p) {
+  if (p.kind === 'direct') return true;
+  if (p.kind === 'custom') return /^(https?|socks5):\/\/\S+$/i.test((p.url || '').trim());
+  const port = Number(p.port);
+  return /^[^\s:/@]+$/.test(p.host.trim()) && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+function renderWorkers(countField, proxyField) {
+  const countKey = dotted(countField.path), proxyKey = dotted(proxyField.path);
+  const card = el('div', { class: 'card workers-card', 'data-key': countKey });
+  const parsed = [0, 1, 2].map((i) => parseProxy((state.values.get(proxyKey) || [])[i] || ''));
+  // Typing only stores the value (no redraw, so the cursor stays); other changes redraw the card.
+  const store = () => {
+    const urls = parsed.map(proxyUrl);
+    while (urls.length && !urls[urls.length - 1]) urls.pop();  // [] when every worker is direct.
+    const bad = parsed.some((p) => !proxyValid(p));
+    markInvalid(proxyKey, bad);
+    card.classList.toggle('invalid', bad);
+    state.values.set(proxyKey, urls);
+    card.classList.toggle('changed', !same(urls, state.baseline.get(proxyKey))
+      || !same(state.values.get(countKey), state.baseline.get(countKey)));
+    refreshChrome();
+  };
+  const draw = () => {
+    const count = Number(state.values.get(countKey)) || 1;
+    const segment = el('div', { class: 'segmented', role: 'radiogroup', 'aria-label': fieldLabel(countField) },
+      [1, 2, 3].map((n) => el('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(n === count), class: n === count ? 'on' : '',
+        onclick: () => { setValue(countField, n); draw(); },
+      }, el('strong', { text: String(n) }), el('span', { text: t('workers.speed_' + n) }))));
+    const rows = parsed.map((p, i) => workerRow(p, i, i < count, { store, redraw: () => { store(); draw(); } }));
+    card.replaceChildren(
+      el('div', { class: 'card-head' }, el('h2', { text: t('workers.title') }),
+        el('span', { class: 'hint', text: t('workers.subtitle') })),
+      el('div', { class: 'card-body workers-body' },
+        el('div', { class: 'workers-top' },
+          el('div', {}, el('div', { class: 'workers-label', text: fieldLabel(countField) }),
+            el('div', { class: 'field-help', text: t('workers.count_help') })),
+          segment),
+        count > 1 ? el('div', { class: 'workers-note', text: t('workers.warning') }) : null,
+        el('div', { class: 'workers-list' }, rows),
+        el('div', { class: 'field-help workers-foot', text: t('workers.proxy_help') })));
+    store();
+  };
+  draw();
+  return card;
+}
+
+function workerRow(p, index, active, on) {
+  const kinds = ['direct', 'http', 'socks5', ...(p.kind === 'custom' ? ['custom'] : [])];
+  const result = el('span', { class: 'proxy-result', 'aria-live': 'polite' });
+  const test = el('button', { type: 'button', class: 'btn small', text: t('workers.test'), title: t('workers.test_help'),
+    onclick: async () => {
+      if (!proxyValid(p)) { result.className = 'proxy-result bad'; result.textContent = t('workers.invalid'); return; }
+      test.disabled = true;
+      result.className = 'proxy-result busy';
+      result.textContent = t('workers.testing');
+      try {
+        const r = await api('POST', '/api/proxy/test', { proxy: proxyUrl(p) });
+        result.className = 'proxy-result ' + (r.ok ? 'ok' : 'bad');
+        result.textContent = r.ok ? t('workers.reachable', { ms: r.ms }) : t('workers.unreachable', { error: concise(r.error) });
+        result.title = r.error || '';
+      } catch (error) {
+        result.className = 'proxy-result bad';
+        result.textContent = error.error || String(error);
+      } finally { test.disabled = false; }
+    } });
+  const kind = el('select', { 'aria-label': t('workers.connection', { n: index + 1 }),
+    onchange: (e) => {
+      p.kind = e.target.value;
+      if (p.kind === 'http' || p.kind === 'socks5') {
+        if (!p.host) p.host = '127.0.0.1';
+        if (!p.port || Object.values(PROXY_DEFAULT_PORT).includes(String(p.port))) p.port = PROXY_DEFAULT_PORT[p.kind];
+      }
+      on.redraw();
+    } }, kinds.map((k) => el('option', { value: k, text: t('workers.kind_' + k), selected: k === p.kind })));
+  const input = (attrs, prop) => el('input', { type: 'text', spellcheck: 'false', dir: 'ltr', value: p[prop] || '', ...attrs,
+    oninput: (e) => { p[prop] = e.target.value; e.target.classList.toggle('bad', !proxyValid(p)); on.store(); } });
+  const address = p.kind === 'direct' ? el('span', { class: 'worker-direct', text: t('workers.direct_desc') })
+    : p.kind === 'custom' ? input({ class: 'proxy-url', placeholder: 'socks5://127.0.0.1:10808', 'aria-label': t('workers.url') }, 'url')
+    : el('div', { class: 'proxy-address', dir: 'ltr' },
+        input({ class: 'proxy-host', placeholder: '127.0.0.1', 'aria-label': t('workers.host') }, 'host'),
+        el('span', { class: 'colon', text: ':' }),
+        input({ class: 'proxy-port', placeholder: PROXY_DEFAULT_PORT[p.kind], inputmode: 'numeric', 'aria-label': t('workers.port') }, 'port'));
+  const row = el('div', { class: 'worker' + (active ? '' : ' idle') },
+    el('div', { class: 'worker-badge', text: String(index + 1) }),
+    el('div', { class: 'worker-name' },
+      el('strong', { text: t('workers.worker', { n: index + 1 }) }),
+      el('span', { text: active ? t(index ? 'workers.helper' : 'workers.main') : t('workers.unused') })),
+    kind, address, el('div', { class: 'worker-test' }, test, result));
+  return row;
 }
 
 function rerenderField(field) {
@@ -1186,7 +1302,43 @@ function renderCacheTools() {
           onclick: async () => { if (await confirmBox(t('cache.offline_confirm'))) start('refresh_offline'); },
         })),
         el('div', { class: 'field-help', text: t('cache.offline_desc') })),
-      renderLexinCopy()));
+      renderLexinCopy(), renderNotFoundAudio()));
+}
+
+// Recordings of words no dictionary has: first count them, then delete them after a confirmation.
+function renderNotFoundAudio() {
+  const result = el('span', { class: 'hint' });
+  const remove = el('button', { class: 'btn danger', text: t('cache.audio_delete'), hidden: true });
+  const find = el('button', { class: 'btn', text: t('cache.audio_find'), disabled: state.job.running });
+  const ask = async (del) => api('POST', '/api/db/not_found_audio', { delete: del });
+  find.onclick = async () => {
+    find.disabled = true;
+    remove.hidden = true;
+    result.textContent = t('cache.audio_finding');
+    try {
+      const r = await ask(false);
+      result.textContent = r.count ? t('cache.audio_found', { count: r.count.toLocaleString(), size: formatBytes(r.bytes) })
+        : t('cache.audio_none');
+      remove.hidden = !r.count;
+      remove.textContent = t('cache.audio_delete', { count: r.count.toLocaleString() });
+      remove.onclick = async () => {
+        if (!(await confirmBox(t('cache.audio_confirm', { count: r.count.toLocaleString(), size: formatBytes(r.bytes), folder: r.folder })))) return;
+        remove.disabled = true;
+        try {
+          const done = await ask(true);
+          result.textContent = t('cache.audio_deleted', { count: done.deleted.toLocaleString() });
+          remove.hidden = true;
+        } catch (err) { banner('error', err.status === 409 ? t('error.busy') : err.error); } finally { remove.disabled = false; }
+      };
+    } catch (err) {
+      result.textContent = '';
+      banner('error', err.status === 409 ? t('error.busy') : err.error);
+    } finally { find.disabled = false; }
+  };
+  return el('div', { class: 'field' },
+    el('div', { class: 'field-label' }, el('label', { text: t('cache.audio_title') })),
+    el('div', { class: 'cache-row' }, find, remove, result),
+    el('div', { class: 'field-help', text: t('cache.audio_desc') }));
 }
 
 // Save the words already saved from Lexin (English) in Lexin Persian or Ukrainian too, text only.
@@ -1222,6 +1374,9 @@ function refreshChrome() {
   $('#run-db').hidden = running;
   $('#stop').hidden = !running;
   $('#skip').hidden = !(running && state.job.kind === 'run' && progress && !state.job.stopping);
+  const parallel = running && ['run', 'fetch_lexin'].includes(state.job.kind) && !state.job.stopping && state.job.workers;
+  $('#workers-box').hidden = !parallel;
+  if (parallel && document.activeElement !== $('#workers')) $('#workers').value = String(state.job.workers);
   $('#run').disabled = invalid || state.busy;
   $('#run-db').disabled = invalid || state.busy;
   $('#check').disabled = running || invalid || state.busy;
@@ -1312,6 +1467,11 @@ function appendLog(lines) {
     const trimmed = line.trim();
     let cls = '';
     if (/^\[\d+\/\d+\]/.test(trimmed) || trimmed === 'FINAL REPORT' || trimmed.startsWith('FINAL REPORT')) cls = 'head';
+    else if (trimmed.startsWith('✓')) cls = 'ok';
+    else if (trimmed.startsWith('✗')) cls = 'bad';
+    else if (trimmed.startsWith('–')) cls = 'dim';
+    else if (trimmed.startsWith('♪')) cls = 'info';
+    else if (trimmed.startsWith('!') || trimmed.startsWith('»') || trimmed.startsWith('WARN')) cls = 'warn';
     else if (/^(OK|EMPTY)\b/.test(trimmed) || /^Status: COMPLETED$/.test(trimmed) || trimmed.startsWith('Saved:') || trimmed.startsWith('Configuration OK') || trimmed.startsWith('Removed ')) cls = 'ok';
     else if (/^(FAIL|FAILED|SKIP|Cannot|Run failed|Run stopped|Traceback)\b/.test(trimmed) || /^\w+(Error|Exception):/.test(trimmed)) cls = 'bad';
     else if (/^=+$/.test(trimmed)) cls = 'dim';
@@ -1372,6 +1532,10 @@ async function boot() {
   $('#run-db').addEventListener('click', () => start('run', { database_only: true }));
   $('#check').addEventListener('click', () => start('check'));
   $('#stop').addEventListener('click', async () => { await api('POST', '/api/stop', {}); poll(); });
+  $('#workers').addEventListener('change', async () => {
+    try { await api('POST', '/api/workers', { count: Number($('#workers').value) }); } catch (e) { banner('error', e.error); }
+    poll();
+  });
   $('#skip').addEventListener('click', async () => {
     try { await api('POST', '/api/skip', {}); } catch (e) { banner('error', e.error); }
     poll();

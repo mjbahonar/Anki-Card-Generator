@@ -234,3 +234,69 @@ def save_other_lexins(config_path, word, translations, lookup_factory=None):
             settings['translation'] = translation
             statuses[translation] = lookup.word(word, sources=['lexin'], audio=False).source('lexin').status
     return statuses
+
+
+def test_proxy(proxy, url='https://lexin.oslomet.no/', timeout=12):
+    """Can Lexin be reached through proxy ('' = direct)? Returns {'ok', 'ms', 'error'}; nothing is saved."""
+    import time
+    import requests
+    from app.parallel import PROXY_SCHEMES, requests_proxies
+    proxy = str(proxy or '').strip()
+    if proxy and not proxy.lower().startswith(PROXY_SCHEMES):
+        raise ValueError('A proxy starts with http://, https:// or socks5://')
+    started = time.monotonic()
+    try:
+        response = requests.get(url, proxies=requests_proxies(proxy), timeout=timeout,
+                                headers={'User-Agent': 'Mozilla/5.0'})
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        reason = getattr(exc, 'args', [exc])[0]
+        return {'ok': False, 'ms': round(1000 * (time.monotonic() - started)), 'error': str(reason)[:300]}
+    return {'ok': True, 'ms': round(1000 * (time.monotonic() - started)), 'error': ''}
+
+
+def not_found_recordings(config_path, delete=False):
+    """Recordings of words no dictionary has (text-to-speech made before such words were left out of the
+    deck). A file counts only when its word has no result with content in any dictionary and no saved
+    result or entry refers to the file (word-form tables and offline answers keep theirs). With delete,
+    the files are deleted (decks made earlier keep their own copies). Returns {count, bytes, examples, deleted}."""
+    import re
+    from app.dictionary_cache import DictionaryCache
+    from app.lexin_scraper import audio_filename, split_lookup
+    config = load_config(config_path, check_files=False)
+    language = config.section('language')['source']
+    audio_dir = config.resolve(config.section('audio')['directory'])
+    store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
+    referenced = set()
+    name = re.compile(r'''[^\s"'<>/\\:\[\]=]+\.mp3''', re.IGNORECASE)
+    db = store.connect()
+    try:
+        missing = [word for word, in db.execute(
+            "SELECT word FROM results GROUP BY word HAVING MAX(content != '') = 0")]
+        for query in ('SELECT content, sound, documents FROM results', 'SELECT html, raw FROM entries'):
+            for row in db.execute(query):
+                for text in row:
+                    if text:
+                        referenced.update(name.findall(str(text)))
+    finally:
+        db.close()
+    tts_language = 'no' if language in ('nb', 'nn') else language
+    accent = config.section('audio').get('english_accent', 'us')
+    files = {}
+    for word in missing:
+        for spoken in {word, split_lookup(word, language)[0]}:
+            for provider, lang in (('google_tts', tts_language), ('fastdic_' + accent, language)):
+                filename = audio_filename(spoken, provider, lang)
+                path = audio_dir / filename
+                if filename not in referenced and path.is_file():
+                    files[path] = path.stat().st_size
+    deleted = 0
+    if delete:
+        for path in files:
+            try:
+                path.unlink()
+                deleted += 1
+            except OSError:
+                pass
+    return {'count': len(files), 'bytes': sum(files.values()), 'deleted': deleted,
+            'examples': sorted(p.name for p in files)[:5], 'folder': str(audio_dir)}

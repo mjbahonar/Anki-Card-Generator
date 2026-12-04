@@ -35,6 +35,9 @@ PROGRESS = re.compile(r'^\[(\d+)/(\d+)\] (.*)$')
 MAX_LINES = 20000
 
 
+PARALLEL_JOBS = ('run', 'fetch_lexin')  # Jobs whose parallel lookups can change while they run.
+
+
 class Job:
     def __init__(self, kind, process):
         self.kind = kind
@@ -45,6 +48,8 @@ class Job:
         self.stopping = False
         self.stop_file = None
         self.skip_file = None
+        self.workers_file = None  # Parallel lookups asked for during a run (app.parallel.WORKERS_FILE_ENV).
+        self.workers = None
         self.started = time.time()
 
     def read(self):
@@ -57,7 +62,7 @@ class Job:
             if len(self.lines) > MAX_LINES:
                 del self.lines[:1000]
         self.returncode = self.process.wait()
-        for path in (self.stop_file, self.skip_file):
+        for path in (self.stop_file, self.skip_file, self.workers_file):
             if path is not None:
                 path.unlink(missing_ok=True)
 
@@ -86,8 +91,10 @@ class GuiApp:
             # Stop creates this file; main.py finishes the current step, saves and exits (see StopRequest).
             stop_file = Path(tempfile.gettempdir()) / f'anki-card-generator-stop-{self.token[:12]}-{time.time_ns()}'
             skip_file = stop_file.with_name(stop_file.name.replace('-stop-', '-skip-'))  # Skip: the current word only.
+            workers_file = stop_file.with_name(stop_file.name.replace('-stop-', '-workers-'))
             env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1',
-                       ANKI_CARD_GENERATOR_STOP_FILE=str(stop_file), ANKI_CARD_GENERATOR_SKIP_FILE=str(skip_file))
+                       ANKI_CARD_GENERATOR_STOP_FILE=str(stop_file), ANKI_CARD_GENERATOR_SKIP_FILE=str(skip_file),
+                       ANKI_CARD_GENERATOR_WORKERS_FILE=str(workers_file))
             flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
             process = subprocess.Popen(command, cwd=self.launcher.parent, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -96,6 +103,12 @@ class GuiApp:
             self.job = Job(kind, process)
             self.job.stop_file = stop_file
             self.job.skip_file = skip_file
+            self.job.workers_file = workers_file
+            if kind in PARALLEL_JOBS:
+                try:
+                    self.job.workers = min(3, max(1, int(self._settings().get('runtime', {}).get('parallel_lookups', 1))))
+                except (OSError, ValueError, TypeError, tomllib.TOMLDecodeError):
+                    self.job.workers = 1
             threading.Thread(target=self.job.read, daemon=True).start()
             return self.job
 
@@ -123,6 +136,16 @@ class GuiApp:
         job.skip_file.write_text('skip', encoding='utf-8')
         return True
 
+    def set_workers(self, count):
+        """Change how many words a run (or Lexin in other languages) looks up at once, while it runs."""
+        job = self.job
+        if not job or not job.running or job.kind not in PARALLEL_JOBS or job.workers_file is None:
+            return False
+        count = min(3, max(1, int(count)))
+        job.workers_file.write_text(str(count), encoding='utf-8')
+        job.workers = count
+        return True
+
     def job_state(self, since=0):
         job = self.job
         if not job:
@@ -130,7 +153,7 @@ class GuiApp:
         lines = job.lines
         since = max(0, min(since, len(lines)))
         return {'kind': job.kind, 'running': job.running, 'returncode': job.returncode,
-                'stopping': job.stopping, 'progress': job.progress,
+                'stopping': job.stopping, 'progress': job.progress, 'workers': job.workers,
                 'lines': lines[since:], 'next': len(lines)}
 
     # Settings --------------------------------------------------------------
@@ -454,6 +477,9 @@ def make_handler(app, port_holder):
                     if self.path == '/api/db/forget_not_found':
                         return self._send(HTTPStatus.OK, {'removed': cache.delete_not_found(
                             body.get('source') or None, body.get('translation') or None)})
+                    if self.path == '/api/db/not_found_audio':
+                        from app.gui.tools import not_found_recordings
+                        return self._send(HTTPStatus.OK, not_found_recordings(app.config_path, bool(body.get('delete'))))
                     if self.path == '/api/db/compact':
                         before, after = cache.compact()
                         return self._send(HTTPStatus.OK, {'before': before, 'after': after})
@@ -461,6 +487,8 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK, {'stopped': app.stop()})
                 if self.path == '/api/skip':
                     return self._send(HTTPStatus.OK, {'skipped': app.skip()})
+                if self.path == '/api/workers':
+                    return self._send(HTTPStatus.OK, {'changed': app.set_workers(body.get('count', 1))})
                 if self.path == '/api/settings/export':
                     from app.gui.tools import export_settings
                     return self._send(HTTPStatus.OK, export_settings(app.config_path), 'application/toml',
@@ -487,6 +515,9 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK, {'path': app.choose_database(bool(body.get('create')))})
                 if self.path == '/api/dictionary':
                     return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or ''), body.get('dictionary')))
+                if self.path == '/api/proxy/test':
+                    from app.gui.tools import test_proxy
+                    return self._send(HTTPStatus.OK, test_proxy(body.get('proxy', '')))
                 if self.path == '/api/dictionary/choices':
                     from app.gui.tools import dictionary_choices
                     return self._send(HTTPStatus.OK, {'choices': dictionary_choices(app.config_path)})

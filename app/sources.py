@@ -112,6 +112,9 @@ class SourceContext:
                                  if cache.get('enabled', True) else None)
         self.cache_capture = None
         self.last_cache_hit = False
+        self.definitely_absent = False  # Set by a dictionary that answered "not in it"; reset before each lookup.
+        self.proxy = ''  # runtime.worker_proxies (app.parallel.apply_proxy).
+        self.audio_downloads = 0  # Recordings fetched from a site (not reused from the Audio folder).
 
     def archive_image(self, remote, data, image_format, caption):
         if self.cache_capture is None:
@@ -322,8 +325,10 @@ class SourceContext:
         try:
             if self.playwright is None:
                 self.playwright = sync_playwright().start()
+            proxy = getattr(self, 'proxy', '')  # runtime.worker_proxies, set by app.parallel.apply_proxy.
             self.browser = self.playwright.chromium.launch(
-                headless=self.config.section('runtime')['headless'], timeout=timeout * 1000)
+                headless=self.config.section('runtime')['headless'], timeout=timeout * 1000,
+                **({'proxy': {'server': proxy}} if proxy else {}))
         except LaunchTimeout as exc:
             # A slow cold start must not disable every later browser source.
             raise TimeoutError(f'Browser launch timed out: {exc}') from exc
@@ -406,6 +411,7 @@ class SourceContext:
         path = self.audio_dir / audio_filename(word, provider, language)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+        self.audio_downloads += 1
         return self.register_audio(path)
 
     def register_audio(self, path):

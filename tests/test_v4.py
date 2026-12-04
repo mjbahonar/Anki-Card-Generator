@@ -18,7 +18,7 @@ import pandas as pd
 
 from app.anki_exporter import FIELDS, answer_template, display_sources, generate_anki_package, info_html
 from app.app_config import Config, ConfigError, load_config
-from main import export_outputs, read_words, run
+from main import export_outputs, read_records, read_words, run
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
 from app.sources import clean_html, block
 
@@ -198,6 +198,18 @@ class V4Tests(unittest.TestCase):
             self.assertEqual(run(self.config), 1)
         saved = next(self.directory.glob('*_partial.json'))
         self.assertEqual(len(json.loads(saved.read_text(encoding='utf-8'))['words']), 1)
+
+    def test_parallel_lookups_keep_the_excel_order(self):
+        self.config.section('output')['formats'] = ['json']
+        self.config.section('runtime')['parallel_lookups'] = 3
+        self.config.section('runtime')['word_delay_seconds'] = 0
+        output = io.StringIO()
+        with patch('main.dictionary_content', side_effect=lambda name, word, number, context: f'<p>{word}</p>'),              patch('main.select_audio', return_value=''), redirect_stdout(output):
+            self.assertEqual(run(self.config), 0)
+        saved = next(path for path in self.directory.glob('*.json') if not path.name.endswith('_errors.json'))
+        words = [row['Words'] for row in json.loads(saved.read_text(encoding='utf-8'))['words']]
+        self.assertEqual(words, [record['Words'] for record in read_records(self.config)[0]])
+        self.assertIn('Parallel lookups: 3', output.getvalue())
 
     def test_database_only_looks_words_up_but_writes_no_deck_or_files(self):
         self.config.section('output')['formats'] = ['xlsx', 'csv', 'apkg', 'html', 'json']

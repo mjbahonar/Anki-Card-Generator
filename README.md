@@ -62,6 +62,8 @@ Open the generated **`.apkg`** file from `Output` in Anki or AnkiDroid. It inclu
 
 To only check an Excel list and fill the dictionary database (no deck), run `python main.py --database-only` or use **Database only** in the GUI: every word is looked up exactly like a run and saved, and only the run report is written.
 
+To look several words up at once, set `runtime.parallel_lookups` to 2 or 3 (also changeable during a run, next to Stop). Faster, but dictionary sites may block fast lookups; `runtime.worker_proxies` can send a worker through a proxy such as v2rayN (`socks5://127.0.0.1:10808`).
+
 ## Add more when you need it
 
 Each Excel row becomes one card. Leave `Type` blank for vocabulary, or choose an exercise:

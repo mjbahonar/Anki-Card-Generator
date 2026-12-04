@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,7 +105,7 @@ class FetchLexinTests(unittest.TestCase):
             asked = []
 
             class Fake:
-                def __init__(self, config):
+                def __init__(self, config, **options):
                     self.config = config
                     self._context = type('Context', (), {})()
 
@@ -155,7 +157,7 @@ class FetchLexinTests(unittest.TestCase):
             asked = []
 
             class Offline:
-                def __init__(self, config):
+                def __init__(self, config, **options):
                     self._context = type('Context', (), {})()
 
                 def __enter__(self):
@@ -173,6 +175,67 @@ class FetchLexinTests(unittest.TestCase):
                 self.assertEqual(main.fetch_lexin(path, 'ukrainian'), 1)
             self.assertEqual(len(asked), main.MAX_FAILS_IN_ROW)
             self.assertEqual({r['translation'] for r in store.search(source='lexin', limit=100)['rows']}, {'english'})
+
+    def test_parallel_workers_ask_each_word_once(self):
+        import tomlkit
+        from unittest import mock
+        import main
+        from app import api
+        from app.api import SourceResult, WordResult
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            doc = tomlkit.parse((root / 'config.toml').read_text(encoding='utf-8'))
+            doc['dictionary_cache']['path'] = str(Path(folder) / 'c.sqlite3')
+            doc['runtime']['word_delay_seconds'] = 0
+            doc['runtime']['parallel_lookups'] = 3
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+            loaded = main.load_config(path, check_files=False)
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            words = [f'ord{n}' for n in range(9)]
+            for word in words:
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+            asked, lookups = [], []
+
+            class Fake:
+                def __init__(self, config, **options):
+                    lookups.append(options.get('context_factory'))
+                    self._context = type('Context', (), {})()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def word(self, word, sources=None, audio=True):
+                    asked.append(word)
+                    return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>x</p>'),), None, (), ())
+
+            with mock.patch.object(api, 'Lookup', Fake):
+                self.assertEqual(main.fetch_lexin(path, 'persian'), 0)
+            self.assertEqual(sorted(asked), sorted(words))
+            self.assertEqual(len(lookups), 3)  # One browser per worker.
+
+            # Fewer workers close their browsers; asked for again, new ones start. Each word still once.
+            store.delete_source('lexin')
+            words = [f'ord{n}' for n in range(40)]
+            for word in words:
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+            asked.clear(), lookups.clear()
+            counts = iter([3] * 2 + [1] * 4)
+            slow = Fake.word
+
+            def word(self, word, sources=None, audio=True):
+                import time
+                time.sleep(0.1)
+                return slow(self, word, sources, audio)
+
+            with mock.patch.object(api, 'Lookup', Fake), mock.patch.object(Fake, 'word', word),                     mock.patch('app.parallel.requested_workers', lambda n: next(counts, 2)),                     redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main.fetch_lexin(path, 'persian'), 0)
+            self.assertEqual(sorted(asked), sorted(words))
+            self.assertIn('Worker 3 closed', out.getvalue())
+            self.assertGreaterEqual(len(lookups), 4)  # Worker 2 started again after it was closed.
 
 
 if __name__ == '__main__':

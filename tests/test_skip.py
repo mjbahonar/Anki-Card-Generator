@@ -76,7 +76,7 @@ class RunTests(unittest.TestCase):
         code, words, context, log = self.run_words(lookup, {main.SKIP_FILE_ENV: str(flag)})
         self.assertEqual(code, 0)
         self.assertEqual(words, ['hus', 'båt', 'tog'])
-        self.assertIn('SKIP skipped by the user', log)
+        self.assertIn('» Skipped       by you; this word is not saved', log)
         self.assertEqual([e for e in context.errors if e['word'] == 'bil'],
                          [{'word': 'bil', 'source': 'skipped', 'message': 'Skipped by the user'}])
         self.assertFalse(flag.exists())  # One press skips one word.
@@ -96,7 +96,7 @@ class RunTests(unittest.TestCase):
             code, words, context, log = self.run_words(lookup, {main.SKIP_FILE_ENV: str(flag)})
         self.assertEqual(code, 0)
         self.assertEqual(words, ['hus', 'bil', 'båt', 'tog'])
-        self.assertNotIn('SKIP', log)
+        self.assertNotIn('» Skipped', log)
 
     def test_skip_reaches_a_lookup_through_its_time_budget(self):
         flag = self.folder / 'skip'
@@ -115,7 +115,7 @@ class RunTests(unittest.TestCase):
             return '' if word == 'båt' else f'<p>{word}</p>'
         code, words, context, log = self.run_words(lookup)
         self.assertEqual(words, ['hus', 'bil', 'tog'])
-        self.assertIn('left out of the deck', log)
+        self.assertIn('✗ Left out      no dictionary has this word, so no card is made', log)
         self.assertTrue(any(e['source'] == 'not_found' and e['word'] == 'båt' for e in context.errors))
         self.doc['output']['skip_not_found'] = False
         for old in (self.folder / 'out').glob('*'):
@@ -131,6 +131,27 @@ class RunTests(unittest.TestCase):
         _, words, _, log = self.run_words(lookup)
         self.assertEqual(words, ['hus', 'bil', 'båt', 'tog'])
         self.assertNotIn('left out', log)
+
+    def test_words_left_out_get_no_recording(self):
+        self.doc['audio']['enabled'] = True
+        with patch('main.select_audio', return_value='[sound:x.mp3]') as audio:
+            _, words, _, log = self.run_words(lambda name, word, number, ctx: '' if word == 'båt' else f'<p>{word}</p>')
+        self.assertEqual(words, ['hus', 'bil', 'tog'])
+        self.assertEqual([c.args[0] for c in audio.call_args_list], ['hus', 'bil', 'tog'])
+
+    def test_no_pause_after_saved_results(self):
+        self.doc['runtime']['word_delay_seconds'] = 0.5
+        for saved, pauses in ((True, 0), (False, 3)):
+            with self.subTest(saved=saved):
+                def lookup(name, word, number, ctx):
+                    ctx.last_cache_hit = saved
+                    return f'<p>{word}</p>'
+                for old in (self.folder / 'out').glob('*') if (self.folder / 'out').exists() else ():
+                    old.unlink()
+                with patch('main.time.sleep') as sleep:
+                    _, _, _, log = self.run_words(lookup)
+                self.assertEqual(sum(1 for c in sleep.call_args_list if c.args == (0.5,)), pauses)
+                self.assertIn('saved before this run' if saved else 'looked up now', log)
 
     def test_skip_not_found_must_be_boolean(self):
         import tomlkit

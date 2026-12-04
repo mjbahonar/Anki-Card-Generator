@@ -9,12 +9,13 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 
 from app.anki_exporter import display_sources, generate_anki_package, info_html, row_back
 from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
-from app.console_report import ConsoleReport, concise
+from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note
 from app.exercises import read_records, options, language_settings, exercise_audio, render_exercise, direction, complete_gap
 from app.anki_exporter import write_import_csv
 from app import __version__ as VERSION
@@ -210,7 +211,21 @@ def run(config, context_factory=SourceContext, database_only=False):
         print('Database only: the words are looked up and saved in the dictionary database; no deck or other '
               'files are made, only the run report.', flush=True)
     stem = output_stem(config) + ('_database' if database_only else '')
-    rows, context = [], context_factory(config)
+    from app.parallel import Prefetcher, apply_proxy, requested_workers, shown_proxy, worker_count, worker_proxy
+    workers = worker_count(config)
+    if workers > 1 and not config.data.get('dictionary_cache', {}).get('enabled', True):
+        print('Parallel lookups need the dictionary cache (dictionary_cache.enabled); looking words up one at a time.',
+              flush=True)
+        workers = 1
+    if workers > 1:
+        print(f'Parallel lookups: {workers} (helpers look the next words up ahead and save them)', flush=True)
+        others = [name for name in active if name != 'lexin']
+        if others:
+            print('WARN  parallel lookups also query ' + ', '.join(others) + '; these sites may block fast lookups, '
+                  'so runtime.parallel_lookups = 1 is safer while they are on.', flush=True)
+    rows, context = [], apply_proxy(context_factory(config), worker_proxy(config, 0))
+    if context.proxy:
+        print(f'Proxy (worker 1): {shown_proxy(context.proxy)}', flush=True)
     context.errors.extend(input_skips)
     skip_empty = config.section('output').get('skip_not_found', True)
     report = ConsoleReport(active, len(words) + len(input_skips))
@@ -224,6 +239,19 @@ def run(config, context_factory=SourceContext, database_only=False):
             print(f'Keep-awake unavailable: {exc}', flush=True)
     interrupted = False
     fatal = False
+    prefetcher = None
+    normal = [(number, record['Words']) for number, record in enumerate(records, 1) if record['Kind'] == 'normal']
+    position = {number: index for index, (number, _) in enumerate(normal)}
+    if config.data.get('dictionary_cache', {}).get('enabled', True) and normal and active:
+        def prefetch(helper, number, word):
+            fresh = False
+            for name in active:
+                helper.definitely_absent = False
+                with helper.source_budget():
+                    dictionary_content(name, word, number, helper)
+                fresh = fresh or not (getattr(helper, 'last_cache_hit', False) or getattr(helper, 'last_offline', False))
+            return fresh
+        prefetcher = Prefetcher(config, normal, prefetch, context_factory, workers)
     try:
         with keep_awake, StopRequest() as stop:
             context.skip_check = stop.check_skip
@@ -231,13 +259,15 @@ def run(config, context_factory=SourceContext, database_only=False):
                 stop.check()
                 stop.skip_done()  # A Skip that came after the previous word finished has nothing left to skip.
                 word = record['Words']
+                if prefetcher is not None:
+                    prefetcher.resize(requested_workers(prefetcher.count))  # The GUI can change it during the run.
                 print(f'\n[{number}/{len(words)}] {word}', flush=True)
                 report.word(number, word, record['Kind'])
                 errors_before, rows_before = len(context.errors), len(rows)
                 try:
                     row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
                     if row['Kind'] != 'normal' and database_only:
-                        print('  SKIP exercise row: nothing to look up (database only)', flush=True)
+                        line('»', 'Skipped', f'{row["Kind"]} exercise: nothing to look up (database only)')
                         report.skip('Exercise row (database only)')
                         continue
                     if row['Kind'] != 'normal':
@@ -252,16 +282,17 @@ def run(config, context_factory=SourceContext, database_only=False):
                                     row['Sound'] = exercise_audio(text, language_settings(config)[1], context)
                             except Exception as exc:
                                 context.issue(word, 'google_tts', exc)
-                        print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else 'unavailable or disabled'), flush=True)
                         report.audio(row['Sound'])
-                        for issue in context.errors[previous:]:
-                            print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
+                        for issue in audio_line(row['Sound'], context.errors[previous:], config.section('audio')['enabled']
+                                                and options(config, row['Kind'])['audio']):
+                            note(issue)
                         if row['Kind'] == 'listen' and not row['Sound']:
                             context.issue(word, 'listen', 'Skipped: listening card has no audio')
-                            print('  SKIP listening card has no audio', flush=True)
+                            line('✗', 'Left out', 'a listening card needs a recording')
                             report.skip('Listening card has no audio')
                             continue
                         rows.append(render_exercise(row, config))
+                        line('✓', 'Card added', f'{row["Kind"]} exercise')
                         every = config.section('output')['autosave_every']
                         if every and number % every == 0 and not database_only:
                             _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
@@ -270,6 +301,14 @@ def run(config, context_factory=SourceContext, database_only=False):
                             time.sleep(config.section('runtime')['word_delay_seconds'])
                         continue
                     rows.append(row)
+                    pending = prefetcher.claim(position[number]) if prefetcher is not None else None
+                    while pending is not None and not pending.is_set():  # A helper is looking it up now:
+                        stop.check(skip=True)  # meanwhile the run looks the next free word up itself.
+                        if not prefetcher.help_once(context):
+                            pending.wait(0.25)
+                    helper = prefetcher.helper_of(position[number]) if prefetcher is not None else ''
+                    worker_one = f'worker 1 ({shown_proxy(context.proxy)})'
+                    fresh = False  # A dictionary was asked for this word (else: no pause before the next one).
                     for name in active:
                         stop.check(skip=True)
                         started = time.monotonic()
@@ -278,47 +317,60 @@ def run(config, context_factory=SourceContext, database_only=False):
                         try:
                             with context.source_budget():
                                 row[name] = dictionary_content(name, word, number, context)
+                            asked = not (getattr(context, 'last_cache_hit', False) or getattr(context, 'last_offline', False))
+                            fresh = fresh or asked
+                            # Where the answer came from, in words: saved before, a helper just now, ...
+                            how = ('Lexin had no match · built from saved entries' if getattr(context, 'last_lexin_missed', False)
+                                   else 'built from saved entries (no lookup)' if getattr(context, 'last_offline', False)
+                                   else f'looked up just now by {helper}' if helper and not asked
+                                   else 'saved before this run' if not asked
+                                   else f'looked up now by {worker_one}' if prefetcher is not None and prefetcher.count > 1
+                                   else 'looked up now')
                             if not row[name]:
                                 if len(context.errors) == previous:
-                                    context.issue(word, name, 'No exact entry/content received')
+                                    context.issue(word, name, NO_ENTRY)
                                 failed = any(error['source'] == name for error in context.errors[previous:]
-                                             if error['message'] != 'No exact entry/content received')
+                                             if error['message'] != NO_ENTRY)
                                 report.source(name, 'FAIL' if failed else 'EMPTY', started,
                                               context.errors[-1]['message'],
                                               cached=getattr(context, 'last_cache_hit', False),
                                               not_found=not failed and (getattr(context, 'last_not_found', False)
-                                                                        or getattr(context, 'definitely_absent', False)))
-                                if getattr(context, 'last_not_found', False):
-                                    print(f'  CACHE not in {name} (saved earlier); recheck with --refresh-word', flush=True)
+                                                                        or getattr(context, 'definitely_absent', False)),
+                                              how=how)
                             else:
                                 report.source(name, 'OK', started, cached=getattr(context, 'last_cache_hit', False)
-                                              or getattr(context, 'last_offline', False))
-                                if getattr(context, 'last_cache_hit', False):
-                                    print('  CACHE reused saved dictionary result', flush=True)
-                                elif getattr(context, 'last_lexin_missed', False):
-                                    print('  CACHE Lexin had no match; inflected form built from saved entries', flush=True)
-                                elif getattr(context, 'last_offline', False):
-                                    print('  CACHE inflected form built from saved entries (no lookup)', flush=True)
+                                              or getattr(context, 'last_offline', False), how=how)
                                 for issue in context.errors[previous:]:
-                                    print(f'  WARN  {issue["source"]}: {concise(issue["message"])}', flush=True)
+                                    note(issue)
                         except Exception as exc:
+                            fresh = True  # The site was asked (and failed): still pause before the next word.
                             context.issue(word, name, exc)
                             row[name] = ''
                             report.source(name, 'FAIL', started, context.errors[-1]['message'])
                     stop.check(skip=True)
+                    statuses = [source['status'] for source in report.words[-1]['sources'].values()] if report.words else []
+                    left_out = bool(skip_empty and active and statuses and all(status == 'EMPTY' for status in statuses)
+                                    and not row.get('Meaning'))  # Errors are not "not found": those words stay.
                     previous = len(context.errors)
-                    try:
-                        with context.source_budget():
-                            row['Sound'] = (select_audio(word, number, context, spoken=front_word(word, config))
-                                            if options(config, 'normal')['audio'] else '')
-                    except Exception as exc:
-                        context.issue(word, 'audio', exc)
+                    downloads = getattr(context, 'audio_downloads', 0)
+                    if left_out:  # No recording for a word that is not in the deck.
                         row['Sound'] = ''
-                    print('  AUDIO ' + (row['Sound'][7:-1] if row['Sound'] else
-                          'unavailable' if config.section('audio')['enabled'] else 'disabled'), flush=True)
+                    else:
+                        try:
+                            with context.source_budget():
+                                row['Sound'] = (select_audio(word, number, context, spoken=front_word(word, config))
+                                                if options(config, 'normal')['audio'] else '')
+                        except Exception as exc:
+                            context.issue(word, 'audio', exc)
+                            row['Sound'] = ''
+                    fresh = fresh or getattr(context, 'audio_downloads', 0) != downloads
                     report.audio(row['Sound'])
-                    for error in context.errors[previous:]:
-                        print(f'  WARN  {error["source"]}: {concise(error["message"])}', flush=True)
+                    warnings = context.errors[previous:]
+                    if not left_out:  # A word left out needs no recording; its last line says why.
+                        warnings = audio_line(row['Sound'], warnings, config.section('audio')['enabled']
+                                              and options(config, 'normal')['audio'])
+                    for issue in warnings:
+                        note(issue)
                     row['FrontField'] = f'<span dir="{direction(config.section("language")["source"])}">' + html.escape(front_word(word, config)) + '</span>' + (' ' + row['Sound'] if row['Sound'] else '')
                     normal_options = options(config, 'normal')
                     if normal_options['title'] or normal_options['instruction']:
@@ -326,14 +378,15 @@ def run(config, context_factory=SourceContext, database_only=False):
                         from app.exercises import language_name
                         hint = normal_options['instruction'].format(question_language=language_name(config, qlang), answer_language=language_name(config, alang))
                         row['FrontField'] = '<div class="gt-title">' + html.escape(normal_options['title']) + '</div><div class="exercise-instruction">' + html.escape(hint) + '</div>' + row['FrontField']
-                    statuses = [source['status'] for source in report.words[-1]['sources'].values()] if report.words else []
-                    if (skip_empty and active and statuses and all(status == 'EMPTY' for status in statuses)
-                            and not row.get('Meaning')):  # Errors are not "not found": those words stay.
+                    if left_out:
                         rows.remove(row)
                         hint = did_you_mean(context, word)
                         context.issue(word, 'not_found', 'Left out of the deck: no dictionary has this word' + hint)
-                        print('  SKIP no dictionary has this word; left out of the deck' + hint, flush=True)
+                        line('✗', 'Left out', 'no dictionary has this word, so no card is made' + hint)
                         report.skip('Not found; left out' + hint)
+                    else:
+                        line('✓', 'Saved' if database_only else 'Card added',
+                             'in the dictionary database' if database_only else '')
                     every = config.section('output')['autosave_every']
                     if every and number % every == 0 and not database_only:
                         _, autosave_failures = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
@@ -341,11 +394,11 @@ def run(config, context_factory=SourceContext, database_only=False):
                 except SkipWord:
                     del rows[rows_before:]
                     context.errors[errors_before:] = [{'word': word, 'source': 'skipped', 'message': 'Skipped by the user'}]
-                    print('  SKIP skipped by the user; not saved', flush=True)
+                    line('»', 'Skipped', 'by you; this word is not saved')
                     report.skip('Skipped by the user')
                     stop.skip_done()
                     continue
-                if number < len(words):
+                if number < len(words) and fresh:  # Only after asking a site; saved results need no pause.
                     time.sleep(config.section('runtime')['word_delay_seconds'])
     except KeyboardInterrupt:
         interrupted = True
@@ -356,6 +409,8 @@ def run(config, context_factory=SourceContext, database_only=False):
         print('Run stopped; saving available words: ' + concise(exc), flush=True)
     finally:
         context.skip_check = None  # Saving the files is not a word to skip.
+        if prefetcher is not None:
+            prefetcher.close()
         try:
             context.close()
         except Exception as exc:
@@ -497,28 +552,78 @@ def fetch_lexin(config_path, translation):
         return 0
     config.data['sources']['lexin']['translation'] = translation
     print(f'Saving {len(words)} words in Lexin {translation.title()} (text only) ...', flush=True)
-    counts = Counter()
+    from app.parallel import apply_proxy, requested_workers, shown_proxy, worker_count, worker_proxy
+    from app.sources import SourceContext
+    workers = worker_count(config)
+    if workers > 1:
+        print(f'Parallel lookups: {workers}', flush=True)
+    counts, lock = Counter(), threading.Lock()
+    state = {'next': 0, 'done': 0, 'failed_in_row': 0, 'count': workers, 'unreachable': False}
+    halt = threading.Event()
     delay = config.section('runtime')['word_delay_seconds']
-    failed_in_row = 0
+
+    def work(number):
+        proxy = worker_proxy(config, number)
+        factory = lambda c: apply_proxy(SourceContext(c), proxy)
+        try:
+            with api.Lookup(config, context_factory=factory) as lookup:
+                lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
+                if number or proxy:
+                    print(f'  Worker {number + 1} started ({shown_proxy(proxy)})', flush=True)
+                while not halt.is_set():
+                    if number >= state['count']:  # Fewer workers asked for: close its browser (frees memory).
+                        print(f'  Worker {number + 1} closed', flush=True)
+                        closed.add(number)
+                        return
+                    with lock:
+                        if state['next'] >= len(words):
+                            return
+                        word = words[state['next']]
+                        state['next'] += 1
+                    try:
+                        item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
+                        status, message, cached = item.status, item.message, item.cached
+                    except Exception as exc:
+                        status, message, cached = 'fail', str(exc), False
+                    with lock:
+                        counts[status] += 1
+                        state['done'] += 1
+                        state['failed_in_row'] = state['failed_in_row'] + 1 if status == 'fail' else 0
+                        print(f"[{state['done']}/{len(words)}] {status.upper():<5} {word}"
+                              + (f' | {concise(message)}' if status == 'fail' else ''), flush=True)
+                        if state['failed_in_row'] >= MAX_FAILS_IN_ROW:
+                            state['unreachable'] = True
+                            halt.set()
+                    if not cached:
+                        halt.wait(delay)
+        except Exception as exc:
+            print(f'  Worker {number + 1} stopped: {concise(exc)}', flush=True)
+
+    threads, closed = {}, set()
     try:
-        with api.Lookup(config) as lookup, StopRequest() as stop:
-            lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
-            for number, word in enumerate(words, 1):
+        with StopRequest() as stop:
+            while True:
                 stop.check()
-                item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
-                counts[item.status] += 1
-                failed_in_row = failed_in_row + 1 if item.status == 'fail' else 0
-                print(f'[{number}/{len(words)}] {item.status.upper():<5} {word}'
-                      + (f' | {concise(item.message)}' if item.status == 'fail' else ''), flush=True)
-                if failed_in_row >= MAX_FAILS_IN_ROW:
-                    print(f'Stopped: {failed_in_row} words failed in a row, so Lexin cannot be reached (is the '
-                          'internet connected?). Failed words are not saved; start again later to go on.', flush=True)
-                    return 1
-                if number < len(words) and not item.cached:
-                    time.sleep(delay)
+                state['count'] = requested_workers(state['count'])
+                for number in range(state['count']):
+                    if number not in threads or (number in closed and not threads[number].is_alive()
+                                                 and state['next'] < len(words) and not halt.is_set()):
+                        closed.discard(number)  # A closed worker can be asked for again.
+                        threads[number] = threading.Thread(target=work, args=(number,), daemon=True)
+                        threads[number].start()
+                if not any(thread.is_alive() for thread in threads.values()):
+                    break
+                time.sleep(0.25)
     except KeyboardInterrupt:
-        print(f'Stopped after {sum(counts.values())} of {len(words)} words; start again to go on.', flush=True)
+        halt.set()
+        for thread in threads.values():
+            thread.join(120)
+        print(f"Stopped after {state['done']} of {len(words)} words; start again to go on.", flush=True)
         return 2
+    if state['unreachable']:
+        print(f'Stopped: {MAX_FAILS_IN_ROW} words failed in a row, so Lexin cannot be reached (is the '
+              'internet connected?). Failed words are not saved; start again later to go on.', flush=True)
+        return 1
     print(f'Done: {counts["ok"]} saved, {counts["empty"]} not in Lexin {translation.title()}, {counts["fail"]} failed.', flush=True)
     return 0 if not counts['fail'] else 1
 
@@ -590,6 +695,11 @@ def main(argv=None):
     parser.add_argument('--lexin-translation', choices=['english', 'persian', 'ukrainian'],
                         help='With --refresh-word --source lexin: only this Lexin language')
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='replace')  # A console without ✓ / ♪ shows '?' instead of failing.
+        except (AttributeError, ValueError):
+            pass
     if args.source and args.clear_cache is None and args.refresh_word is None:
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache

@@ -228,3 +228,5 @@ retry_delay_seconds = 4
 word_delay_seconds = 0.5
 keep_awake = true
 headless = true
+parallel_lookups = 1            # Words looked up at once (1-3); more is faster, but sites may block fast lookups
+worker_proxies = []             # One proxy per worker, "" = direct; e.g. ["", "socks5://127.0.0.1:10808"] (v2rayN)

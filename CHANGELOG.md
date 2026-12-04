@@ -1,5 +1,19 @@
 # Release notes
 
+## Unreleased
+
+- **Parallel lookups** (`runtime.parallel_lookups`, 1-3, default 1): helper workers look the next words up ahead of a run and save them in the dictionary database; the run stays in Excel order and finds them saved (Skip, Stop and the report work as before). Also for **Lexin in other languages**. A warning is shown when dictionaries other than Lexin are on, since those sites may block fast lookups. Needs the dictionary cache. While a run goes on, **At once** next to Stop changes the number from the next word.
+- **Parallel lookups card** (Advanced page): choose 1, 2 or 3 workers and, for each worker, *Direct*, *HTTP proxy* or *SOCKS5 proxy* with host and port (v2rayN's 127.0.0.1:10808 / 10809 are filled in) and a **Test** button that opens Lexin through that connection. Wrong ports are marked and block Save.
+- **Proxy per worker** (`runtime.worker_proxies`): for example `["", "socks5://127.0.0.1:10808"]` sends worker 2 through a local v2rayN proxy (browser and downloads; `http://`, `https://` or `socks5://`, DNS through the proxy too). A password in the URL is never printed.
+- **Clearer log for each word**: one line per dictionary, then the recording and the outcome, each with a mark (✓ found / card added, – not in this dictionary, ✗ failed / left out, ♪ recording, » skipped) that the settings GUI also colours. Each result says where it came from: *looked up now*, *looked up just now by worker 2 (127.0.0.1:10808)*, *saved before this run* or *built from saved entries (no lookup)*; a missing Lexin recording is folded into the recording line.
+- Turning workers off during a run (or *Lexin in other languages*) now closes their browsers, so the memory is freed; turned on again, a new browser starts within a few seconds.
+- With parallel lookups the run (worker 1) no longer just waits when a helper is still busy with its word: it looks the next free word up itself meanwhile.
+- Words left out of the deck (no dictionary has them) no longer get a text-to-speech recording.
+- No pause (`runtime.word_delay_seconds`) after a word whose results were all saved already: no site was asked. Helper workers likewise.
+- **Recordings of words not found** (Database page): finds the recordings made for words no dictionary has (before such words were left out) and deletes them after a confirmation. Recordings any saved result still refers to are kept; decks made earlier keep their own copies. Not available while a job runs.
+- A console that cannot show ✓ or ♪ shows `?` instead of stopping the run.
+- A lookup that failed outside a run (Dictionary page, Lexin in other languages) no longer reports `'SourceContext' object has no attribute 'definitely_absent'` instead of the real error.
+
 ## v5.16.0 — 2026-12-04
 
 - **Database only** (`python main.py --database-only`, or the button next to Run): looks an Excel list up exactly like a run and saves every word in the dictionary database, but makes no deck or other files; only the run report (`*_database_report.pdf/.png`, marked *database only*) and the error list. Exercise rows are skipped.
