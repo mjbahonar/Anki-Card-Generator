@@ -62,7 +62,7 @@ Open the generated **`.apkg`** file from `Output` in Anki or AnkiDroid. It inclu
 
 To only check an Excel list and fill the dictionary database (no deck), run `python main.py --database-only` or use **Database only** in the GUI: every word is looked up exactly like a run and saved, and only the run report is written.
 
-To look several words up at once, set `runtime.parallel_lookups` to 2 or 3 (also changeable during a run, next to Stop). Faster, but dictionary sites may block fast lookups; `runtime.worker_proxies` can send a worker through a proxy such as v2rayN (`socks5://127.0.0.1:10808`). Each word in the log says which worker looked it up, or that it was saved before.
+To look several words up at once, set `runtime.parallel_lookups` to 2 or 3 (also changeable during a run, next to Stop). Faster, but dictionary sites may block fast lookups; `runtime.worker_proxies` can send a worker through a proxy such as v2rayN (`socks5://127.0.0.1:10808`). Each word in the log says which worker looked it up, or that it was saved before. `runtime.random_delay` adds a random 0-1 s to the pause between words. When a site answers *too many requests* (HTTP 429), the run waits `runtime.rate_limit_wait_seconds` (30, then 60, then 120 s) and tries again; a word still refused keeps its card and is tried once more at the end of the run.
 
 On the **Database** page, *Export* → **Lexin base words (each once)** gives every saved Lexin base word once, ready to use as an input workbook; **Lexin in other languages** saves those base words in Persian or Ukrainian too; **Recordings of words not found** deletes recordings no card needs.
 

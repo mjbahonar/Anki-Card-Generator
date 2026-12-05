@@ -15,7 +15,8 @@ import time
 from app.anki_exporter import display_sources, generate_anki_package, info_html, row_back
 from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
-from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note
+from app.parallel import word_pause
+from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note, source_label
 from app.exercises import read_records, options, language_settings, exercise_audio, render_exercise, direction, complete_gap
 from app.anki_exporter import write_import_csv
 from app import __version__ as VERSION
@@ -162,6 +163,41 @@ class StopRequest:
             self.skip_file.unlink(missing_ok=True)
 
 
+def retry_refused(retry_later, config, context, report, stop):
+    """End of a run: look up once more the dictionaries that failed for a word (HTTP 429 too many requests,
+    a dropped connection ...), before the files are written. What still fails stays out of that card only (the
+    word is kept) and is not saved, so the next run looks it up again."""
+    if not retry_later:
+        return
+    context.skip_check = None  # These words are finished; Stop still works.
+    print(f'\nTrying again {len(retry_later)} failed lookup(s) (too many requests, connection ...) ...', flush=True)
+    for index, (row, name, word, number, entry) in enumerate(retry_later, 1):
+        stop.check()
+        earlier = [e for e in context.errors if e['word'] == word and e['source'] == name]
+        context.errors[:] = [e for e in context.errors if e not in earlier]  # The second try's outcome replaces them.
+        content = ''
+        try:
+            with context.source_budget():
+                found = dictionary_content(name, word, number, context)
+            content = found
+        except Exception as exc:
+            context.issue(word, name, exc)
+        if content:
+            row[name] = content
+            context.errors[:] = [e for e in context.errors if not (e['word'] == word and e['source'] == name)]
+            report.counts[name]['FAIL'] -= 1
+            report.counts[name]['OK'] += 1
+            entry['sources'][name].update(status='OK', detail='found on the second try')
+            line('✓', source_label(name), f'{word}: found on the second try')
+        else:
+            if not any(e['word'] == word and e['source'] == name for e in context.errors):
+                context.errors.extend(earlier)
+            line('!', source_label(name), f'{word}: failed again; the card has no {source_label(name)} part, '
+                                          'looked up again next run')
+        if index < len(retry_later) and not getattr(context, 'last_cache_hit', False):
+            time.sleep(word_pause(config))
+
+
 def did_you_mean(context, word):
     """A hint like ' (did you mean kjøtt?)' when saved words differ only in å/æ/ø (kjott -> kjøtt)."""
     store = getattr(context, 'dictionary_cache', None)
@@ -267,9 +303,11 @@ def run(config, context_factory=SourceContext, database_only=False):
                 fresh = fresh or not (getattr(helper, 'last_cache_hit', False) or getattr(helper, 'last_offline', False))
             return fresh
         prefetcher = Prefetcher(config, normal, prefetch, context_factory, workers)
+    retry_later = []  # (row, source, word, number, report entry): a dictionary failed (HTTP 429, connection ...).
     try:
         with keep_awake, StopRequest() as stop:
             context.skip_check = stop.check_skip
+            context.stop_check = stop.check  # Also during a wait after HTTP 429.
             for number, record in enumerate(records, 1):
                 stop.check()
                 stop.skip_done()  # A Skip that came after the previous word finished has nothing left to skip.
@@ -313,7 +351,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                             _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
                             recovery_failures.extend(failed)
                         if number < len(words):
-                            time.sleep(config.section('runtime')['word_delay_seconds'])
+                            time.sleep(word_pause(config))
                         continue
                     rows.append(row)
                     pending = prefetcher.claim(position[number]) if prefetcher is not None else None
@@ -402,8 +440,14 @@ def run(config, context_factory=SourceContext, database_only=False):
                         line('✗', 'Left out', 'no dictionary has this word, so no card is made' + hint)
                         report.skip('Not found; left out' + hint)
                     else:
-                        line('✓', 'Saved' if database_only else 'Card added',
-                             'in the dictionary database' if database_only else '')
+                        failed = [n for n, s in report.words[-1]['sources'].items() if s['status'] == 'FAIL'] if report.words else []
+                        if failed:  # The word stays; the missing dictionary is never saved as "not found".
+                            line('!', 'Saved' if database_only else 'Card added',
+                                 'without ' + ', '.join(source_label(n) for n in failed) + ' · tried again at the end of this run')
+                            retry_later.extend((row, n, word, number, report.words[-1]) for n in failed)
+                        else:
+                            line('✓', 'Saved' if database_only else 'Card added',
+                                 'in the dictionary database' if database_only else '')
                     every = config.section('output')['autosave_every']
                     if every and number % every == 0 and not database_only:
                         _, autosave_failures = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
@@ -416,7 +460,8 @@ def run(config, context_factory=SourceContext, database_only=False):
                     stop.skip_done()
                     continue
                 if number < len(words) and fresh:  # Only after asking a site; saved results need no pause.
-                    time.sleep(config.section('runtime')['word_delay_seconds'])
+                    time.sleep(word_pause(config))
+            retry_refused(retry_later, config, context, report, stop)
     except KeyboardInterrupt:
         interrupted = True
         print('Stopped; saving completed and partial words.', flush=True)
@@ -425,7 +470,7 @@ def run(config, context_factory=SourceContext, database_only=False):
         context.issue('', 'runtime', exc)
         print('Run stopped; saving available words: ' + concise(exc), flush=True)
     finally:
-        context.skip_check = None  # Saving the files is not a word to skip.
+        context.skip_check = context.stop_check = None  # Saving the files is not a word to skip.
         if prefetcher is not None:
             prefetcher.close()
         try:
@@ -582,7 +627,6 @@ def fetch_lexin(config_path, translation):
     counts, lock = Counter(), threading.Lock()
     state = {'next': 0, 'done': 0, 'failed_in_row': 0, 'count': workers, 'unreachable': False}
     halt = threading.Event()
-    delay = config.section('runtime')['word_delay_seconds']
 
     def work(number):
         proxy = worker_proxy(config, number)
@@ -590,6 +634,7 @@ def fetch_lexin(config_path, translation):
         try:
             with api.Lookup(config, context_factory=factory) as lookup:
                 lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
+                lookup._context.stop_event = halt  # Stop waiting after HTTP 429 when the run halts.
                 if number or proxy:
                     print(f'  Worker {number + 1} started ({shown_proxy(proxy)})', flush=True)
                 while not halt.is_set():
@@ -617,7 +662,7 @@ def fetch_lexin(config_path, translation):
                             state['unreachable'] = True
                             halt.set()
                     if not cached:
-                        halt.wait(delay)
+                        halt.wait(word_pause(config))
         except Exception as exc:
             print(f'  Worker {number + 1} stopped: {concise(exc)}', flush=True)
 

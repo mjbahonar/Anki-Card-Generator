@@ -234,3 +234,6 @@ keep_awake = true
 headless = true
 parallel_lookups = 1            # Words looked up at once (1-3); more is faster, but sites may block fast lookups
 worker_proxies = []             # One proxy per worker, "" = direct; e.g. ["", "socks5://127.0.0.1:10808"] (v2rayN)
+random_delay = false            # Add a random 0-1 s to word_delay_seconds (a less even rhythm)
+rate_limit_wait_seconds = 30    # After HTTP 429 (too many requests): wait, doubled each try (30, 60, 120 s); 0 = no retry
+rate_limit_retries = 3          # Tries after HTTP 429 (0-10); a word still refused keeps its card and is tried again at the end

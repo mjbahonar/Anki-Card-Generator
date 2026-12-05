@@ -20,7 +20,8 @@ def _text(node):
 
 def entry_forms(entry):
     """(headword, forms) of an Oxford entry: the headword plus the verb forms, plural, comparative and
-    superlative its header lists (run: ran, runs, running; child: children). Forms are normalized."""
+    superlative its header lists (run: ran, runs, running; child: children), and plurals given in its own
+    senses (mouse: mice); not those of idioms or phrasal verbs. Forms are normalized."""
     if not entry:
         return '', set()
     top = entry.select_one(':scope > .top-container .webtop') or entry  # Header; a bare entry is its own.
@@ -32,6 +33,9 @@ def entry_forms(entry):
         value = value[len(prefix):] if prefix and value.startswith(prefix) else value
         forms.update(re.split(r'[,/]', value))
     forms.update(_text(form) for form in top.select('.inflections .inflected_form'))
+    if top is not entry:  # Nouns may give the plural per meaning (mouse: plural mice; computer mouse: mice or mouses).
+        for sense in main_senses(entry):
+            forms.update(_text(form) for form in sense.select('.inflections .inflected_form'))
     return headword, {normalize_headword(form) for form in forms if normalize_headword(form)}
 
 

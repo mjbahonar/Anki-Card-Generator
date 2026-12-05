@@ -194,5 +194,31 @@ class OxfordSavedFormTests(unittest.TestCase):
         load_config(path, check_files=False)  # Accepted for Oxford.
 
 
+class SensePluralTests(unittest.TestCase):
+    MOUSE = ('<div class="entry"><div class="top-container"><div class="webtop"><h1 class="headword">mouse</h1>'
+             '<span class="pos">noun</span></div></div><ol><li class="sense"><div class="inflections">(plural '
+             '<span class="inflected_form">mice</span>)</div><span class="def">a small animal</span></li>'
+             '<li class="sense"><div class="inflections">(plural <span class="inflected_form">mice</span> or '
+             '<span class="inflected_form">mouses</span>)</div><span class="def">a computer device</span></li></ol>'
+             '<div class="idioms"><li class="sense"><div class="inflections">(<span class="inflected_form">mousy</span>)'
+             '</div><span class="def">an idiom</span></li></div></div>')
+
+    def test_plurals_given_in_senses_are_forms_but_not_those_of_idioms(self):
+        headword, forms = entry_forms(BeautifulSoup(self.MOUSE, 'html.parser').select_one('.entry'))
+        self.assertEqual((headword, forms), ('mouse', {'mouse', 'mice', 'mouses'}))
+
+    def test_an_index_built_by_an_older_rule_is_rebuilt(self):
+        import sqlite3
+        from app.dictionary_cache import DictionaryCache
+        with tempfile.TemporaryDirectory() as folder:
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            store.put('k1', 'oxford', 'mouse', '<p>mouse</p>', '', [{'html': self.MOUSE}], [])
+            db = sqlite3.connect(Path(folder) / 'c.sqlite3')
+            with db:  # As 5.18.0 left it: no mice, no version.
+                db.execute("DELETE FROM source_forms WHERE form = 'mice'")
+            db.close()
+            self.assertEqual([r['headword'] for r in store.form_results('oxford', 'mice')], ['mouse'])
+
+
 if __name__ == '__main__':
     unittest.main()

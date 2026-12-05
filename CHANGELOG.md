@@ -1,5 +1,14 @@
 # Release notes
 
+## v5.19.0 — 2026-12-05
+
+- **Waiting after "too many requests"** (HTTP 429): the dictionary is asked again after `runtime.rate_limit_wait_seconds` (default 30), twice as long each time (30, 60, 120 s), up to `runtime.rate_limit_retries` times (default 3); a site's *Retry-After* is followed up to 5 minutes. The wait does not use up the source time budget, and Skip and Stop work during it. The log shows each wait.
+- **A refused word is never lost**: it keeps its card, its line says *Card added without Fastdic · tried again at the end of this run*, and after the last word every failed lookup (too many requests, a dropped connection ...) is tried once more before the files are written. One that fails again stays out of that card only, is never saved as *not found*, and is looked up again next run.
+- **Random pause** (`runtime.random_delay`, off by default): adds a random 0 to 1 second to `word_delay_seconds` after each word (helpers and Lexin in other languages too), so lookups come at a less even rhythm.
+- **Smaller database**: pages saved with Fastdic, Oxford and other dictionary results no longer keep icons (SVG), scripts, styles or Fastdic's search, FAQ and citation boxes; cards and word forms are built from them exactly as before. **Compact file** (Database page) slims pages saved earlier. A database of 1,060 Fastdic words went from 40.2 MB to 17.3 MB (about 33 KB → 10 KB per word); all 1,058 cards and word-form lists rebuilt from the slim pages were identical.
+- Oxford word forms also include plurals given inside a meaning (*mouse*: *mice*, *mouses*), so *mice* is answered from the saved *mouse*. The word-form index of an existing database is rebuilt from the saved pages the first time forms are asked for (no lookup).
+- Tested: 298 unit tests, `--check`, flash-cards tests; a live Fastdic lookup that got HTTP 429 waited 30 s and 60 s and asked again; the slim database (40.2 → 17.3 MB) gave identical cards and word forms.
+
 ## v5.18.0 — 2026-12-05
 
 - **New card design for Fastdic and Oxford**: the headword with UK/US pronunciation and its other forms (past simple, past participle, *-ing*, plural, comparative ...) at the top, then the meanings grouped by part of speech, each in its own colour (verb blue, noun green, adjective purple, adverb orange), with grammar, level (A1 ...) and subject tags and the examples under each meaning (Fastdic: English, then the Persian translation right-to-left). Oxford numbers its senses under its own headings and shows grammar patterns; Oxford cards are English only (no Persian labels). Light and dark (Anki night mode). Styles are in `Styles/cards.css`; fields and notes are unchanged.

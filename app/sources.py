@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 import xml.etree.ElementTree as ET
 import time
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from PIL import UnidentifiedImageError
@@ -134,7 +134,9 @@ class SourceContext:
         if self.cache_capture is None:
             return
         url = str(url)
-        document = {'url': url, 'html': str(markup), 'assets': {}}
+        from app.dictionary_cache import SLIM_SOURCES, slim_page
+        page = slim_page(markup) if self.cache_capture.get('source') in SLIM_SOURCES else str(markup)
+        document = {'url': url, 'html': page, 'assets': {}}
         self.cache_capture['documents'].append(document)
         soup = BeautifulSoup(str(markup), 'html.parser')
         urls = []
@@ -304,8 +306,44 @@ class SourceContext:
             message = f'HTTP {status}' + (' (rate limited; try again later)' if status == 429 else ' (source unavailable)')
         self.errors.append({'word': word, 'source': source, 'message': str(message)})
 
+    MAX_RATE_LIMIT_WAIT = 300  # A site's Retry-After is followed up to 5 minutes.
+
+    def rate_limit_wait(self, response, attempt, url):
+        """HTTP 429 (too many requests): wait runtime.rate_limit_wait_seconds, doubled each time (30, 60,
+        120 s), or longer when the site's Retry-After asks for it. The wait does not use up the source's
+        time budget. Skip and Stop still work during it, and so does closing a helper worker."""
+        runtime = self.config.section('runtime')
+        seconds = runtime.get('rate_limit_wait_seconds', 30) * 2 ** (attempt - 1)
+        asked = (response.headers.get('Retry-After') or '').strip()
+        if asked.isdigit():
+            seconds = max(seconds, int(asked))
+        seconds = min(seconds, self.MAX_RATE_LIMIT_WAIT)
+        from app.console_report import line, source_label
+        source = (self.cache_capture or {}).get('source')
+        line('!', source_label(source) if source else urlparse(url).hostname or 'site',
+             f'HTTP 429 (too many requests) · waiting {seconds:g} s, then trying again '
+             f'({attempt} of {runtime.get("rate_limit_retries", 3)})')
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if getattr(self, 'skip_check', None) is not None:
+                self.skip_check()
+            if getattr(self, 'stop_check', None) is not None:
+                self.stop_check()
+            stopping = getattr(self, 'stop_event', None)
+            if stopping is not None and stopping.is_set():
+                raise TimeoutError('Worker closed while waiting after HTTP 429')
+            time.sleep(min(.5, left))
+        if self.source_deadline is not None:
+            self.source_deadline += seconds  # The wait is not the site being slow.
+
     def fetch(self, url, headers=None):
-        response = self.session.get(url, timeout=self.timeout, headers=headers)
+        runtime = self.config.section('runtime')
+        retries = runtime.get('rate_limit_retries', 3) if runtime.get('rate_limit_wait_seconds', 30) > 0 else 0
+        for attempt in range(1, retries + 2):
+            response = self.session.get(url, timeout=self.timeout, headers=headers)
+            if response.status_code != 429 or attempt > retries:
+                break
+            self.rate_limit_wait(response, attempt, url)
         response.raise_for_status()
         self.check_budget()
         # Oxford captures its entry itself; images archive only the chosen files,

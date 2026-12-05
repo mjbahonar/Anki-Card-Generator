@@ -153,6 +153,28 @@ def split_lexin(content, documents):
     return ''.join(manifest), documents, entries
 
 
+# Parts of a saved page no card, word form or archive needs: icon drawings, scripts, styles, comments.
+PAGE_JUNK = re.compile(r'<svg\b.*?</svg\s*>|<script\b.*?</script\s*>|<style\b.*?</style\s*>|'
+                       r'<noscript\b.*?</noscript\s*>|<!--(?!entry:).*?-->', re.S | re.I)
+PAGE_PARTS = 'section.search, form.js-search-box, .results__faqs, .results__cite'
+PAGE_PARTS_MARKS = ('js-search-box', 'results__faqs', 'results__cite')
+SLIM_SOURCES = ('fastdic', 'oxford', 'cambridge', 'dict_com', 'dictionary_com', 'faraazin', 'b_amooz')
+
+
+def slim_page(markup):
+    """A saved dictionary page without icons (SVG), scripts, styles, comments and Fastdic's search box,
+    FAQ and citation boxes, with runs of whitespace made one space. The dictionary text, its markup and
+    media links are kept, so cards and word forms are built from it exactly as from the full page."""
+    text = re.sub(r'\s{2,}', ' ', PAGE_JUNK.sub('', str(markup)))
+    if any(mark in text for mark in PAGE_PARTS_MARKS):  # Fastdic's search box, FAQ and "how to cite".
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(text, 'html.parser')
+        for node in soup.select(PAGE_PARTS):
+            node.decompose()
+        text = str(soup)
+    return text
+
+
 # Dictionaries whose saved pages list a word's other forms: those forms are answered from the saved result.
 FORM_SOURCES = ('fastdic', 'oxford')
 FASTDIC_HEADER = re.compile(r'<header[^>]*class="[^"]*results__header.*?</header>', re.S)
@@ -435,11 +457,39 @@ class DictionaryCache:
         finally:
             db.close()
 
+    def slim_pages(self):
+        """Remove icons, scripts and styles from the pages saved with dictionary results (slim_page).
+        Returns how many results changed. Cards are unchanged; Compact file returns the space."""
+        if not self.path.is_file():
+            return 0
+        changed = 0
+        db = self.connect()
+        try:
+            rows = db.execute(f"SELECT key, documents FROM results WHERE source IN ({','.join('?' * len(SLIM_SOURCES))}) "
+                              "AND documents LIKE '%html%'", SLIM_SOURCES).fetchall()
+            with db:
+                for key, documents in rows:
+                    try:
+                        items = json.loads(documents)
+                    except ValueError:
+                        continue
+                    slimmed = [dict(d, html=slim_page(d['html'])) if isinstance(d, dict) and isinstance(d.get('html'), str)
+                               else d for d in items]
+                    text = json.dumps(slimmed, ensure_ascii=False)
+                    if len(text) < len(documents):
+                        db.execute('UPDATE results SET documents = ? WHERE key = ?', (text, key))
+                        changed += 1
+        finally:
+            db.close()
+        return changed
+
     def compact(self):
-        """Rebuild the file so space from deleted results is returned to the disk."""
+        """Slim the saved pages, then rebuild the file so space from deleted results and removed page
+        parts is returned to the disk."""
         if not self.path.is_file():
             return 0, 0
         before = self.path.stat().st_size
+        self.slim_pages()
         db = self.connect()
         try:
             db.execute('VACUUM')
@@ -749,6 +799,19 @@ class DictionaryCache:
         db.executemany('INSERT OR IGNORE INTO source_forms VALUES(?,?,?,?)',
                        [(source, form, key, headword or word) for form in forms if form])
 
+    FORM_INDEX_VERSION = '2'  # 2: Oxford plurals given in senses (mouse: mice). A change re-indexes on first use.
+
+    def _renew_form_index(self, db):
+        """Clear source_forms when an older indexing rule built it; it is only an index, rebuilt from the
+        saved pages the next time forms are asked for. The rule's version is kept in cache_info."""
+        db.execute('CREATE TABLE IF NOT EXISTS cache_info (name TEXT PRIMARY KEY, value TEXT NOT NULL)')
+        row = db.execute("SELECT value FROM cache_info WHERE name = 'form_index_version'").fetchone()
+        if row and row[0] == self.FORM_INDEX_VERSION:
+            return
+        with db:
+            db.execute('DELETE FROM source_forms')
+            db.execute("INSERT OR REPLACE INTO cache_info VALUES ('form_index_version', ?)", (self.FORM_INDEX_VERSION,))
+
     def form_results(self, source, form):
         """Saved results of source whose pages list form as one of the word's forms (ran -> run), for
         another word than form itself: [{'key', 'word', 'headword', 'content'}], newest first."""
@@ -757,6 +820,7 @@ class DictionaryCache:
         form = normalize_headword(form)
         db = self.connect()
         try:
+            self._renew_form_index(db)
             missing = db.execute(
                 "SELECT key, word, documents FROM results r WHERE source = ? AND content != '' "
                 'AND NOT EXISTS (SELECT 1 FROM source_forms f WHERE f.key = r.key)', (source,)).fetchall()

@@ -146,5 +146,36 @@ class FastdicFormTests(unittest.TestCase):
         self.assertEqual(other.saved_forms('fastdic', 'ran'), '')  # Saved with other settings: not used.
 
 
+class SlimPageTests(unittest.TestCase):
+    PAGE = ('<section class="results__container"><section class="search"><form class="js-search-box">'
+            '<input value="run"/></form></section><svg viewBox="0 0 9 9"><path d="M0 0L9 9"/></svg>'
+            '<script>track()</script><!-- ad -->\n\n   <header class="results__header"><h1>run</h1>'
+            '<span class="audio" data-src="https://fastdic.com/a.mp3">/rʌn/</span></header>'
+            '<p class="meaning">دویدن</p><div class="results__faqs">FAQ</div><div class="results__cite">cite</div>'
+            '</section>')
+
+    def test_icons_scripts_and_site_boxes_go_text_and_media_links_stay(self):
+        from app.dictionary_cache import slim_page
+        slim = slim_page(self.PAGE)
+        for gone in ('<svg', 'track()', '<!--', 'js-search-box', 'FAQ', 'cite', '\n\n'):
+            self.assertNotIn(gone, slim)
+        for kept in ('<h1>run</h1>', 'data-src="https://fastdic.com/a.mp3"', '/rʌn/', 'دویدن', 'results__header'):
+            self.assertIn(kept, slim)
+        self.assertEqual(slim_page(slim), slim)
+
+    def test_compact_slims_saved_pages_and_keeps_the_card(self):
+        from app.dictionary_cache import DictionaryCache
+        with tempfile.TemporaryDirectory() as folder:
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            store.put('k1', 'fastdic', 'run', '<p>card</p>', '', [{'url': 'u', 'html': self.PAGE}], [])
+            store.put('k2', 'lexin', 'hus', '', '', [{'html': '<svg></svg>'}], [])  # Lexin pages are left alone.
+            self.assertEqual(store.slim_pages(), 1)
+            with closing(sqlite3.connect(Path(folder) / 'c.sqlite3')) as db:
+                documents, content = db.execute("SELECT documents, content FROM results WHERE key='k1'").fetchone()
+            self.assertNotIn('<svg', documents)
+            self.assertEqual(content, '<p>card</p>')
+            self.assertEqual(store.slim_pages(), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

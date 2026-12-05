@@ -15,7 +15,8 @@
 | `assets` | یک فایل صوتی یا تصویری، فقط یک بار | `digest` (SHA-256)، `data` (بایت‌ها) |
 | `result_media` | پیوند: فایل‌های رسانهٔ هر نتیجه | `key`، `filename`، `kind`، `digest` |
 | `entry_media` | پیوند: تلفظ‌های جدول صرف هر مدخل | `entry_id`، `filename`، `kind`، `digest` |
-| `source_forms` | Fastdic/Oxford: شکلی از کلمه که صفحهٔ یک نتیجهٔ ذخیره‌شده فهرست کرده (`ran` ← نتیجهٔ `run`) | `source`، `form`، `key`، `headword` |
+| `source_forms` | Fastdic/Oxford: شکلی از کلمه که صفحهٔ یک نتیجهٔ ذخیره‌شده فهرست کرده (`ran` ← نتیجهٔ `run`)؛ فقط یک فهرست است و وقتی `cache_info.form_index_version` عوض شود از صفحه‌های ذخیره‌شده دوباره ساخته می‌شود | `source`، `form`، `key`، `headword` |
+| `cache_info` | تنظیمات کوچک خود فایل، مثل `form_index_version` | `name`، `value` |
 
 ### `results`
 
@@ -153,6 +154,6 @@ WHERE m.key = :key AND m.filename = :filename;
 ## نگهداری
 
 - **پشتیبان:** وقتی اجرایی در جریان نیست فایل را کپی کنید. `--upgrade-cache` خودش اول `dictionaries.before-<نسخه>.sqlite3` می‌سازد.
-- **فشرده کردن:** بعد از حذف‌های بزرگ `VACUUM` (یا دکمهٔ Compact file).
+- **فشرده کردن:** بعد از حذف‌های بزرگ `VACUUM` (یا دکمهٔ Compact file که صفحه‌های ذخیره‌شده را هم سبک می‌کند).
 - **سلامت:** `PRAGMA integrity_check` باید `ok` برگرداند.
 - حذف از طریق پنجرهٔ تنظیمات یا `--clear-cache` مدخل‌ها و رسانه‌های بی‌استفاده را هم پاک می‌کند. با SQL مستقیم، با `PRAGMA foreign_keys = ON` از `results` حذف کنید (پیوندها خودکار پاک می‌شوند) و بعد ردیف‌های بی‌استفادهٔ `entries` و `assets` را پاک کنید.

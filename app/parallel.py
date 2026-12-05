@@ -3,6 +3,7 @@ cache; the run itself stays one word at a time and finds them saved. Card order,
 therefore work as before. Each worker has its own browser and HTTP session, optionally through its own proxy
 (runtime.worker_proxies). The number of workers can change while a run goes on (WORKERS_FILE_ENV)."""
 import os
+import random
 import threading
 import time
 from pathlib import Path
@@ -57,6 +58,13 @@ def shown_proxy(proxy):
     return proxy.rsplit('@', 1)[-1] if proxy else 'direct'
 
 
+def word_pause(config):
+    """Seconds to wait after a word that asked a site: runtime.word_delay_seconds, plus a random 0-1 s
+    when runtime.random_delay is on (an even rhythm looks less like a person to some sites)."""
+    runtime = config.section('runtime')
+    return runtime['word_delay_seconds'] + (random.uniform(0, 1) if runtime.get('random_delay', False) else 0)
+
+
 class Prefetcher:
     """Helper workers 1..count-1 look words up ahead of the run (worker 0). items: [(number, word)] in run
     order; lookup(context, number, word) does one word's lookups with that worker's context and returns
@@ -71,7 +79,6 @@ class Prefetcher:
         self.lock = threading.Lock()
         self.stopping = threading.Event()
         self.threads = {}
-        self.delay = config.section('runtime')['word_delay_seconds']
         self.resize(count)
 
     def resize(self, count):
@@ -112,6 +119,7 @@ class Prefetcher:
         context, closing = None, False
         try:
             context = apply_proxy(self.factory(self.config), proxy)
+            context.stop_event = self.stopping  # A wait after HTTP 429 ends when the run does.
             self.log(f'  Worker {number + 1} started ({shown_proxy(proxy)})', flush=True)
             while not self.stopping.is_set():
                 with self.lock:
@@ -136,7 +144,7 @@ class Prefetcher:
                     done.set()
                     del context.errors[:]
                 if fresh:  # Saved results need no pause: no site was asked.
-                    self.stopping.wait(self.delay)
+                    self.stopping.wait(word_pause(self.config))
         except Exception as exc:
             self.log(f'  Worker {number + 1} stopped: {exc}', flush=True)
         finally:
@@ -167,7 +175,7 @@ class Prefetcher:
             done.set()
             del context.errors[errors:]
         if fresh:
-            self.stopping.wait(self.delay)
+            self.stopping.wait(word_pause(self.config))
         return True
 
     def helper_of(self, index):

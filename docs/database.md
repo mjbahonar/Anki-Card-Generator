@@ -15,7 +15,8 @@ The easiest and safest way from Python is the library interface (`from app impor
 | `assets` | Media file (MP3 or image), stored once | `digest` (SHA-256), `data` (bytes) |
 | `result_media` | Link: a result's media files | `key`, `filename`, `kind`, `digest` |
 | `entry_media` | Link: an entry's table pronunciations | `entry_id`, `filename`, `kind`, `digest` |
-| `source_forms` | Fastdic/Oxford: a word form a saved result's page lists (`ran` → result of `run`) | `source`, `form`, `key`, `headword` |
+| `source_forms` | Fastdic/Oxford: a word form a saved result's page lists (`ran` → result of `run`); an index, rebuilt from the saved pages when `cache_info.form_index_version` changes | `source`, `form`, `key`, `headword` |
+| `cache_info` | Small settings of the file itself, such as `form_index_version` | `name`, `value` |
 
 ### `results`
 
@@ -27,7 +28,7 @@ The easiest and safest way from Python is the library interface (`from app impor
   - contains `<!--entry:ID-->`: a Lexin result. Replace each placeholder with the entry's HTML (`zlib.decompress(entries.html)` for that `id`). Text between placeholders, such as `<div class="lexin-form-note">gikk → <b>gå</b></div>`, is kept as is.
   - otherwise: the full HTML (other dictionaries).
 - `sound` — Anki sound tag of the headword pronunciation, e.g. `[sound:lexin_no_hus_699f41dd2d.mp3]`, or empty.
-- `documents` — JSON list: where the result came from (`url`), original page HTML or a reference to it (`entry`), and for answers built offline `{"offline_forms": true}` (with `"lexin_missed": true` when Lexin was asked and had no match).
+- `documents` — JSON list: where the result came from (`url`), original page HTML (without icons, scripts and styles for Fastdic, Oxford and similar dictionaries) or a reference to it (`entry`), and for answers built offline `{"offline_forms": true}` (with `"lexin_missed": true` when Lexin was asked and had no match).
 - `saved_at` — UTC time stamp.
 
 ### Status of a result
@@ -174,6 +175,6 @@ def headword_audio(word):
 ## Maintenance
 
 - **Back up** by copying the file while no run is in progress. `--upgrade-cache` makes `dictionaries.before-<version>.sqlite3` first.
-- **Compact** (`VACUUM`, or the Compact file button) after large deletions.
+- **Compact** (`VACUUM`, or the Compact file button, which also slims saved pages) after large deletions.
 - **Integrity:** `PRAGMA integrity_check` should return `ok`.
 - Deleting results through the settings window or `--clear-cache` also removes entries and media nothing else uses. With plain SQL, delete from `results` with `PRAGMA foreign_keys = ON` (links are removed automatically), then remove unused rows from `entries` and `assets`.

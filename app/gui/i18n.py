@@ -173,6 +173,12 @@ STRINGS = {
         'field.runtime.headless': 'Hide the browser window',
         'field.runtime.parallel_lookups': 'Words looked up at once',
         'field.runtime.worker_proxies': 'Proxy per worker',
+        'field.runtime.random_delay': 'Add a random 0-1 s to the delay',
+        'field.runtime.rate_limit_wait_seconds': 'Wait after "too many requests" (s)',
+        'field.runtime.rate_limit_retries': 'Tries after "too many requests"',
+        'help.runtime.random_delay': 'Each pause between words becomes the delay above plus 0 to 1 second, so lookups come at a less even rhythm.',
+        'help.runtime.rate_limit_wait_seconds': 'When a site answers HTTP 429 (too many requests): wait this long and try again, twice as long each time (30, 60, 120 s). 0 = no waiting. The wait does not count toward the source time budget.',
+        'help.runtime.rate_limit_retries': '0-10. A word still refused keeps its card, is tried once more at the end of the run, and is never saved as "not found".',
         'help.runtime.parallel_lookups': '1-3. Helpers look the next words up ahead and save them; faster, but dictionary sites may block fast lookups (a warning is shown when sites other than Lexin are on). Can be changed during a run.',
         'help.runtime.worker_proxies': 'One per worker, in order; empty = direct. For example socks5://127.0.0.1:10808 or http://127.0.0.1:10809 (v2rayN), so each worker uses another address.',
 

@@ -58,7 +58,8 @@ def load_config(path, check_files=True):
         for key in keys:
             if key not in data[section]:
                 raise ConfigError(f'Missing {section}.{key}')
-        optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies'} if section == 'runtime' else
+        optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
+                     'rate_limit_wait_seconds', 'rate_limit_retries'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
                     {'saved_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
@@ -136,6 +137,15 @@ def load_config(path, check_files=True):
     limit = data['runtime'].get('source_timeout_seconds', 30)
     if type(limit) not in (int, float) or not math.isfinite(limit) or limit < 0:
         raise ConfigError('runtime.source_timeout_seconds must be finite and >= 0 (0 disables the source budget)')
+    runtime = data['runtime']
+    if type(runtime.get('random_delay', False)) is not bool:
+        raise ConfigError('runtime.random_delay must be true or false')
+    wait = runtime.get('rate_limit_wait_seconds', 30)
+    if type(wait) not in (int, float) or not math.isfinite(wait) or not 0 <= wait <= 300:
+        raise ConfigError('runtime.rate_limit_wait_seconds must be a number from 0 to 300 (0: no wait after HTTP 429)')
+    retries = runtime.get('rate_limit_retries', 3)
+    if type(retries) is not int or not 0 <= retries <= 10:
+        raise ConfigError('runtime.rate_limit_retries must be a whole number from 0 to 10')
     for key in ['sheet', 'word_column']:
         value = data['input'][key]
         if not ((type(value) is int and value >= 0) or (isinstance(value, str) and value.strip())):
