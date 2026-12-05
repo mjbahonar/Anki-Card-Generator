@@ -177,7 +177,8 @@ def load_config(path, check_files=True):
             raise ConfigError(f'sources.{name}.enabled must be true or false')
         allowed = ({'enabled', 'variant', 'table_audio', 'entries', 'form_entries', 'offline_forms', 'also_forms', 'translation'} if name == 'lexin' else
                    {'enabled', 'count', 'priority'} if name == 'images' else
-                   {'enabled', 'examples_per_definition'} if name in ['fastdic', 'cambridge', 'oxford'] else {'enabled'})
+                   {'enabled', 'examples_per_definition', 'offline_forms'} if name in ['fastdic', 'oxford'] else
+                   {'enabled', 'examples_per_definition'} if name == 'cambridge' else {'enabled'})
         if set(settings) - allowed:
             raise ConfigError(f'Unknown option in sources.{name}')
         if name == 'lexin' and settings.get('variant', 'bokmal') not in ('bokmal', 'nynorsk', 'both'):
@@ -189,6 +190,8 @@ def load_config(path, check_files=True):
         for option in ('offline_forms', 'also_forms'):
             if name == 'lexin' and type(settings.get(option, True)) is not bool:
                 raise ConfigError(f'sources.lexin.{option} must be true or false')
+        if name in ('fastdic', 'oxford') and type(settings.get('offline_forms', False)) is not bool:
+            raise ConfigError(f'sources.{name}.offline_forms must be true or false')
         if name == 'lexin' and (type(settings.get('form_entries', 3)) is not int
                                 or not 0 <= settings.get('form_entries', 3) <= 10):
             raise ConfigError('sources.lexin.form_entries must be a whole number from 0 to 10 (0 = off)')

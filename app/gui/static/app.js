@@ -1135,7 +1135,7 @@ async function renderSearch(card, reset) {
   const deleteSelected = el('button', { class: 'btn small danger-text', disabled: true });
   const deleteMatching = el('button', { class: 'btn small danger-text' });
   const scope = el('select', { 'aria-label': t('export.scope') },
-    ['filtered', 'all', 'direct', 'forms'].map((v) => el('option', { value: v, text: t('export.' + v) })));
+    ['filtered', 'all', 'direct', 'bases', 'forms'].map((v) => el('option', { value: v, text: t('export.' + v) })));
   const format = el('select', { 'aria-label': t('export.format') }, ['xlsx', 'csv'].map((v) => el('option', { value: v, text: v.toUpperCase() })));
   const exportButton = el('button', { class: 'btn small', text: t('export.button'), onclick: async () => {
     exportButton.disabled = true;

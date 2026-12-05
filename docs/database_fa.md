@@ -15,6 +15,7 @@
 | `assets` | یک فایل صوتی یا تصویری، فقط یک بار | `digest` (SHA-256)، `data` (بایت‌ها) |
 | `result_media` | پیوند: فایل‌های رسانهٔ هر نتیجه | `key`، `filename`، `kind`، `digest` |
 | `entry_media` | پیوند: تلفظ‌های جدول صرف هر مدخل | `entry_id`، `filename`، `kind`، `digest` |
+| `source_forms` | Fastdic/Oxford: شکلی از کلمه که صفحهٔ یک نتیجهٔ ذخیره‌شده فهرست کرده (`ran` ← نتیجهٔ `run`) | `source`، `form`، `key`، `headword` |
 
 ### `results`
 

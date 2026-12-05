@@ -82,6 +82,7 @@ STRINGS = {
         'export.filtered': 'This search',
         'export.all': 'All saved words',
         'export.direct': 'Found directly only',
+        'export.bases': 'Lexin base words (each once)',
         'export.forms': 'Form index (form → base word)',
         'export.button': 'Export',
         'export.saved': 'Saved {name} to your Downloads.',
@@ -213,6 +214,14 @@ STRINGS = {
         'field.sources.lexin.offline_forms': 'Answer inflected forms from saved entries',
         'help.sources.lexin.offline_forms': 'gikk is answered from the saved entries of gå without opening Lexin, '
                                             'when gikk is not a headword of its own in the database. false always asks Lexin.',
+        'field.sources.fastdic.offline_forms': 'Answer word forms from saved words first',
+        'help.sources.fastdic.offline_forms': 'ran, runs and running are answered from the saved Fastdic result of run '
+                                              'without opening Fastdic. false asks Fastdic first; without internet a '
+                                              'form of a saved word is still answered (for that run only).',
+        'field.sources.oxford.offline_forms': 'Answer word forms from saved words first',
+        'help.sources.oxford.offline_forms': 'went, children and happier are answered from the saved Oxford result of '
+                                             'go, child and happy without opening Oxford. false asks Oxford first; without '
+                                             'internet a form of a saved word is still answered (for that run only).',
         'field.sources.lexin.also_forms': 'Also show the words it is a form of',
         'help.sources.lexin.also_forms': '"var" is a word of its own and also the past tense of "være": both are shown, '
                                          'each meaning once. From the first Lexin results and the saved entries.',

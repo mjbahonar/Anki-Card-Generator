@@ -320,7 +320,9 @@ def run(config, context_factory=SourceContext, database_only=False):
                             asked = not (getattr(context, 'last_cache_hit', False) or getattr(context, 'last_offline', False))
                             fresh = fresh or asked
                             # Where the answer came from, in words: saved before, a helper just now, ...
-                            how = ('Lexin had no match · built from saved entries' if getattr(context, 'last_lexin_missed', False)
+                            how = ('dictionary unreachable · built from saved forms, not saved'
+                                   if getattr(context, 'store_skipped', False) and getattr(context, 'last_offline', False)
+                                   else 'Lexin had no match · built from saved entries' if getattr(context, 'last_lexin_missed', False)
                                    else 'built from saved entries (no lookup)' if getattr(context, 'last_offline', False)
                                    else f'looked up just now by {helper}' if helper and not asked
                                    else 'saved before this run' if not asked
@@ -543,15 +545,20 @@ def fetch_lexin(config_path, translation):
         print('Lexin is not enabled in config.toml (and the source language must be Norwegian).')
         return 1
     store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
+    # Base words only (hus, not husene): an inflected form shows its base word's entry, which the run
+    # then finds saved (or answers offline from the form index), so fetching the forms is not needed.
     rows = store.search(source='lexin', limit=10_000_000)['rows']
     done = {row['word'].casefold() for row in rows if row['translation'] == translation}
-    words = list(dict.fromkeys(row['word'] for row in rows if row['translation'] == 'english'
-                               and not row['not_found'] and not row['offline'] and row['word'].casefold() not in done))
+    setting = config.section('sources')['lexin'].get('variant', 'bokmal')
+    variants = {'bokmal', 'nynorsk'} if setting == 'both' else {setting}
+    words = list(dict.fromkeys(item['word'] for item in store.base_words()
+                               if item['variants'] & variants and 'english' in item['translations']
+                               and translation not in item['translations'] and item['word'].casefold() not in done))
     if not words:
-        print(f'Every word saved from Lexin is already saved in Lexin {translation.title()}.')
+        print(f'Every base word saved from Lexin is already saved in Lexin {translation.title()}.')
         return 0
     config.data['sources']['lexin']['translation'] = translation
-    print(f'Saving {len(words)} words in Lexin {translation.title()} (text only) ...', flush=True)
+    print(f'Saving {len(words)} base words in Lexin {translation.title()} (text only) ...', flush=True)
     from app.parallel import apply_proxy, requested_workers, shown_proxy, worker_count, worker_proxy
     from app.sources import SourceContext
     workers = worker_count(config)

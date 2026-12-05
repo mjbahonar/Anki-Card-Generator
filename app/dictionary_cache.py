@@ -3,7 +3,8 @@
 Lexin entries are stored once, compressed, in ``entries``; a Lexin result's ``content`` keeps its
 "gikk → gå" notes and an ``<!--entry:ID-->`` placeholder per entry, and is expanded on read, so
 cards get exactly the HTML that was fetched. ``entry_forms`` indexes every inflected form of every
-stored entry, which lets an inflected form be answered without a Lexin lookup.
+stored entry, which lets an inflected form be answered without a Lexin lookup. ``source_forms`` does
+the same for other dictionaries' saved results (Fastdic: ran, runs, running -> the saved result of run).
 """
 import hashlib
 import html
@@ -42,6 +43,7 @@ def cache_key(name, word, config, audio=False, extra=None):
         settings['languages'] = config.data['language']
     elif name in ('fastdic', 'cambridge', 'oxford'):
         settings.setdefault('examples_per_definition', 3)
+        settings.pop('offline_forms', None)  # How an answer was found, not what it is.
     elif name == 'images':
         settings.setdefault('count', 3)
         settings.setdefault('priority', ['google', 'commons'])
@@ -151,6 +153,34 @@ def split_lexin(content, documents):
     return ''.join(manifest), documents, entries
 
 
+# Dictionaries whose saved pages list a word's other forms: those forms are answered from the saved result.
+FORM_SOURCES = ('fastdic', 'oxford')
+FASTDIC_HEADER = re.compile(r'<header[^>]*class="[^"]*results__header.*?</header>', re.S)
+
+
+def fastdic_forms(documents):
+    """(headword, forms) from the saved Fastdic pages of a result: run, {run, ran, runs, running}.
+    Fastdic lists past tense, past participle, 3rd person, -ing, plural, comparative and superlative."""
+    from bs4 import BeautifulSoup
+    headword, forms = '', set()
+    for document in documents or []:
+        match = FASTDIC_HEADER.search(document.get('html', '') if isinstance(document, dict) else '')
+        if not match:
+            continue
+        header = BeautifulSoup(match.group(0), 'html.parser')
+        try:
+            headword = headword or str(json.loads(header.header.get('data-values', '{}')).get('word', ''))
+        except (ValueError, AttributeError):
+            pass
+        title = header.select_one('h1')
+        headword = headword or (title.get_text(' ', strip=True) if title else '')
+        for value in header.select('.results__extra-item strong'):
+            forms.update(part for part in re.split(r'[,/،]', value.get_text(' ', strip=True)) if part.strip())
+    if headword:
+        forms.add(headword)
+    return headword.strip(), {normalize_headword(form) for form in forms if normalize_headword(form)}
+
+
 class DictionaryCache:
     def __init__(self, path):
         self.path = Path(path)
@@ -192,6 +222,11 @@ class DictionaryCache:
                 filename TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL,
                 PRIMARY KEY (entry_id, filename, kind));
             CREATE INDEX IF NOT EXISTS entry_media_digest ON entry_media(digest);
+            CREATE TABLE IF NOT EXISTS source_forms (
+                source TEXT NOT NULL, form TEXT NOT NULL,
+                key TEXT NOT NULL REFERENCES results(key) ON DELETE CASCADE, headword TEXT NOT NULL,
+                PRIMARY KEY (source, form, key));
+            CREATE INDEX IF NOT EXISTS source_forms_key ON source_forms(key);
             ''')
         except Exception:
             db.close()
@@ -511,6 +546,9 @@ class DictionaryCache:
                 if split:
                     self._store_entries(db, key, source, entries, [b[:3] for b in backups])
                     self._clean(db, assets=False)  # Entries a replaced result used and nothing else does.
+                if source in FORM_SOURCES and content:
+                    db.execute('DELETE FROM source_forms WHERE key = ?', (key,))
+                    self._index_forms(db, key, source, word, documents)
         finally:
             db.close()
 
@@ -670,6 +708,65 @@ class DictionaryCache:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(data)
         return merge_form_notes(''.join(parts))
+
+    @staticmethod
+    def _index_forms(db, key, source, word, documents):
+        """Index the forms a saved result's pages list. The word itself is always indexed, which also
+        marks the result as indexed (results saved before this index are indexed on first use)."""
+        if source == 'oxford':
+            from app.oxford_scraper import oxford_forms
+            headword, forms = oxford_forms(documents)
+        else:
+            headword, forms = fastdic_forms(documents) if source == 'fastdic' else ('', set())
+        forms.add(normalize_headword(word))
+        db.executemany('INSERT OR IGNORE INTO source_forms VALUES(?,?,?,?)',
+                       [(source, form, key, headword or word) for form in forms if form])
+
+    def form_results(self, source, form):
+        """Saved results of source whose pages list form as one of the word's forms (ran -> run), for
+        another word than form itself: [{'key', 'word', 'headword', 'content'}], newest first."""
+        if not self.path.is_file():
+            return []
+        form = normalize_headword(form)
+        db = self.connect()
+        try:
+            missing = db.execute(
+                "SELECT key, word, documents FROM results r WHERE source = ? AND content != '' "
+                'AND NOT EXISTS (SELECT 1 FROM source_forms f WHERE f.key = r.key)', (source,)).fetchall()
+            for start in range(0, len(missing), 200):
+                with db:
+                    for key, word, documents in missing[start:start + 200]:
+                        try:
+                            documents = json.loads(documents)
+                        except ValueError:
+                            documents = []
+                        self._index_forms(db, key, source, word, documents)
+            rows = db.execute(
+                'SELECT r.key, r.word, f.headword, r.content, r.documents FROM source_forms f JOIN results r USING(key) '
+                "WHERE f.source = ? AND f.form = ? AND r.content != '' ORDER BY r.saved_at DESC", (source, form)).fetchall()
+        finally:
+            db.close()
+        return [{'key': key, 'word': word, 'headword': headword, 'content': content}
+                for key, word, headword, content, documents in rows
+                if normalize_headword(word) != form and '"offline_forms": true' not in documents]
+
+    def base_words(self):
+        """Lexin base words: the headwords of saved entries, one per word (hus, not husene), with the
+        variants (bokmal, nynorsk) and translation languages (english, persian, ...) they are saved in."""
+        if not self.path.is_file():
+            return []
+        words = {}
+        db = self.connect()
+        try:
+            for headword, key, variant in db.execute(
+                    "SELECT headword, headword_key, variant FROM entries WHERE source = 'lexin' ORDER BY saved_at"):
+                base, _, translation = variant.partition('-')
+                item = words.setdefault(key, {'word': headword.strip(), 'variants': set(), 'translations': set()})
+                item['variants'].add(base)
+                item['translations'].add(translation or 'english')
+        finally:
+            db.close()
+        return [words[key] for key in sorted(words)]
 
     def form_index(self):
         """[inflected form, base word, variant] for every indexed form that is not the base word itself."""

@@ -80,7 +80,9 @@ Fastdic, Cambridge and Oxford keep their definitions and show up to `examples_pe
 
 Sources incompatible with the selected language are skipped. Availability depends on the websites; markup changes or service restrictions are recorded as source warnings. Google Translate can return HTTP 429; retries are bounded and its failure does not stop other sources.
 
-Oxford collects all available parts of speech for the exact headword. Bokmålsordboka and Nynorskordboka include expanded inflection tables and preserve bold/italic emphasis. Nynorsk spelling may differ from Bokmål, so some input words may have no exact Nynorsk entry.
+Oxford collects all available parts of speech for the exact headword. A page that only points to another word (*went*: past tense of *go*; *mice*: plural of *mouse*) shows that word's entry under a `went → go` line; a form without a page of its own (*children*, *happier*, *ice cream*) is found through Oxford's search, only when the found entry lists the form. Numbered entries with no definitions of their own (an idiom only) are skipped.
+
+**Word forms from saved words (Fastdic, Oxford).** Fastdic pages and Oxford entry headers list a word's other forms (verb forms, plural, comparative, superlative). Saved results index them in the `source_forms` table (results saved earlier are indexed on first use). When the dictionary cannot be reached (connection error, timeout, HTTP 429 or 5xx; not a 404), a form of a saved word is answered from that result (`ran → run`), for that run only and not saved; the log says *dictionary unreachable · built from saved forms, not saved*. With `sources.fastdic.offline_forms = true` or `sources.oxford.offline_forms = true` such forms are answered from saved words first, without asking the site, and saved. Cache keys are unchanged (`offline_forms` is not part of them). Bokmålsordboka and Nynorskordboka include expanded inflection tables and preserve bold/italic emphasis. Nynorsk spelling may differ from Bokmål, so some input words may have no exact Nynorsk entry.
 
 ### Output and audio
 
@@ -126,7 +128,7 @@ model_id = 1559328451
 - **Settings file** (Advanced page): **Export settings** downloads `config.toml` as it is (comments included); **Import settings…** checks the chosen file with the same rules as Save, keeps the current file as `config.backup-<date-time>.toml` and then uses the imported one.
 - **Input template** (Excel input page): downloads `Template.xlsx`, or a workbook with the same five columns when the file is missing.
 - **Database file** (Database page): **Open another…** uses an existing database of this program; **Create new…** makes an empty one (for example for English). Both change `dictionary_cache.path`; the old file is not touched.
-- **Export word list** (Database page): the current search, all saved words, only words found directly, or the form index (form, base word, variant), as XLSX or CSV (UTF-8 with BOM for Excel). Word is the first column, so a list can be used as input.
+- **Export word list** (Database page): the current search, all saved words, only words found directly, Lexin base words (each base word once, with the variants and Lexin languages it is saved in), or the form index (form, base word, variant), as XLSX or CSV (UTF-8 with BOM for Excel). Word is the first column, so a list can be used as input.
 - **Security.** The server listens on localhost only. API requests need a random per-session token from the printed link, and requests from other hosts or web origins are refused.
 - **Languages.** English and Persian (فارسی). Pick the language at the bottom of the side bar; the choice is remembered in the browser. Persian is right-to-left and uses the Vazirmatn font from `fonts/` (OFL); paths, codes and IDs stay left-to-right. English text is in `app/gui/i18n.py`, Persian in `app/gui/strings_fa.py`; to add a language, add a module like `strings_fa.py` and register it at the end of `i18n.py`. Missing keys fall back to English. Messages from `main.py` (log, validation errors) stay English.
 
@@ -278,7 +280,7 @@ Each language is saved separately: its results have their own cache key (English
 
 The Dictionary page has a dictionary picker: the dictionaries on in the settings, or any single one (Lexin once per language), on or off. The choice is remembered in the browser.
 
-**Lexin in other languages** (Database page) and `python main.py --fetch-lexin persian` (or `ukrainian`) look up every word saved from Lexin (English) in that language too and save it, text only: no recordings are downloaded, the Norwegian ones are shared by file name, and table play buttons are added for recordings already saved. Words already saved in that language are skipped, so Stop and a later start go on where it stopped. **Fetch all offline answers again** refreshes each offline answer in its own language. The Database overview counts Lexin per language (one row each, with its own **Recheck not found**); the language is read from the cache key.
+**Lexin in other languages** (Database page) and `python main.py --fetch-lexin persian` (or `ukrainian`) look up every Lexin base word saved in English (the headwords of saved entries: *hus*, not *husene*) in that language too and save it, text only (an inflected form shows its base word's entry, which is then found saved, or answered offline from the form index): no recordings are downloaded, the Norwegian ones are shared by file name, and table play buttons are added for recordings already saved. Words already saved in that language are skipped, so Stop and a later start go on where it stopped. **Fetch all offline answers again** refreshes each offline answer in its own language. The Database overview counts Lexin per language (one row each, with its own **Recheck not found**); the language is read from the cache key.
 
 ### Inflected forms in Lexin
 
@@ -380,6 +382,7 @@ Exercise prompts (`type`, `sentence`, `gap`) retain direct Excel text formatting
 | `app/api.py`, `pyproject.toml` | Supported library interface and packaging for other projects |
 | `app/sources.py` | Dictionary and audio adapters |
 | `app/lexin_scraper.py`, `app/oxford_scraper.py`, `app/ordbokene_scraper.py` | Dictionary-specific extraction |
+| `app/parallel.py` | Parallel lookups: helper workers, per-worker proxies, live worker count |
 | `app/image_sources.py` | Google/Commons/Bing image downloading |
 | `app/anki_exporter.py` | Stable Anki model and package generation |
 | `app/console_report.py` | Console progress and final run summary |

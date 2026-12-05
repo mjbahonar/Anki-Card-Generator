@@ -13,6 +13,11 @@ ENTRY = ('<li><dl><dt>Bokmål</dt><dd data-type="LEM" lang="nb"><span class="gru
          '<li><dl><dt>persisk</dt><dd lang="fa" class="urd-text">خانه</dd></dl></li>')
 
 
+def entry(word):
+    """ENTRY with word as its headword."""
+    return ENTRY.replace('>hus<', f'>{word}<')
+
+
 def config(**lexin):
     return Config(Path('config.toml'), {'language': {'source': 'no'}, 'audio': {'enabled': True},
                                         'sources': {'lexin': {'enabled': True, **lexin}}})
@@ -97,11 +102,13 @@ class FetchLexinTests(unittest.TestCase):
             loaded = main.load_config(path, check_files=False)
             store = DictionaryCache(Path(folder) / 'c.sqlite3')
             for word in ('hus', 'bil'):
-                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
             store.put(cache_key('lexin', 'kjott', loaded), 'lexin', 'kjott', '', '', [{'not_found': True}], [])
             persian = main.load_config(path, check_files=False)
             persian.data['sources']['lexin']['translation'] = 'persian'
-            store.put(cache_key('lexin', 'bil', persian), 'lexin', 'bil', render_lexin_entry(ENTRY, translation='persian'), '', [], [])
+            store.put(cache_key('lexin', 'bil', persian), 'lexin', 'bil', render_lexin_entry(entry('bil'), translation='persian'), '', [], [])
+            # husene is an inflected form: its result shows hus's entry, so only the base word hus is fetched.
+            store.put(cache_key('lexin', 'husene', loaded), 'lexin', 'husene', render_lexin_entry(entry('hus')), '', [], [])
             asked = []
 
             class Fake:
@@ -123,7 +130,7 @@ class FetchLexinTests(unittest.TestCase):
 
             with mock.patch.object(api, 'Lookup', Fake):
                 self.assertEqual(main.fetch_lexin(path, 'persian'), 0)
-            # bil is already saved in Persian, kjott is not in Lexin: only hus is asked, text only.
+            # bil is already saved in Persian, kjott is not in Lexin, husene is a form of hus: only hus, text only.
             self.assertEqual(asked, [('hus', ['lexin'], False, 'persian', True)])
             with self.assertRaises(main.ConfigError):
                 main.fetch_lexin(path, 'english')
@@ -153,7 +160,7 @@ class FetchLexinTests(unittest.TestCase):
             store = DictionaryCache(Path(folder) / 'c.sqlite3')
             words = [f'ord{n}' for n in range(main.MAX_FAILS_IN_ROW + 5)]
             for word in words:
-                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
             asked = []
 
             class Offline:
@@ -194,7 +201,7 @@ class FetchLexinTests(unittest.TestCase):
             store = DictionaryCache(Path(folder) / 'c.sqlite3')
             words = [f'ord{n}' for n in range(9)]
             for word in words:
-                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
             asked, lookups = [], []
 
             class Fake:
@@ -221,7 +228,7 @@ class FetchLexinTests(unittest.TestCase):
             store.delete_source('lexin')
             words = [f'ord{n}' for n in range(40)]
             for word in words:
-                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(ENTRY), '', [], [])
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
             asked.clear(), lookups.clear()
             counts = iter([3] * 2 + [1] * 4)
             slow = Fake.word

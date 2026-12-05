@@ -221,15 +221,44 @@ class NotFoundRecordingsTests(unittest.TestCase):
             store.put('k4', 'oxford', 'hus', '', '', [], [])
             kept_by_entry = audio_filename('qwer', 'google_tts', 'no')
             store.put('k5', 'glosbe', 'qwer', '', f'[sound:{kept_by_entry}]', [], [])
+            store.put('k6', 'lexin', 'har vasket', '', '', [{'not_found': True}], [])
+            table_audio = audio_filename('har vasket', 'google_tts', 'no')  # A Lexin word-form table plays it.
+            import sqlite3
+            raw = sqlite3.connect(folder / 'cache.sqlite3')
+            with raw:
+                raw.execute('INSERT INTO entry_media VALUES(?,?,?,?)', ('e1', table_audio, 'audio', 'd1'))
+            raw.close()
             names = {w: audio_filename(w, 'google_tts', 'no') for w in ('hus', 'xyzq')}
-            for name in [*names.values(), kept_by_entry]:
+            for name in [*names.values(), kept_by_entry, table_audio]:
                 (audio / name).write_bytes(b'mp3!')
             found = not_found_recordings(folder / 'config.toml')
             self.assertEqual((found['count'], found['bytes'], found['deleted']), (1, 4, 0))
             self.assertEqual(found['examples'], [names['xyzq']])
             self.assertTrue((audio / names['xyzq']).exists())  # Only a preview.
             self.assertEqual(not_found_recordings(folder / 'config.toml', delete=True)['deleted'], 1)
-            self.assertEqual(sorted(p.name for p in audio.iterdir()), sorted([names['hus'], kept_by_entry]))
+            self.assertEqual(sorted(p.name for p in audio.iterdir()), sorted([names['hus'], kept_by_entry, table_audio]))
+
+
+class BaseWordsTests(unittest.TestCase):
+    def test_each_lexin_base_word_once_whatever_the_language(self):
+        from app.dictionary_cache import DictionaryCache
+        from app.gui.tools import word_list
+        from app.lexin_scraper import render_lexin_entry
+        entry = ('<li><dl><dt>Bokmål</dt><dd data-type="LEM" lang="nb"><span class="grunnform">{}</span></dd></dl></li>'
+                 '<li><dl><dt>engelsk</dt><dd lang="en">x</dd></dl></li>')
+        with tempfile.TemporaryDirectory() as folder:
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            store.put('k1', 'lexin', 'hus', render_lexin_entry(entry.format('hus')), '', [], [])
+            store.put('k2', 'lexin', 'husene', render_lexin_entry(entry.format('hus')), '', [], [])
+            store.put('k3', 'lexin', 'hus', render_lexin_entry(entry.format('hus'), translation='ukrainian'), '', [], [])
+            store.put('k4', 'lexin', 'bil', render_lexin_entry(entry.format('bil')), '', [], [])
+            store.put('k5', 'lexin', 'xyz', '', '', [{'not_found': True}], [])
+            self.assertEqual([(b['word'], sorted(b['translations'])) for b in store.base_words()],
+                             [('bil', ['english']), ('hus', ['english', 'ukrainian'])])
+            data, name, _ = word_list(store, 'bases', 'csv')
+            self.assertIn('words_bases_', name)
+            self.assertEqual(data.decode('utf-8-sig').splitlines(),
+                             ['Word,Variant,Lexin languages', 'bil,bokmal,english', 'hus,bokmal,"english, ukrainian"'])
 
 
 if __name__ == '__main__':

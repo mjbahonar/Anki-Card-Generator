@@ -45,7 +45,7 @@ Edit the existing sections in **`config.toml`**:
 | `output.formats` | Add `"report"` for a PDF and PNG run report (counts, every word, all settings) |
 | `input.first_row` / `input.last_row` | Only these Excel rows, e.g. `10` to `50`; `0` = no limit. A range without words stops the run with an error |
 
-The distributed configuration enables only **Lexin Bokmål–English**. For English, set the source language to `en` and enable compatible sources such as Cambridge, Oxford or Fastdic. Changing the language does not enable dictionaries automatically. Lexin can give Persian or Ukrainian instead of English: set `sources.lexin.translation` (Dictionaries page → *Translation language*); cards keep the same fields and each card holds one language.
+The distributed configuration enables only **Lexin Bokmål–English**. For English, set the source language to `en` and enable compatible sources such as Cambridge, Oxford or Fastdic. Changing the language does not enable dictionaries automatically. Fastdic word forms (*ran*, *runs*, *running*) are answered from the saved result of the base word (*run*) when Fastdic cannot be reached; `sources.fastdic.offline_forms = true` does so without asking Fastdic. Oxford does the same (*went*, *children* → *go*, *child*; `sources.oxford.offline_forms`). Lexin can give Persian or Ukrainian instead of English: set `sources.lexin.translation` (Dictionaries page → *Translation language*); cards keep the same fields and each card holds one language.
 
 Prefer forms over editing text? Run `python main.py --gui` to open a settings window in your browser. It edits the same `config.toml` (comments are kept): choose the workbook with **Browse…**, switch or add decks, turn and reorder dictionaries, look words up on the **Dictionary** page, browse, export and tidy the dictionary cache on the **Database** page, download the input template, back up or import settings, and use **Check**, **Run**, **Skip word** and **Stop**, which start the same commands as below. The window is available in English and Persian (choose at the bottom of the side bar). Keep the terminal open while you use it.
 
@@ -62,7 +62,9 @@ Open the generated **`.apkg`** file from `Output` in Anki or AnkiDroid. It inclu
 
 To only check an Excel list and fill the dictionary database (no deck), run `python main.py --database-only` or use **Database only** in the GUI: every word is looked up exactly like a run and saved, and only the run report is written.
 
-To look several words up at once, set `runtime.parallel_lookups` to 2 or 3 (also changeable during a run, next to Stop). Faster, but dictionary sites may block fast lookups; `runtime.worker_proxies` can send a worker through a proxy such as v2rayN (`socks5://127.0.0.1:10808`).
+To look several words up at once, set `runtime.parallel_lookups` to 2 or 3 (also changeable during a run, next to Stop). Faster, but dictionary sites may block fast lookups; `runtime.worker_proxies` can send a worker through a proxy such as v2rayN (`socks5://127.0.0.1:10808`). Each word in the log says which worker looked it up, or that it was saved before.
+
+On the **Database** page, *Export* → **Lexin base words (each once)** gives every saved Lexin base word once, ready to use as an input workbook; **Lexin in other languages** saves those base words in Persian or Ukrainian too; **Recordings of words not found** deletes recordings no card needs.
 
 ## Add more when you need it
 

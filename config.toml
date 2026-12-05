@@ -88,6 +88,8 @@ enabled = false                # Norwegian <-> English
 [sources.fastdic]
 enabled = false               # English -> Persian
 examples_per_definition = 3
+offline_forms = false          # true: answer a form (ran) from the saved word (run) without Fastdic;
+                               # false asks Fastdic first, and uses saved words only when it cannot be reached
 
 [sources.faraazin]
 enabled = false               # English -> Persian
@@ -118,6 +120,8 @@ priority = ["google", "commons"] # Use ["commons"] to skip Google
 [sources.oxford]
 enabled = false                # English definitions; audio still uses [audio.word]
 examples_per_definition = 3
+offline_forms = false          # true: answer a form (went, children) from the saved word (go, child) without Oxford;
+                               # false asks Oxford first, and uses saved words only when it cannot be reached
 
 # ======================================================================
 # 04. CARD TYPES

@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## v5.17.0 — 2026-12-05
 
 - **Parallel lookups** (`runtime.parallel_lookups`, 1-3, default 1): helper workers look the next words up ahead of a run and save them in the dictionary database; the run stays in Excel order and finds them saved (Skip, Stop and the report work as before). Also for **Lexin in other languages**. A warning is shown when dictionaries other than Lexin are on, since those sites may block fast lookups. Needs the dictionary cache. While a run goes on, **At once** next to Stop changes the number from the next word.
 - **Parallel lookups card** (Advanced page): choose 1, 2 or 3 workers and, for each worker, *Direct*, *HTTP proxy* or *SOCKS5 proxy* with host and port (v2rayN's 127.0.0.1:10808 / 10809 are filled in) and a **Test** button that opens Lexin through that connection. Wrong ports are marked and block Save.
@@ -10,9 +10,14 @@
 - With parallel lookups the run (worker 1) no longer just waits when a helper is still busy with its word: it looks the next free word up itself meanwhile.
 - Words left out of the deck (no dictionary has them) no longer get a text-to-speech recording.
 - No pause (`runtime.word_delay_seconds`) after a word whose results were all saved already: no site was asked. Helper workers likewise.
-- **Recordings of words not found** (Database page): finds the recordings made for words no dictionary has (before such words were left out) and deletes them after a confirmation. Recordings any saved result still refers to are kept; decks made earlier keep their own copies. Not available while a job runs.
+- **Recordings of words not found** (Database page): finds the recordings made for words no dictionary has (before such words were left out) and deletes them after a confirmation. Recordings any saved result or Lexin entry still uses (word-form tables such as *har vasket* included) are kept; decks made earlier keep their own copies. Not available while a job runs.
+- **Lexin in other languages** fetches base words only (*hus*, not *husene*): an inflected form shows its base word's entry, which is then found saved. About a third fewer lookups.
+- Database page: **Lexin base words (each once)** in the word list export: every Lexin base word once, with the variants and languages it is saved in, ready to use as an input list.
+- **Fastdic word forms from saved words**: Fastdic pages list a word's other forms (past tense, past participle, *-s*, *-ing*, plural, comparative, superlative). These are now indexed, so *ran*, *runs* or *running* is answered from the saved result of *run* (with an *Inflected form ran → run* line) when Fastdic cannot be reached, for that run only, without saving it. `sources.fastdic.offline_forms = true` answers such forms from saved words first, without asking Fastdic, and saves the answer. Results saved earlier are indexed on first use. Saved result keys are unchanged.
+- **Oxford word forms**: *went*, *ran*, *mice* (pages that only say "past tense of go") show the entry they point to under a *went → go* line, and forms without a page of their own (*children*, *happier*, *ice cream*) are found through Oxford's search, only when the found entry lists the form. Numbered entries with no definitions of their own (*light* adverb: an idiom only) are skipped instead of reported, so such words are saved again. Like Fastdic, saved Oxford results index their forms (verb forms, plural, comparative, superlative): a form is answered from the saved word when Oxford cannot be reached, and `sources.oxford.offline_forms = true` does so without asking Oxford.
 - A console that cannot show ✓ or ♪ shows `?` instead of stopping the run.
 - A lookup that failed outside a run (Dictionary page, Lexin in other languages) no longer reports `'SourceContext' object has no attribute 'definitely_absent'` instead of the real error.
+- Tested: 277 unit tests, `--check`, flash-cards tests; live Oxford and Fastdic lookups (run, went → go, children → child, running); live runs with 3 workers (two through a v2rayN SOCKS5 proxy), changing the worker count during a run; the not-found recordings tool on a real database (recordings used by word-form tables are kept).
 
 ## v5.16.0 — 2026-12-04
 

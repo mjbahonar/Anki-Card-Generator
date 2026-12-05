@@ -106,6 +106,7 @@ class SourceContext:
         self.errors = []
         self.lexin_results = {}
         self.lexin_audio_attempted = set()
+        self.store_skipped, self.offline_reason = False, ''
         from app.dictionary_cache import DictionaryCache
         cache = config.data.get('dictionary_cache', {})
         self.dictionary_cache = (DictionaryCache(config.resolve(cache.get('path', 'Cache/dictionaries.sqlite3')))
@@ -189,6 +190,8 @@ class SourceContext:
         self.last_cache_hit = False
         self.last_not_found = False
         self.last_offline = False
+        self.store_skipped = False  # An answer built because the dictionary could not be reached: not saved.
+        self.offline_reason = ''
         self.last_lexin_missed = False
         self.last_other_bases = False
         if self.dictionary_cache is None:
@@ -250,7 +253,8 @@ class SourceContext:
                 return content
             # Optional archive failures must not discard valid card text/audio.
             # Incomplete dictionary/card fetches still retain the old good result.
-            if content and not any(e['source'] not in ('media_copy', 'dictionary_media') for e in self.errors[errors:]):
+            if (content and not self.store_skipped
+                    and not any(e['source'] not in ('media_copy', 'dictionary_media') for e in self.errors[errors:])):
                 sound = self.lexin_results.get(written, ('', ''))[1] if name == 'lexin' else ''
                 media = [(p, 'audio' if p.suffix.lower() == '.mp3' else 'image') for p in capture['media']]
                 media.extend((p, 'archive') for p in capture['archive'])
@@ -504,6 +508,34 @@ class SourceContext:
         self.last_other_bases = True
         return content
 
+    def saved_forms(self, name, word, fallback=None):
+        """word answered from saved results whose pages list it as a form (Fastdic: ran -> run), '' when
+        none does. fallback: the error that kept the dictionary from answering; the answer is then used for
+        this run only and not saved, so the next run with internet asks the dictionary again."""
+        if self.dictionary_cache is None or self.config.data.get('dictionary_cache', {}).get('refresh', False):
+            return ''
+        from app.dictionary_cache import cache_key
+        from app.lexin_scraper import form_note, normalize_headword
+        import json
+        settings = json.loads(cache_key(name, word, self.config))[3]
+        try:
+            rows = [row for row in self.dictionary_cache.form_results(name, word)
+                    if json.loads(row['key'])[3] == settings][:3]
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            self.issue(word, 'dictionary_cache', exc)
+            return ''
+        if not rows:
+            return ''
+        content = ''.join(('' if normalize_headword(row['headword']) == normalize_headword(word)
+                           else form_note(word, row['headword'])) + row['content'] for row in rows)
+        if fallback is not None:
+            self.store_skipped = True
+            self.offline_reason = f'{type(fallback).__name__}: {fallback}'[:200]
+        elif self.cache_capture is not None:
+            self.cache_capture['documents'].append({'offline_forms': True, 'results': [row['key'] for row in rows]})
+        self.last_offline = True
+        return content
+
     def _restore_entry_audio(self, entry):
         for filename, kind, data in entry['media']:  # Table pronunciations the entry plays.
             if kind != 'audio' or Path(filename).name != filename:
@@ -712,7 +744,20 @@ def _dictionary_content(name, word, number, ctx):
         return block(name, ordbokene_content(word, 'bm' if name == 'bokmalsordboka' else 'nn', ctx))
     if name == 'oxford':
         from app.oxford_scraper import oxford_content
-        return block(name, oxford_content(word, ctx))
+        if ctx.config.section('sources')[name].get('offline_forms', False):
+            offline = ctx.saved_forms(name, word)  # went: from the saved result of go, without Oxford.
+            if offline:
+                return offline
+        try:
+            return block(name, oxford_content(word, ctx))
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError, TimeoutError) as exc:
+            # No internet or Oxford unreachable: a form of a saved word (went -> go) is still answered.
+            # Not for "not found" (HTTP 404): Oxford did answer then.
+            status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else None
+            offline = ctx.saved_forms(name, word, fallback=exc) if status is None or status == 429 or status >= 500 else ''
+            if offline:
+                return offline
+            raise
     if name == 'lexin':
         priority = word_audio_priority(ctx.config)
         audio = (ctx.config.section('audio')['enabled'] and priority and priority[0] == 'lexin'
@@ -759,7 +804,22 @@ def _dictionary_content(name, word, number, ctx):
             'dictionary_com': (f'https://www.dictionary.com/browse/{encoded}', '#id-sec-entry-group-dcom'),
         }
         url, selector = routes[name]
-        soup = BeautifulSoup(ctx.fetch(url).text, 'html.parser')
+        if name == 'fastdic' and ctx.config.section('sources')[name].get('offline_forms', False):
+            offline = ctx.saved_forms(name, word)  # ran: from the saved result of run, without Fastdic.
+            if offline:
+                return offline
+        try:
+            response = ctx.fetch(url)
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError, TimeoutError) as exc:
+            # No internet or Fastdic unreachable: a form of a saved word (ran -> run) is still answered.
+            # Not for "not found" (HTTP 404/410): Fastdic did answer then.
+            status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else None
+            unreachable = status is None or status == 429 or status >= 500
+            offline = ctx.saved_forms(name, word, fallback=exc) if name == 'fastdic' and unreachable else ''
+            if offline:
+                return offline
+            raise
+        soup = BeautifulSoup(response.text, 'html.parser')
         elements = soup.select(selector)
         if not elements:
             raise ValueError('Dictionary definition not found (site may have changed)')

@@ -15,6 +15,7 @@ The easiest and safest way from Python is the library interface (`from app impor
 | `assets` | Media file (MP3 or image), stored once | `digest` (SHA-256), `data` (bytes) |
 | `result_media` | Link: a result's media files | `key`, `filename`, `kind`, `digest` |
 | `entry_media` | Link: an entry's table pronunciations | `entry_id`, `filename`, `kind`, `digest` |
+| `source_forms` | Fastdic/Oxford: a word form a saved result's page lists (`ran` → result of `run`) | `source`, `form`, `key`, `headword` |
 
 ### `results`
 

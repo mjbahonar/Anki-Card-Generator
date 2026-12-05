@@ -75,11 +75,12 @@ def template_bytes(folder):
 
 
 # Word lists ------------------------------------------------------------------
-WORD_SCOPES = ('all', 'filtered', 'direct', 'forms')
+WORD_SCOPES = ('all', 'filtered', 'direct', 'bases', 'forms')
 
 
 def word_list(store, scope, fmt='xlsx', query='', source=None, status=None):
-    """A saved word list: every result, the current search, only words found directly, or the form
+    """A saved word list: every result, the current search, only words found directly, Lexin base words
+    (each once, whatever languages they are saved in), or the form
     index (inflected form -> base word). Word is the first column, so the file can be used as input.
     Returns (bytes, file name, content type)."""
     if scope not in WORD_SCOPES:
@@ -89,6 +90,10 @@ def word_list(store, scope, fmt='xlsx', query='', source=None, status=None):
     if scope == 'forms':
         header = ['Word', 'Base word', 'Variant']
         rows = store.form_index()
+    elif scope == 'bases':  # Lexin base words, each once, whatever languages they are saved in.
+        header = ['Word', 'Variant', 'Lexin languages']
+        rows = [[item['word'], ', '.join(sorted(item['variants'])), ', '.join(sorted(item['translations']))]
+                for item in store.base_words()]
     else:
         if scope == 'all':
             query, source, status = '', None, None
@@ -261,7 +266,7 @@ def not_found_recordings(config_path, delete=False):
     result or entry refers to the file (word-form tables and offline answers keep theirs). With delete,
     the files are deleted (decks made earlier keep their own copies). Returns {count, bytes, examples, deleted}."""
     import re
-    from app.dictionary_cache import DictionaryCache
+    from app.dictionary_cache import DictionaryCache, unpack
     from app.lexin_scraper import audio_filename, split_lookup
     config = load_config(config_path, check_files=False)
     language = config.section('language')['source']
@@ -273,11 +278,17 @@ def not_found_recordings(config_path, delete=False):
     try:
         missing = [word for word, in db.execute(
             "SELECT word FROM results GROUP BY word HAVING MAX(content != '') = 0")]
-        for query in ('SELECT content, sound, documents FROM results', 'SELECT html, raw FROM entries'):
-            for row in db.execute(query):
-                for text in row:
-                    if text:
-                        referenced.update(name.findall(str(text)))
+        # Every recording a saved result or Lexin entry keeps (word-form tables included) is in use.
+        for query in ('SELECT filename FROM result_media', 'SELECT filename FROM entry_media'):
+            referenced.update(filename for filename, in db.execute(query))
+        for row in db.execute('SELECT content, sound, documents FROM results'):
+            for text in row:
+                if text:
+                    referenced.update(name.findall(str(text)))
+        for row in db.execute('SELECT html, raw FROM entries'):  # Stored compressed.
+            for blob in row:
+                if blob:
+                    referenced.update(name.findall(unpack(blob)))
     finally:
         db.close()
     tts_language = 'no' if language in ('nb', 'nn') else language
