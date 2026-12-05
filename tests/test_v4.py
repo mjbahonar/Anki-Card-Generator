@@ -156,8 +156,8 @@ class V4Tests(unittest.TestCase):
         for unwanted in ['second example', 'advertisement', 'audio.mp3', 'play audio', 'unrelated idiom']:
             self.assertNotIn(unwanted, result)
         context.fetch.assert_called_once()
-        with self.assertRaisesRegex(ValueError, 'exact Oxford'):
-            dictionary_content('oxford', 'books', 1, context)
+        self.assertEqual(dictionary_content('oxford', 'books', 1, context), '')  # Not an exact entry: not found.
+        self.assertTrue(context.definitely_absent)
 
     def test_browser_launch_uses_configured_timeout(self):
         context = SourceContext(self.config)

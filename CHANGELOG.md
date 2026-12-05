@@ -1,5 +1,13 @@
 # Release notes
 
+## v5.18.0 — 2026-12-05
+
+- **New card design for Fastdic and Oxford**: the headword with UK/US pronunciation and its other forms (past simple, past participle, *-ing*, plural, comparative ...) at the top, then the meanings grouped by part of speech, each in its own colour (verb blue, noun green, adjective purple, adverb orange), with grammar, level (A1 ...) and subject tags and the examples under each meaning (Fastdic: English, then the Persian translation right-to-left). Oxford numbers its senses under its own headings and shows grammar patterns; Oxford cards are English only (no Persian labels). Light and dark (Anki night mode). Styles are in `Styles/cards.css`; fields and notes are unchanged.
+- Fastdic and Oxford results saved earlier get the new design from the pages saved with them, without a lookup, the first time they are used (a run, saved forms, or the Dictionary page). A result saved without its page keeps its old card; *Fetch again* on the Dictionary page renews it.
+- Check and Run stop with a clear message when every enabled dictionary is for another language (for example Oxford or Fastdic with `language.source = "no"`), instead of making a deck of empty cards.
+- Oxford and Fastdic: a word they do not have (Oxford's spelling suggestions or no matching entry; Fastdic's HTTP 410) is now *not found* instead of an error, so it is left out of the deck and saved as not found like Lexin's. Connection problems are still errors and keep the word.
+- Tested: 283 unit tests, `--check`, flash-cards tests; live Oxford and Fastdic lookups (run, arise, children; at-one-time, a-big-girls-blouse and accessory-work are not found in Oxford), saved results rebuilt in the new design, no Persian in Oxford cards.
+
 ## v5.17.0 — 2026-12-05
 
 - **Parallel lookups** (`runtime.parallel_lookups`, 1-3, default 1): helper workers look the next words up ahead of a run and save them in the dictionary database; the run stays in Excel order and finds them saved (Skip, Stop and the report work as before). Also for **Lexin in other languages**. A warning is shown when dictionaries other than Lexin are on, since those sites may block fast lookups. Needs the dictionary cache. While a run goes on, **At once** next to Stop changes the number from the next word.

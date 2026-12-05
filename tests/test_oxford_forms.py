@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import requests
 
 from app.app_config import Config, ConfigError
-from app.oxford_scraper import entry_forms, oxford_content, oxford_forms
+from app.oxford_scraper import NotInOxford, entry_forms, oxford_content, oxford_forms
 from app.sources import SourceContext, dictionary_content
 from bs4 import BeautifulSoup
 
@@ -101,7 +101,7 @@ class OxfordFormTests(unittest.TestCase):
     def test_unknown_word_still_reports_not_found(self):
         search = f'{ROOT}/search/english/direct/?q=qzxwvk'
         ctx = Context({search: reply('<h1>No exact match</h1>', f'{ROOT}/spellcheck/english/?q=qzxwvk')})
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(NotInOxford):  # Not found, not an error: the word is left out of the deck.
             oxford_content('qzxwvk', ctx)
 
     def test_search_hit_that_does_not_list_the_word_is_refused(self):
@@ -176,8 +176,9 @@ class OxfordSavedFormTests(unittest.TestCase):
     def test_not_found_is_not_answered_from_saved_words(self):
         self.save_go()
         ctx = self.context({})  # Every page and the search answer 404.
-        with self.assertRaises(requests.HTTPError):
-            dictionary_content('oxford', 'goes', 2, ctx)
+        self.assertEqual(dictionary_content('oxford', 'goes', 2, ctx), '')  # Not in Oxford, not from saved go.
+        self.assertTrue(ctx.definitely_absent)
+        self.assertFalse(ctx.last_offline)
 
     def test_offline_forms_must_be_boolean(self):
         import tomlkit

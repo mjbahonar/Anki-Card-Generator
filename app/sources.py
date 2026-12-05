@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 import html
+import json
 import re
 import hashlib
 from io import BytesIO
@@ -743,13 +744,16 @@ def _dictionary_content(name, word, number, ctx):
         from app.ordbokene_scraper import ordbokene_content
         return block(name, ordbokene_content(word, 'bm' if name == 'bokmalsordboka' else 'nn', ctx))
     if name == 'oxford':
-        from app.oxford_scraper import oxford_content
+        from app.oxford_scraper import NotInOxford, oxford_content
         if ctx.config.section('sources')[name].get('offline_forms', False):
             offline = ctx.saved_forms(name, word)  # went: from the saved result of go, without Oxford.
             if offline:
                 return offline
         try:
             return block(name, oxford_content(word, ctx))
+        except NotInOxford:
+            ctx.definitely_absent = True  # Oxford answered: not in it (left out, saved as not found).
+            return ''
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError, TimeoutError) as exc:
             # No internet or Oxford unreachable: a form of a saved word (went -> go) is still answered.
             # Not for "not found" (HTTP 404): Oxford did answer then.
@@ -818,6 +822,9 @@ def _dictionary_content(name, word, number, ctx):
             offline = ctx.saved_forms(name, word, fallback=exc) if name == 'fastdic' and unreachable else ''
             if offline:
                 return offline
+            if name == 'fastdic' and status in (404, 410):
+                ctx.definitely_absent = True  # Fastdic answered: not in it (410 and its spelling page).
+                return ''
             raise
         soup = BeautifulSoup(response.text, 'html.parser')
         elements = soup.select(selector)
@@ -826,26 +833,7 @@ def _dictionary_content(name, word, number, ctx):
         for el in soup.select('#faqs, #cite, .fd-sidebar, .relevant, .suggestion-form-btn, .tab-wrapper.tab-big'):
             el.decompose()
         if name == 'fastdic':
-            pieces = []
-            limit = ctx.config.section('sources')[name].get('examples_per_definition', 3)
-            for meaning in soup.select('.meaning'):
-                definition = meaning.find('p', recursive=False)
-                if not definition:
-                    continue
-                pos = meaning.select_one('.pos')
-                pieces.append('<div class="definition-group"><div class="part-of-speech">'
-                              + html.escape(pos.get_text(' ', strip=True) if pos else '') + '</div><p>'
-                              + html.escape(definition.get_text(' ', strip=True)) + '</p>')
-                for example in meaning.select('.result__sentences')[:limit]:
-                    sentences = example.select('.sentence p')
-                    if sentences:
-                        pieces.append('<div class="example" dir="ltr">' + html.escape(sentences[0].get_text(' ', strip=True)) + '</div>')
-                    if len(sentences) > 1:
-                        pieces.append('<div class="example translation" dir="rtl">' + html.escape(sentences[1].get_text(' ', strip=True)) + '</div>')
-                pieces.append('</div>')
-            if not pieces:
-                raise ValueError('Fastdic definitions not found')
-            return block(name, ''.join(pieces))
+            return block(name, render_fastdic(soup, ctx.config.section('sources')[name].get('examples_per_definition', 3)))
         return block(name, ''.join(str(el) for el in elements))
     if name in ['faraazin', 'cambridge', 'google_dictionary']:
         routes = {
@@ -878,6 +866,112 @@ def _dictionary_content(name, word, number, ctx):
         from app.image_sources import download_images
         return block(name, download_images(word, ctx))
     raise ValueError(f'No adapter for {name}')
+
+
+def render_fastdic(soup, limit):
+    """A Fastdic page as a card: headword, US/UK pronunciation and the word's other forms (ran, runs,
+    plural, comparative ...), then the meanings grouped by part of speech, each group in its colour,
+    with grammar, CEFR and subject tags and up to limit examples (English, then Persian)."""
+    from collections import OrderedDict
+    from app import card_parts as cp
+    root = soup.select_one('section.results__container') or soup
+    pieces = []
+    header = root.select_one('header.results__header')
+    if header:
+        title = header.select_one('h1')
+        accents = {'us': 'US', 'uk': 'UK'}
+        sounds = []
+        for span in header.select('.results__header--audios span.audio'):
+            ipa = ' '.join(str(t) for t in span.find_all(string=True, recursive=False)).strip()
+            sounds.append((accents.get(span.get('data-type'), span.get('data-type', '')), f'/{ipa}/' if ipa else ''))
+        extra = [(item.select_one('p').get_text(' ', strip=True).rstrip(':') if item.select_one('p') else '',
+                  item.select_one('strong').get_text(' ', strip=True) if item.select_one('strong') else '')
+                 for item in header.select('.results__extra-item')]
+        pieces.append('<div class="dict-head">'
+                      + (f'<div class="dict-hw" dir="ltr">{cp.esc(title.get_text(" ", strip=True).lower())}</div>' if title else '')
+                      + cp.phonetics(sounds) + cp.forms(extra) + '</div>')
+    groups = OrderedDict()
+    for meaning in root.select('.meaning'):
+        definition = meaning.find('p', recursive=False)
+        if not definition:
+            continue
+        labels = [span.get_text(' ', strip=True) for span in definition.find_all('span')]
+        for span in definition.find_all('span'):
+            span.extract()
+        text = definition.get_text(' ', strip=True)
+        if not text:
+            continue
+        parts = meaning.select('.pos .p')
+        main = next((p for p in parts if cp.pos_class(p.get_text()) != 'pos-other'), parts[0] if parts else None)
+        english = main.get_text(' ', strip=True).split(' - ')[0].strip() if main else ''
+        persian = cp.POS_FA.get(english.lower()) or (main.get('data-tooltip', '').strip() if main else '') or 'دیگر'
+        items = []
+        for part in parts:
+            words = part.get_text(' ', strip=True)
+            if ' - ' in words:
+                items.append((words.split(' - ', 1)[1], 'sub'))
+            elif part is not main:
+                items.append((words, 'sub'))
+        countable = meaning.select_one('.pos .countable-uncountable')
+        items += [(countable.get_text(' ', strip=True) if countable else '', 'sub')]
+        items += [(label, 'label') for label in labels]
+        cefr = meaning.select_one('.pos .cefr')
+        items.append((cefr.get_text(' ', strip=True) if cefr else '', 'cefr'))
+        examples = []
+        for sentence in meaning.select('.result__sentences')[:limit]:
+            lines = sentence.select('.sentence p')
+            if lines:
+                examples.append(cp.example(lines[0].get_text(' ', strip=True),
+                                           lines[1].get_text(' ', strip=True) if len(lines) > 1 else ''))
+        group = groups.setdefault(english.lower(), {'english': english, 'persian': persian, 'senses': []})
+        group['senses'].append('<div class="dict-sense">' + cp.tags(items)
+                               + f'<div class="dict-def">{cp.esc(text)}</div>' + ''.join(examples) + '</div>')
+    if not groups:
+        raise ValueError('Fastdic definitions not found')
+    for group in groups.values():
+        pieces.append(f'<div class="dict-group {cp.pos_class(group["english"])}">'
+                      + f'<div class="dict-pos">{cp.pos_pill(group["english"], group["persian"])}</div>'
+                      + ''.join(group['senses']) + '</div>')
+    return f'<div class="{cp.CARD_MARK} dict-fastdic">' + ''.join(pieces) + '</div>'
+
+
+RESTYLED_SOURCES = ('fastdic', 'oxford')
+LEADING_NOTES = re.compile(r'<div class="lexin-form-note">.*?</div>', re.S)
+
+
+def restyle_card(source, key, content, documents):
+    """A saved Fastdic or Oxford result in today's card design, rebuilt from the pages saved with it
+    (no lookup). content unchanged when it already has the design or is not found; None when it cannot
+    be rebuilt from its pages (the old card is then kept, or a lookup made for an offline answer)."""
+    from app.card_parts import CARD_MARK
+    if (source not in RESTYLED_SOURCES or not content
+            or CARD_MARK in content and not (source == 'oxford' and 'dict-pos-fa' in content)):
+        return content  # (An Oxford card with a Persian label, from before 5.18.0, is rebuilt in English.)
+    if any(isinstance(d, dict) and d.get('offline_forms') for d in documents or []):
+        return None  # Built from saved words: built again from their rebuilt results.
+    try:
+        limit = json.loads(key)[3].get('examples_per_definition', 3)
+    except (ValueError, IndexError, TypeError, AttributeError):
+        limit = 3
+    notes = ''.join(LEADING_NOTES.findall(content))
+    pages = [d['html'] for d in documents or [] if isinstance(d, dict) and d.get('html')]
+    try:
+        if source == 'fastdic':
+            page = next((p for p in pages if 'results__container' in p), None)
+            return block(source, notes + render_fastdic(BeautifulSoup(page, 'html.parser'), limit)) if page else None
+        from app.oxford_scraper import main_senses, render_entry, entry_forms
+        pieces = []
+        for page in pages:
+            soup = BeautifulSoup(page, 'html.parser')
+            entry = soup.select_one('.entry')
+            if not entry or not any(s.select_one(':scope > .def, :scope > .sensetop .def') for s in main_senses(entry)):
+                continue  # "went": only "past tense of go".
+            rendered = '<div class="oxford-entry">' + render_entry('', soup, limit, entry_forms(entry)[0]) + '</div>'
+            if rendered not in pieces:
+                pieces.append(rendered)
+        return block(source, notes + ''.join(pieces)) if pieces else None
+    except Exception:
+        return None
 
 
 def word_audio_priority(config):

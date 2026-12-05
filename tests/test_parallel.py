@@ -261,5 +261,20 @@ class BaseWordsTests(unittest.TestCase):
                              ['Word,Variant,Lexin languages', 'bil,bokmal,english', 'hus,bokmal,"english, ukrainian"'])
 
 
+class LanguageMismatchTests(unittest.TestCase):
+    def test_a_run_with_only_dictionaries_for_another_language_stops_with_a_clear_error(self):
+        import main
+        records = [{'Words': 'arise', 'Kind': 'normal'}]
+        settings = Config(Path('config.toml'), {'language': {'source': 'no'}, 'sources': {
+            'oxford': {'enabled': True}, 'lexin': {'enabled': False}}})
+        message = main.language_mismatch(settings, records)
+        self.assertIn('language.source = "no"', message)
+        self.assertIn('oxford needs en', message)
+        settings.data['language']['source'] = 'en'
+        self.assertEqual(main.language_mismatch(settings, records), '')
+        settings.data['language']['source'] = 'no'
+        self.assertEqual(main.language_mismatch(settings, [{'Words': 'x', 'Kind': 'gap'}]), '')  # Exercises only.
+
+
 if __name__ == '__main__':
     unittest.main()

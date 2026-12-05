@@ -10,6 +10,10 @@ ROOT = 'https://www.oxfordlearnersdictionaries.com'
 DEFINITION = '/definition/english/'
 
 
+class NotInOxford(ValueError):
+    """Oxford answered and the word is not in it (spelling suggestions only, or no entry for it)."""
+
+
 def _text(node):
     return node.get_text(' ', strip=True) if node else ''
 
@@ -62,16 +66,63 @@ def pointer_target(entry):
     return urljoin(ROOT, link['href']) if link else None
 
 
+VERB_FORMS = {'thirdps': 'he / she / it', 'past': 'past simple', 'pastpart': 'past participle', 'prespart': '-ing form'}
+
+
+def _prose(node):
+    """Text of a sentence without the spaces get_text puts before punctuation ("a candle ." -> "a candle.")."""
+    return re.sub(r'\s+([.,!?;:)])', r'\1', re.sub(r'([(])\s+', r'\1', _text(node)))
+
+
+def _level(node):
+    """'A1' from Oxford 3000/5000 symbols such as <span class="ox3ksym_a1">, '' without one."""
+    symbol = node.select_one('[class*="ksym_"]') if node else None
+    match = re.search(r'ox[35]ksym_([abc][12])', ' '.join(symbol.get('class', []))) if symbol else None
+    return match.group(1).upper() if match else ''
+
+
+def _forms(top):
+    """[(label, form)]: verb forms (past simple: ran) or inflections (comparative: lighter)."""
+    found = []
+    for row in top.select('.verb_forms_table tr.verb_form'):
+        label = VERB_FORMS.get(row.get('form'))
+        cell = row.select_one('td.verb_form')
+        if not label or not cell:
+            continue
+        prefix = _text(cell.select_one('.vf_prefix'))
+        value = _text(cell)
+        found.append((label, value[len(prefix):].strip() if prefix and value.startswith(prefix) else value))
+    for box in top.select('.inflections'):
+        label = ''
+        for node in box.children:
+            if getattr(node, 'get', None) and 'inflected_form' in node.get('class', []):
+                found.append((label.strip(' (),') or 'form', _text(node)))
+                label = ''
+            else:
+                label += node.get_text(' ') if hasattr(node, 'get_text') else str(node)
+    return found
+
+
 def render_entry(word, soup, limit, headword=None):
+    """One Oxford entry as a card: headword, part of speech (in its colour), level, UK/US pronunciation
+    and verb forms or inflections, then the numbered senses under Oxford's sense-group headings, with
+    grammar, labels and up to limit examples. Idioms, phrasal verbs and boxes are left out."""
+    from app import card_parts as cp
     entry = soup.select_one('.entry')
     title = entry.select_one('.headword') if entry else None
     if not title or normalize_headword(title.get_text(' ', strip=True)) != normalize_headword(headword or word):
         raise ValueError('No exact Oxford headword')
-    pieces = ['<p><strong>' + html.escape(title.get_text(' ', strip=True)) + '</strong></p>']
-    pos = entry.select_one('.pos')
-    if pos:
-        pieces.append('<div class="part-of-speech">' + html.escape(pos.get_text(' ', strip=True)) + '</div>')
-    seen = set()
+    top = entry.select_one('.webtop') or entry
+    pos = _text(top.select_one('.pos'))
+    sounds = [(accent, _text(top.select_one(f':scope > .phonetics .{name} .phon')))
+              for accent, name in (('UK', 'phons_br'), ('US', 'phons_n_am'))]
+    level = _level(top.select_one(':scope > .symbols'))
+    head_tags = [(level, 'cefr')] + [(_text(x), 'label') for x in top.select(':scope > .labels, :scope > .grammar')]
+    pieces = ['<div class="dict-head"><div class="dict-hw-line">'
+              f'<span class="dict-hw" dir="ltr">{cp.esc(title.get_text(" ", strip=True))}</span>'
+              + (cp.pos_pill(pos, with_persian=False) if pos else '') + cp.tags(head_tags) + '</div>'
+              + cp.phonetics(sounds) + cp.forms(_forms(top), label_dir='ltr') + '</div>']
+    seen, heading, number = set(), None, 0
     # Main senses only: exclude idiom/related-entry definitions and site panels.
     for sense in entry.select('.sense'):
         if sense.find_parent(class_=['idioms', 'phrasal_verb', 'unbox']):
@@ -83,15 +134,29 @@ def render_entry(word, soup, limit, headword=None):
         if not text or text in seen:
             continue
         seen.add(text)
-        pieces.append('<div class="definition-group"><p><strong>' + html.escape(text) + '</strong></p>')
+        group = sense.find_parent(class_='shcut-g')
+        title_node = group.select_one(':scope > .shcut') if group else None
+        if title_node and title_node is not heading:
+            heading = title_node
+            pieces.append(f'<div class="dict-shcut">{cp.esc(_text(title_node))}</div>')
+        number += 1
+        items = [(sense.get('cefr', '').upper(), 'cefr')]
+        for selector, kind in ((':scope > .grammar, :scope > .sensetop > .grammar', 'sub'),
+                               (':scope > .labels, :scope > .sensetop > .labels', 'label'),
+                               (':scope > .variants', 'sub'), (':scope > .cf', 'sub')):
+            items += [(_prose(node), kind) for node in sense.select(selector)]
         examples = sense.find(class_='examples', recursive=False)
-        if examples:
-            for example in examples.select('.x')[:limit]:
-                pieces.append('<div class="example" dir="ltr">' + html.escape(example.get_text(' ', strip=True)) + '</div>')
-        pieces.append('</div>')
+        lines = []
+        for item in (examples.find_all('li', recursive=False) if examples else [])[:limit]:
+            sentence = item.select_one('.x')
+            if sentence:
+                pattern = _text(item.select_one(':scope > .cf'))
+                lines.append(cp.example(_prose(sentence), pattern=pattern))
+        pieces.append(f'<div class="dict-sense"><span class="dict-num">{number}</span>' + cp.tags(items)
+                      + f'<div class="dict-def">{cp.esc(_prose(definition))}</div>' + ''.join(lines) + '</div>')
     if not seen:
         raise ValueError('Oxford definitions not found (site may have changed)')
-    return ''.join(pieces)
+    return f'<div class="{cp.CARD_MARK} dict-oxford dict-group {cp.pos_class(pos)}">' + ''.join(pieces) + '</div>'
 
 
 def _url(response, fallback):
@@ -101,11 +166,16 @@ def _url(response, fallback):
 
 def _search(word, ctx, missing):
     """Oxford's own search for a word without a page of its own: children -> child, happier -> happy,
-    "ice cream" -> ice-cream. Raises missing (the 404) when the search finds no entry either."""
+    "ice cream" -> ice-cream. Raises NotInOxford when the search finds no entry either."""
     url = ROOT + '/search/english/direct/?q=' + quote(word.strip(), safe='')
-    response = ctx.fetch(url)
+    try:
+        response = ctx.fetch(url)
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        raise NotInOxford('Not in Oxford') from missing
     if not urlsplit(_url(response, url)).path.startswith(DEFINITION):
-        raise missing  # Spelling suggestions only: not in Oxford.
+        raise NotInOxford('Not in Oxford') from missing  # Spelling suggestions only.
     return response, _url(response, url)
 
 
@@ -133,7 +203,7 @@ def oxford_content(word, ctx):
         if not headword:
             raise ValueError('Oxford definitions not found (site may have changed)')
     elif normalize_headword(headword) != normalize_headword(word) and normalize_headword(word) not in forms:
-        raise ValueError('No exact Oxford headword')
+        raise NotInOxford('No exact Oxford headword')
     is_form = normalize_headword(headword) != normalize_headword(word)
     base = re.sub(r'_\d+$', '', urlsplit(url).path)
     accepted = {urlsplit(url).path}  # The page asked for, found or pointed to: errors here are reported.
@@ -179,5 +249,5 @@ def oxford_content(word, ctx):
                 if all(next_url != item[0] for item in pending):
                     pending.append((next_url, None, None))
     if not pieces:
-        raise ValueError('No exact Oxford headword')
+        raise NotInOxford('No exact Oxford headword')
     return (form_note(word, headword) if is_form else '') + ''.join(pieces)

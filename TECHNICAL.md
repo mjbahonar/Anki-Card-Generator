@@ -82,6 +82,8 @@ Sources incompatible with the selected language are skipped. Availability depend
 
 Oxford collects all available parts of speech for the exact headword. A page that only points to another word (*went*: past tense of *go*; *mice*: plural of *mouse*) shows that word's entry under a `went → go` line; a form without a page of its own (*children*, *happier*, *ice cream*) is found through Oxford's search, only when the found entry lists the form. Numbered entries with no definitions of their own (an idiom only) are skipped.
 
+**Card design (Fastdic, Oxford).** `app/card_parts.py` builds both cards: the headword with UK/US pronunciation and its other forms at the top, then the meanings grouped by part of speech, each group coloured (`.dict-v2 .pos-verb`, `.pos-noun`, `.pos-adjective`, `.pos-adverb`, `.pos-other` in `Styles/cards.css`, light and night mode), with grammar, CEFR level and subject tags and the examples under each meaning. Fastdic shows the Persian part-of-speech name and the Persian translation of each example (right-to-left); Oxford cards are English only, with numbered senses under their own headings and grammar patterns. Every such card carries the class `dict-v2`; a saved result without it is rebuilt from the pages saved in its `documents` the first time it is read, and stored that way (no lookup). A word Oxford does not have (spelling suggestions only, or no entry listing it) or Fastdic answers with HTTP 404/410 is *not found*, so it is left out of the deck and saved as not found; connection errors still keep the word. Check and Run stop when every enabled dictionary is for another `language.source`.
+
 **Word forms from saved words (Fastdic, Oxford).** Fastdic pages and Oxford entry headers list a word's other forms (verb forms, plural, comparative, superlative). Saved results index them in the `source_forms` table (results saved earlier are indexed on first use). When the dictionary cannot be reached (connection error, timeout, HTTP 429 or 5xx; not a 404), a form of a saved word is answered from that result (`ran → run`), for that run only and not saved; the log says *dictionary unreachable · built from saved forms, not saved*. With `sources.fastdic.offline_forms = true` or `sources.oxford.offline_forms = true` such forms are answered from saved words first, without asking the site, and saved. Cache keys are unchanged (`offline_forms` is not part of them). Bokmålsordboka and Nynorskordboka include expanded inflection tables and preserve bold/italic emphasis. Nynorsk spelling may differ from Bokmål, so some input words may have no exact Nynorsk entry.
 
 ### Output and audio
@@ -382,6 +384,7 @@ Exercise prompts (`type`, `sentence`, `gap`) retain direct Excel text formatting
 | `app/api.py`, `pyproject.toml` | Supported library interface and packaging for other projects |
 | `app/sources.py` | Dictionary and audio adapters |
 | `app/lexin_scraper.py`, `app/oxford_scraper.py`, `app/ordbokene_scraper.py` | Dictionary-specific extraction |
+| `app/card_parts.py` | Shared Fastdic/Oxford card design pieces (part-of-speech groups, tags, forms, examples) |
 | `app/parallel.py` | Parallel lookups: helper workers, per-worker proxies, live worker count |
 | `app/image_sources.py` | Google/Commons/Bing image downloading |
 | `app/anki_exporter.py` | Stable Anki model and package generation |

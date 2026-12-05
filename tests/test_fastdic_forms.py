@@ -112,8 +112,9 @@ class FastdicFormTests(unittest.TestCase):
     def test_not_found_and_unknown_forms_are_not_answered_from_saved_words(self):
         self.save('run', RUN, 'https://fastdic.com/word/run')
         missing = self.context(pages=[response('gone', 'https://fastdic.com/word/runs', 410)])
-        with self.assertRaises(requests.HTTPError):
-            dictionary_content('fastdic', 'runs', 2, missing)
+        self.assertEqual(dictionary_content('fastdic', 'runs', 2, missing), '')  # 410: not in Fastdic.
+        self.assertTrue(missing.definitely_absent)
+        self.assertFalse(missing.last_offline)
         offline = self.context(pages=requests.ConnectionError('no internet'))
         with self.assertRaises(requests.ConnectionError):
             dictionary_content('fastdic', 'walked', 3, offline)

@@ -375,6 +375,8 @@ class DictionaryCache:
             if row is None:
                 return None
             row = (row[0], row[1], self._expand(db, row[2]) or '', row[3], row[4])
+            documents = db.execute('SELECT documents FROM results WHERE key=?', (key,)).fetchone()[0]
+            row = (row[0], row[1], self._restyle(db, key, row[1], row[2], documents) or row[2], row[3], row[4])
             media = db.execute('SELECT m.filename, m.kind, LENGTH(a.data) FROM result_media m JOIN assets a USING(digest) '
                                'WHERE m.key=? ORDER BY m.kind, m.filename', (key,)).fetchall()
         finally:
@@ -497,9 +499,13 @@ class DictionaryCache:
             return None
         db = self.connect()
         try:
-            row = db.execute('SELECT content, sound, documents FROM results WHERE key=?', (key,)).fetchone()
+            row = db.execute('SELECT content, sound, documents, source FROM results WHERE key=?', (key,)).fetchone()
             if row is None:
                 return None
+            restyled = self._restyle(db, key, row[3], row[0], row[2])
+            if restyled is None:
+                return None  # An offline answer saved in the older card design: answer it again.
+            row = (restyled, row[1], row[2])
             media = db.execute('SELECT filename, kind, digest, data FROM result_media '
                                'JOIN assets USING(digest) WHERE key=?', (key,)).fetchall()
             if len(media) != db.execute('SELECT COUNT(*) FROM result_media WHERE key=?', (key,)).fetchone()[0]:
@@ -710,6 +716,27 @@ class DictionaryCache:
         return merge_form_notes(''.join(parts))
 
     @staticmethod
+    def _restyle(db, key, source, content, documents):
+        """A Fastdic or Oxford result saved in an older card design, rebuilt from its saved pages and
+        stored that way (once); other results unchanged. None for an offline answer that has to be
+        built again; the old card when its pages cannot rebuild it."""
+        from app.sources import RESTYLED_SOURCES, restyle_card
+        if source not in RESTYLED_SOURCES or not content:
+            return content
+        try:
+            documents = json.loads(documents) if isinstance(documents, str) else documents
+        except ValueError:
+            documents = []
+        restyled = restyle_card(source, key, content, documents)
+        if restyled is None:
+            offline = any(isinstance(d, dict) and d.get('offline_forms') for d in documents or [])
+            return None if offline else content
+        if restyled != content:
+            with db:
+                db.execute('UPDATE results SET content = ? WHERE key = ?', (restyled, key))
+        return restyled
+
+    @staticmethod
     def _index_forms(db, key, source, word, documents):
         """Index the forms a saved result's pages list. The word itself is always indexed, which also
         marks the result as indexed (results saved before this index are indexed on first use)."""
@@ -744,11 +771,16 @@ class DictionaryCache:
             rows = db.execute(
                 'SELECT r.key, r.word, f.headword, r.content, r.documents FROM source_forms f JOIN results r USING(key) '
                 "WHERE f.source = ? AND f.form = ? AND r.content != '' ORDER BY r.saved_at DESC", (source, form)).fetchall()
+            found = []
+            for key, word, headword, content, documents in rows:
+                if normalize_headword(word) == form or '"offline_forms": true' in documents:
+                    continue
+                content = self._restyle(db, key, source, content, documents)  # Today's card design.
+                if content:
+                    found.append({'key': key, 'word': word, 'headword': headword, 'content': content})
         finally:
             db.close()
-        return [{'key': key, 'word': word, 'headword': headword, 'content': content}
-                for key, word, headword, content, documents in rows
-                if normalize_headword(word) != form and '"offline_forms": true' not in documents]
+        return found
 
     def base_words(self):
         """Lexin base words: the headwords of saved entries, one per word (hus, not husene), with the

@@ -191,11 +191,26 @@ def output_stem(config, now=None):
     return f"{source}_{config.section('output')['filename_prefix']}_{stamp}"
 
 
+def language_mismatch(config, records):
+    """Why no dictionary would be asked: every enabled one is for another language.source (Oxford with
+    "no"). '' when a dictionary fits, none is enabled, or there are only exercise rows."""
+    language = config.section('language')['source']
+    requested = [name for name, options in config.section('sources').items() if options['enabled']]
+    if display_sources(config) or not requested or not any(r['Kind'] == 'normal' for r in records):
+        return ''
+    needs = ', '.join(f'{name} needs {"/".join(SOURCE_SPECS[name].languages)}' for name in requested)
+    return (f'No enabled dictionary works with language.source = "{language}" ({needs}). Change language.source '
+            '(settings window: Languages page) or enable a dictionary for this language; otherwise every card would be empty')
+
+
 def run(config, context_factory=SourceContext, database_only=False):
     """Look the Excel words up and write the deck and other output.formats. database_only: look every word
     up exactly the same way (results go to the dictionary database as usual) but write no deck or other
     files, only the run report and the error list; exercise rows are skipped (they are not looked up)."""
     records, input_skips = read_records(config)
+    mismatch = language_mismatch(config, records)
+    if mismatch:
+        raise ConfigError(mismatch)
     words, active = [record['Words'] for record in records], display_sources(config)
     for skipped_row in input_skips:
         print(f"SKIP Excel row {skipped_row['row']}: {skipped_row['message']}", flush=True)
@@ -760,6 +775,9 @@ def main(argv=None):
             words = [row['Words'] for row in records]
             for item in skipped:
                 print(f"SKIP Excel row {item['row']}: {item['message']}")
+            mismatch = language_mismatch(config, records)
+            if mismatch:
+                raise ConfigError(mismatch)
             print(f'Configuration OK: {len(words)} words. Sources: {", ".join(display_sources(config))}')
             return 0 if records else 1
         return run(config, database_only=args.database_only)

@@ -419,3 +419,65 @@
 :root[data-theme='dark'] .lexin-form-note { background: #132b3a; border-color: #1f5a7a; color: #cfeafb; }
 .nightMode .lexin-form-note b, .night_mode .lexin-form-note b,
 :root[data-theme='dark'] .lexin-form-note b { color: #ffffff; }
+
+/* Dictionary card design (Fastdic, Oxford): headword, forms, coloured part-of-speech groups.
+   --c text and accent, --b soft background, --l lines; one set per part of speech, light and dark. */
+.dict-v2 { --c: #5f6368; --b: #eef0f2; --l: #c9cdd2; }
+.dict-v2 .pos-verb, .dict-v2.pos-verb { --c: #1a5fb4; --b: #e3eefc; --l: #9cc0ef; }
+.dict-v2 .pos-noun, .dict-v2.pos-noun { --c: #1e7b45; --b: #e3f5ea; --l: #9fd6b4; }
+.dict-v2 .pos-adjective, .dict-v2.pos-adjective { --c: #8a3fb8; --b: #f3e8fb; --l: #d2b2ea; }
+.dict-v2 .pos-adverb, .dict-v2.pos-adverb { --c: #b4570f; --b: #fdeedf; --l: #f0c296; }
+.dict-v2 .pos-other, .dict-v2.pos-other { --c: #5f6368; --b: #eef0f2; --l: #c9cdd2; }
+.nightMode .dict-v2, .night_mode .dict-v2, :root[data-theme='dark'] .dict-v2 { --c: #c4c7cc; --b: #303236; --l: #55585e; }
+.nightMode .dict-v2 .pos-verb, .nightMode .dict-v2.pos-verb, .night_mode .dict-v2 .pos-verb, .night_mode .dict-v2.pos-verb,
+:root[data-theme='dark'] .dict-v2 .pos-verb, :root[data-theme='dark'] .dict-v2.pos-verb { --c: #9cc4ff; --b: #1d3350; --l: #3c5f8c; }
+.nightMode .dict-v2 .pos-noun, .nightMode .dict-v2.pos-noun, .night_mode .dict-v2 .pos-noun, .night_mode .dict-v2.pos-noun,
+:root[data-theme='dark'] .dict-v2 .pos-noun, :root[data-theme='dark'] .dict-v2.pos-noun { --c: #8fe0ae; --b: #173a27; --l: #2f6b48; }
+.nightMode .dict-v2 .pos-adjective, .nightMode .dict-v2.pos-adjective, .night_mode .dict-v2 .pos-adjective, .night_mode .dict-v2.pos-adjective,
+:root[data-theme='dark'] .dict-v2 .pos-adjective, :root[data-theme='dark'] .dict-v2.pos-adjective { --c: #dcb6f7; --b: #36214a; --l: #64438a; }
+.nightMode .dict-v2 .pos-adverb, .nightMode .dict-v2.pos-adverb, .night_mode .dict-v2 .pos-adverb, .night_mode .dict-v2.pos-adverb,
+:root[data-theme='dark'] .dict-v2 .pos-adverb, :root[data-theme='dark'] .dict-v2.pos-adverb { --c: #ffc28f; --b: #45290f; --l: #80521f; }
+.nightMode .dict-v2 .pos-other, .nightMode .dict-v2.pos-other, .night_mode .dict-v2 .pos-other, .night_mode .dict-v2.pos-other,
+:root[data-theme='dark'] .dict-v2 .pos-other, :root[data-theme='dark'] .dict-v2.pos-other { --c: #c4c7cc; --b: #303236; --l: #55585e; }
+
+.dict-v2 { line-height: 1.7; }
+.dict-head { text-align: center; padding: 4px 0 10px; border-bottom: 1px solid rgba(127,127,127,.2); margin-bottom: 8px; }
+.dict-hw-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.dict-hw { font-size: 1.6em; font-weight: 700; letter-spacing: .3px; }
+.dict-phons { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 4px 0; font-size: .95em; }
+.dict-phon b { font-size: .75em; font-weight: 600; color: #5f6368; margin-inline-end: 2px; }
+.dict-forms { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.dict-form { display: inline-flex; flex-direction: column; min-width: 80px; padding: 3px 10px; border: 1px solid #bdd4e9;
+  border-radius: 8px; background: #f3f8fd; line-height: 1.4; }
+.dict-form-label { font-size: .72em; color: #5f6368; }
+.dict-form b { color: #174b78; }
+.dict-group { border-top: 4px solid var(--c); border-radius: 10px; padding: 6px 10px 2px; margin: 12px 0; background: rgba(127,127,127,.03); }
+.dict-oxford.dict-group { border-top-width: 4px; }
+.dict-pos { margin: 2px 0 6px; }
+.dict-pos-pill { display: inline-flex; align-items: baseline; gap: 8px; background: var(--b); color: var(--c);
+  border: 1px solid var(--l); border-radius: 999px; padding: 2px 14px; font-size: .95em; }
+.dict-pos-en { font-size: .82em; font-weight: 600; opacity: .85; }
+.dict-sense { border-bottom: 1px solid var(--l); padding: 8px 0; }
+.dict-sense:last-child { border-bottom: 0; }
+.dict-num { display: inline-block; min-width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%;
+  background: var(--c); color: #fff; font-size: .75em; font-weight: 700; margin-inline-end: 6px; vertical-align: middle; }
+.dict-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.dict-tag { font-size: .75em; border-radius: 4px; padding: 0 7px; line-height: 1.7; }
+.dict-sub { background: var(--b); color: var(--c); }
+.dict-label { background: #fff4e5; color: #8a5300; }
+.dict-cefr { background: #e6f4ea; color: #137333; font-weight: 700; }
+.dict-def { font-size: 1.05em; font-weight: 700; color: var(--c); margin: 4px 0; }
+.dict-shcut { margin: 10px 0 0; font-size: .85em; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--c); opacity: .8; }
+.dict-ex { margin: 4px 0 6px; padding: 1px 10px; border-inline-start: 3px solid var(--l); }
+.dict-ex-en { color: #3c4043; text-align: left; }
+.dict-ex-fa { color: #5f6368; text-align: right; }
+.dict-ex-cf { font-weight: 700; color: var(--c); }
+.nightMode .dict-phon b, .night_mode .dict-phon b, :root[data-theme='dark'] .dict-phon b,
+.nightMode .dict-form-label, .night_mode .dict-form-label, :root[data-theme='dark'] .dict-form-label { color: #bbbbbb; }
+.nightMode .dict-form, .night_mode .dict-form, :root[data-theme='dark'] .dict-form { background: #213b50; border-color: #53728c; }
+.nightMode .dict-form b, .night_mode .dict-form b, :root[data-theme='dark'] .dict-form b { color: #d4eaff; }
+.nightMode .dict-label, .night_mode .dict-label, :root[data-theme='dark'] .dict-label { background: #45290f; color: #ffd9a8; }
+.nightMode .dict-cefr, .night_mode .dict-cefr, :root[data-theme='dark'] .dict-cefr { background: #173a27; color: #8fe0ae; }
+.nightMode .dict-num, .night_mode .dict-num, :root[data-theme='dark'] .dict-num { color: #161616; }
+.nightMode .dict-ex-en, .night_mode .dict-ex-en, :root[data-theme='dark'] .dict-ex-en { color: #dadce0; }
+.nightMode .dict-ex-fa, .night_mode .dict-ex-fa, :root[data-theme='dark'] .dict-ex-fa { color: #c4c7cc; }
