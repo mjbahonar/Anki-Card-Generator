@@ -90,6 +90,13 @@ enabled = false               # English -> Persian
 examples_per_definition = 3
 offline_forms = false          # true: answer a form (ran) from the saved word (run) without Fastdic;
                                # false asks Fastdic first, and uses saved words only when it cannot be reached
+# Parts of the card (all are always saved; turning one off only leaves it out of cards):
+word_family = true             # Word family: adapt, adaptable, adaptation ...
+english = true                 # English to English: each meaning in English with synonyms and antonyms
+collocations = true            # Collocations: the lords
+phrasal_verbs = true           # Phrasal verbs: climb down
+idioms = true                  # Idioms: lord it (over)
+english_only = false           # English only: no Persian in cards (English meanings, examples, forms, idioms)
 
 [sources.faraazin]
 enabled = false               # English -> Persian
@@ -178,7 +185,7 @@ audio = true                   # Front audio; no audio -> skip this card
 [audio]
 enabled = true
 priority = ["google_tts"]       # Languages not listed in [audio.word]
-directory = "Audio"
+directory = "Audio"             # Each database uses Audio/<database file name>
 cache = true
 english_accent = "us"          # Fastdic accent: us or uk
 
@@ -232,8 +239,8 @@ retry_delay_seconds = 4
 word_delay_seconds = 0.5
 keep_awake = true
 headless = true
-parallel_lookups = 1            # Words looked up at once (1-3); more is faster, but sites may block fast lookups
+parallel_lookups = 1            # Words looked up at once (1-5); more is faster, but sites may block fast lookups
 worker_proxies = []             # One proxy per worker, "" = direct; e.g. ["", "socks5://127.0.0.1:10808"] (v2rayN)
 random_delay = false            # Add a random 0-1 s to word_delay_seconds (a less even rhythm)
-rate_limit_wait_seconds = 30    # After HTTP 429 (too many requests): wait, doubled each try (30, 60, 120 s); 0 = no retry
+rate_limit_wait_minutes = 0.5   # After HTTP 429 (too many requests): wait, doubled each try (0.5, 1, 2 min; at most 30); 0 = no retry
 rate_limit_retries = 3          # Tries after HTTP 429 (0-10); a word still refused keeps its card and is tried again at the end

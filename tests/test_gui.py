@@ -265,7 +265,9 @@ class MediaEndpointTests(ServerTests):
     def test_media_serves_only_sound_and_image_files_from_their_folders(self):
         import tomllib as toml
         settings = toml.loads(self.path.read_text(encoding='utf-8'))
-        audio = self.path.parent / settings['audio']['directory']
+        from app.app_config import database_audio_dir
+        audio = database_audio_dir(self.path.parent / settings['audio']['directory'],
+                                   settings['dictionary_cache']['path'])
         audio.mkdir(parents=True, exist_ok=True)
         (audio / 'lexin_no_gå_1.mp3').write_bytes(b'ID3 sound')
         (audio / 'notes.svg').write_bytes(b'<svg/>')

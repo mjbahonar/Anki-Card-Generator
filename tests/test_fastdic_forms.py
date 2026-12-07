@@ -146,6 +146,125 @@ class FastdicFormTests(unittest.TestCase):
         self.assertEqual(other.saved_forms('fastdic', 'ran'), '')  # Saved with other settings: not used.
 
 
+ABSORB = page('absorb', 'Absorb', [('گذشته‌ی ساده', 'absorbed'), ('سوم‌شخص مفرد', 'absorbs'),
+                                ('وجه وصفی حال', 'absorbing')], 'جذب کردن')
+# Fastdic's adjective page also lists the verb's forms absorbs and absorbing.
+ABSORBED = page('absorbed', 'Absorbed', [('سوم‌شخص مفرد', 'absorbs'), ('وجه وصفی حال', 'absorbing'),
+                                        ('صفت تفضیلی', 'more absorbed')], 'مجذوب')
+EXTRAS = ('<section id="synonyms-antonyms"><ol><li class="result__synonyms_antonyms"><div class="definition">'
+          '<span class="pos"><span class="p">noun</span></span> master</div>'
+          '<div class="synonyms_antonyms synonyms_antonyms--synonyms"><div class="synonyms_antonyms--title"><strong>Synonyms:</strong></div>'
+          '<div class="synonyms_antonyms--content"><span class="synonyms"><a href="/word/leader">leader</a></span>'
+          '<span class="synonyms"><a href="/word/ruler">ruler</a></span></div></div>'
+          '<div class="synonyms_antonyms synonyms_antonyms--antonyms"><div class="synonyms_antonyms--title"><strong>Antonyms:</strong></div>'
+          '<div class="synonyms_antonyms--content"><span class="antonyms"><a href="/word/servant">servant</a></span></div></div>'
+          '</li></ol></section>'
+          '<section id="collocations"><div class="results__english-idioms"><p class="english"><a>the lords</a></p>'
+          '<p class="persian">مجلس لردان</p></div></section>'
+          '<section id="idioms"><div class="results__english-idioms"><p class="english"><a>lord it (over)</a></p>'
+          '<p class="persian">آقابالا سری کردن</p></div></section>')
+
+
+class BaseWordTests(FastdicFormTests):
+    """absorbed has its own page (adjective) and is also absorb's past."""
+
+    def test_a_word_with_its_own_page_also_gets_its_base_word(self):
+        absorb = self.save('absorb', ABSORB, 'https://fastdic.com/word/absorb')
+        content = self.save('absorbed', ABSORBED, 'https://fastdic.com/word/absorbed')
+        self.assertIn('مجذوب', content)  # Its own page first,
+        self.assertIn('absorbed → <b>absorb</b>', content)  # then absorb's card.
+        self.assertTrue(content.endswith(absorb))
+        self.assertNotIn('lexin-form-note', self.stored('absorbed'))  # Added when shown, not saved twice.
+        self.assertNotIn('absorb →', dictionary_content('fastdic', 'absorb', 3, self.context()))
+
+    def test_a_form_listed_by_a_page_of_another_form_goes_to_the_base_word_only(self):
+        self.save('absorb', ABSORB, 'https://fastdic.com/word/absorb')
+        self.save('absorbed', ABSORBED, 'https://fastdic.com/word/absorbed')
+        content = dictionary_content('fastdic', 'absorbs', 3, self.context(offline_forms=True))
+        self.assertIn('absorbs → <b>absorb</b>', content)
+        self.assertNotIn('→ <b>absorbed</b>', content)  # absorbed is itself a form of absorb.
+        self.assertNotIn('مجذوب', content)
+
+    def test_word_forms_on_the_database_page_count_fastdic_too(self):
+        self.save('absorb', ABSORB, 'https://fastdic.com/word/absorb')
+        self.context(offline_forms=True).dictionary_cache.form_results('fastdic', 'absorbs')  # Builds the index.
+        self.assertEqual(self.context().dictionary_cache.stats()['forms'], 4)  # absorb, absorbed, absorbs, absorbing
+
+    def test_card_has_english_synonyms_collocations_and_idioms(self):
+        lord = page('lord', 'Lord', [('شکل جمع', 'lords')], 'ارباب').replace('</section></section>',
+                                                                          '</section>' + EXTRAS + '</section>')
+        content = self.save('lord', lord, 'https://fastdic.com/word/lord')
+        for text in ('dict-fd4', 'English meanings', 'dict-syn-def">master<', 'dict-chip dict-syn">leader',
+                     'dict-chip dict-ant">servant', 'Collocations', 'the lords', 'مجلس لردان', 'Idioms', 'lord it (over)'):
+            self.assertIn(text, content)
+
+    def test_word_family_phrasal_verbs_register_and_notes(self):
+        extras = ('<section id="word-family"><div class="result__word-family"><div class="pos"><span class="p">noun</span></div>'
+                  '<a href="/word/adaptation">adaptation</a>, <strong>adapter</strong></div>'
+                  '<div class="result__word-family"><div class="pos"><span class="p">verb - transitive</span></div>'
+                  '<a href="/word/adapt">adapt</a></div></section>'
+                  '<section id="phrasal-verbs"><div class="results__english-idioms"><p class="english"><a>climb down</a></p>'
+                  '<p class="persian">کوتاه آمدن</p><p class="persian">پایین آمدن</p></div></section>')
+        markup = page('adapter', 'Adapter', [], 'مبدل').replace(
+            '<span class="p">verb</span></div><p>مبدل</p>',
+            '<span class="p">verb</span><span class="formal-informal">informal</span></div><p>مبدل</p>'
+            '<div class="meaning-description"><p>British spelling: adaptor</p></div>').replace(
+            '</section></section>', '</section>' + extras + '</section>')
+        content = self.save('adapter', markup, 'https://fastdic.com/word/adapter')
+        for text in ('dict-part-word_family', 'dict-tag dict-sub">noun</span>', 'dict-fam dict-fam-self">adapter',
+                     'dict-tag dict-sub">verb</span><span class="dict-chip dict-fam">adapt',
+                     '<div>کوتاه آمدن</div><div>پایین آمدن</div>', 'dict-label">informal', 'dict-note dict-fa" dir="rtl">British spelling: adaptor', 'dict-part-phrasal_verbs'):
+            self.assertIn(text, content)
+        self.assertLess(content.index('dict-part-word_family'), content.index('dict-part-phrasal_verbs'))
+
+    def test_parts_turned_off_leave_the_card_but_stay_saved(self):
+        lord = page('lord', 'Lord', [('شکل جمع', 'lords')], 'ارباب').replace('</section></section>',
+                                                                          '</section>' + EXTRAS + '</section>')
+        full = self.save('lord', lord, 'https://fastdic.com/word/lord')
+        key = cache_key('fastdic', 'lord', self.context().config)
+        self.data['sources']['fastdic'].update(idioms=False, english=False)
+        ctx = self.context()
+        self.assertEqual(cache_key('fastdic', 'lord', ctx.config), key)  # Same saved result, no lookup.
+        shown = dictionary_content('fastdic', 'lord', 2, ctx)
+        self.assertTrue(ctx.last_cache_hit)
+        self.assertIn('Collocations', shown)
+        self.assertNotIn('lord it (over)', shown)
+        self.assertNotIn('English meanings', shown)
+        self.assertIn('lord it (over)', self.stored('lord'))  # The saved result keeps every part.
+        self.assertIn('lord it (over)', full)
+
+    def test_english_meanings_after_the_persian_ones_and_first_when_english_only(self):
+        from app.card_parts import english_only
+        lord = page('lord', 'Lord', [('شکل جمع', 'lords')], 'ارباب').replace('</section></section>',
+                                                                          '</section>' + EXTRAS + '</section>')
+        content = self.save('lord', lord, 'https://fastdic.com/word/lord')
+        self.assertLess(content.index('dict-group'), content.index('dict-part-english'))
+        self.assertLess(content.index('dict-part-english'), content.index('dict-part-collocations'))
+        shown = english_only(content)
+        self.assertLess(shown.index('dict-head'), shown.index('dict-part-english'))
+        self.assertLess(shown.index('dict-part-english'), shown.index('dict-part-collocations'))
+
+    def test_english_only_leaves_the_persian_out_of_cards_only(self):
+        lord = page('lord', 'Lord', [('شکل جمع', 'lords')], 'ارباب').replace('</section></section>',
+                                                                          '</section>' + EXTRAS + '</section>')
+        self.save('lord', lord, 'https://fastdic.com/word/lord')
+        key = cache_key('fastdic', 'lord', self.context().config)
+        self.data['sources']['fastdic']['english_only'] = True
+        ctx = self.context()
+        self.assertEqual(cache_key('fastdic', 'lord', ctx.config), key)  # Same saved result, no lookup.
+        shown = dictionary_content('fastdic', 'lord', 2, ctx)
+        self.assertTrue(ctx.last_cache_hit)
+        import re
+        self.assertFalse(re.search('[؀-ۿ]', shown.replace('dir="rtl"', '')), shown)  # No Persian.
+        for text in ('dict-en-only', 'dict-form-label" dir="ltr">plural', 'master', 'the lords', 'lord it (over)'):
+            self.assertIn(text, shown)
+        self.assertIn('ارباب', self.stored('lord'))  # The saved result keeps the Persian.
+
+    def stored(self, word):
+        with closing(sqlite3.connect(self.root / 'cache' / 'dict.sqlite3')) as db:
+            return db.execute('SELECT content FROM results WHERE word = ?', (word,)).fetchone()[0]
+
+
 class SlimPageTests(unittest.TestCase):
     PAGE = ('<section class="results__container"><section class="search"><form class="js-search-box">'
             '<input value="run"/></form></section><svg viewBox="0 0 9 9"><path d="M0 0L9 9"/></svg>'
@@ -176,6 +295,45 @@ class SlimPageTests(unittest.TestCase):
             self.assertEqual(content, '<p>card</p>')
             self.assertEqual(store.slim_pages(), 0)
 
+
+    def test_ads_and_their_pictures_are_removed(self):
+        from app.dictionary_cache import DictionaryCache, slim_page
+        ad = ('<section class="tab-wrapper tab-big"><p class="persian">تبلیغات</p><a class="tab" href="https://fastdic.com/go/1/14">'
+              '<picture><img src="https://cdn.fastdic.com/tab-images/1.jpg"/></picture></a></section>'
+              '<div class="vt-word-banner">AI tool</div><section id="near-words">near</section><section id="cite">cite</section>'
+              '<div class="js-gallery"><img class="noun-image" src="https://cdn.fastdic.com/meaning-images/x.png"/></div>')
+        markup = self.PAGE.replace('<p class="meaning">', ad + '<img src="https://fastdic.com/kept.png"/><p class="meaning">')
+        slim = slim_page(markup)
+        for gone in ('تبلیغات', '/go/', 'tab-images', 'AI tool', 'near', 'meaning-images'):
+            self.assertNotIn(gone, slim)
+        self.assertIn('kept.png', slim)
+        with tempfile.TemporaryDirectory() as folder:
+            pictures = []
+            for name in ('ad.webp', 'kept.png'):
+                (Path(folder) / name).write_bytes(name.encode() * 20)
+                pictures.append((Path(folder) / name, 'archive'))
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            assets = {'https://cdn.fastdic.com/tab-images/1.jpg': 'ad.webp', 'https://fastdic.com/kept.png': 'kept.png'}
+            store.put('k1', 'fastdic', 'run', '<p>card</p>', '', [{'url': 'u', 'html': markup, 'assets': assets}], pictures)
+            self.assertEqual(store.slim_pages(), 1)
+            with closing(sqlite3.connect(Path(folder) / 'c.sqlite3')) as db:
+                self.assertEqual(db.execute('SELECT filename FROM result_media').fetchall(), [('kept.png',)])
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM assets').fetchone()[0], 1)
+                documents = json.loads(db.execute('SELECT documents FROM results').fetchone()[0])
+            self.assertEqual(documents[0]['assets'], {'https://fastdic.com/kept.png': 'kept.png'})
+
+
+class AudioFolderTests(unittest.TestCase):
+    def test_recordings_in_the_audio_folder_are_counted_by_provider(self):
+        from app.gui.tools import audio_folder
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ('fastdic_us_en_run.mp3', 'fastdic_uk_en_run.mp3', 'google_tts_no_hus.mp3', 'lexin_no_hus.mp3',
+                         'abc.mp3', 'notes.txt'):
+                (Path(folder) / name).write_bytes(b'x' * 10)
+            info = audio_folder(folder)
+            self.assertEqual((info['files'], info['bytes']), (5, 50))
+            self.assertEqual(info['providers'], {'fastdic': 2, 'google_tts': 1, 'lexin': 1, 'other': 1})
+            self.assertEqual(audio_folder(Path(folder) / 'missing')['files'], 0)
 
 if __name__ == '__main__':
     unittest.main()

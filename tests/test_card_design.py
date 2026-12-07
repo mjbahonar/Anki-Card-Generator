@@ -75,13 +75,13 @@ class CardDesignTests(unittest.TestCase):
         self.assertIn(CARD_MARK, card)
         self.assertEqual(card.count('class="dict-group pos-verb"'), 1)  # Both verb meanings in one group.
         self.assertLess(card.index('pos-verb'), card.index('pos-noun'))  # Fastdic's order of first appearance.
-        self.assertIn('<b class="dict-pos-fa" dir="rtl">فعل</b>', card)
+        self.assertIn('<b class="dict-pos-fa dict-fa" dir="rtl">فعل</b>', card)
         self.assertIn('<b dir="ltr">ran</b>', card)
         self.assertIn('/rʌn/', card)
-        self.assertIn('<div class="dict-ex-fa" dir="rtl">بچه‌ها دویدند.</div>', card)
+        self.assertIn('<div class="dict-ex-fa dict-fa" dir="rtl">بچه‌ها دویدند.</div>', card)
         self.assertNotIn('Second.', card)  # examples_per_definition = 1
-        self.assertIn('dict-label">ورزش', card)
-        self.assertIn('<div class="dict-def">دو</div>', card)  # The subject label is a tag, not in the meaning.
+        self.assertIn('dict-label dict-fa">ورزش', card)
+        self.assertIn('<div class="dict-def dict-fa">دو</div>', card)  # The subject label is a tag, not in the meaning.
         for tag in ('A1', 'intransitive', 'transitive', 'countable'):
             self.assertIn(f'>{tag}</span>', card)
 

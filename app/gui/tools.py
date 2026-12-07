@@ -1,4 +1,5 @@
 """Settings GUI helpers: settings backup, the input template, word lists and dictionary lookups."""
+import os
 import csv
 from datetime import datetime
 import io
@@ -208,7 +209,7 @@ def lookup_word(config_path, word, lookup_factory=None, dictionary=None):
             if lexin['status'] == 'fail':
                 content = store.offline_answer(
                     lookup_text, lexin_store_variant('bokmal' if variant == 'both' else variant, lexin['translation']),
-                    audio_dir=config.resolve(config.section('audio')['directory']))
+                    audio_dir=config.audio_dir())
                 if content:
                     lexin.update(status='ok', html=content, offline=True)
         if not any(s['status'] == 'ok' for s in sources):
@@ -241,23 +242,88 @@ def save_other_lexins(config_path, word, translations, lookup_factory=None):
     return statuses
 
 
-def test_proxy(proxy, url='https://lexin.oslomet.no/', timeout=12):
-    """Can Lexin be reached through proxy ('' = direct)? Returns {'ok', 'ms', 'error'}; nothing is saved."""
+AUDIO_PROVIDERS = ('fastdic', 'lexin', 'google_tts', 'google')  # File name prefixes, longest match first below.
+
+
+def audio_folder(folder):
+    """Recordings in the open database's audio folder (Audio/<database name>): {'files', 'bytes',
+    'path', 'providers': {'fastdic': n, 'google_tts': n, 'lexin': n, 'other': n}}. Recordings are files there,
+    not part of the dictionary database."""
+    info = {'files': 0, 'bytes': 0, 'path': str(folder), 'providers': {}}
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return info
+    for entry in entries:
+        if not entry.is_file() or not entry.name.lower().endswith('.mp3'):
+            continue
+        info['files'] += 1
+        try:
+            info['bytes'] += entry.stat().st_size
+        except OSError:
+            pass
+        name = entry.name.lower()
+        provider = next((p for p in sorted(AUDIO_PROVIDERS, key=len, reverse=True) if name.startswith(p + '_')), 'other')
+        provider = 'google_tts' if provider == 'google' else provider
+        info['providers'][provider] = info['providers'].get(provider, 0) + 1
+    return info
+
+
+SITE_URLS = {  # Home pages the proxy test opens, one per dictionary.
+    'lexin': 'https://lexin.oslomet.no/', 'fastdic': 'https://fastdic.com/',
+    'oxford': 'https://www.oxfordlearnersdictionaries.com/', 'cambridge': 'https://dictionary.cambridge.org/',
+    'dict_com': 'https://www.dict.com/', 'faraazin': 'https://www.faraazin.ir/', 'b_amooz': 'https://dic.b-amooz.com/',
+    'dictionary_com': 'https://www.dictionary.com/', 'thesaurus': 'https://www.thesaurus.com/',
+    'google_translate': 'https://translate.google.com/', 'google_dictionary': 'https://www.google.com/',
+    'bokmalsordboka': 'https://ordbokene.no/', 'nynorskordboka': 'https://ordbokene.no/',
+}
+MAX_TESTED_SITES = 3
+
+
+def active_sites(config_path):
+    """[(name, title, url)] of the dictionaries that are on for the input language, in their order (at most 3);
+    Lexin when none is."""
+    from app.sources import SOURCE_SPECS
+    try:
+        config = load_config(config_path, check_files=False)
+        language, sources = config.section('language')['source'], config.section('sources')
+    except Exception:
+        language, sources = '', {}
+    sites, urls = [], set()
+    for name, settings in sources.items():
+        spec, url = SOURCE_SPECS.get(name), SITE_URLS.get(name)
+        if (isinstance(settings, dict) and settings.get('enabled') and spec and url and url not in urls
+                and (not spec.languages or language in spec.languages)):
+            sites.append((name, spec.title.split(' · ')[0], url))
+            urls.add(url)
+    return sites[:MAX_TESTED_SITES] or [('lexin', 'Lexin', SITE_URLS['lexin'])]
+
+
+def test_proxy(proxy, config_path=None, timeout=12):
+    """Can the dictionaries that are on be reached through proxy ('' = direct)? Opens each one's home page;
+    nothing is saved. Returns {'ok', 'ms', 'error', 'sites': [{'name', 'title', 'ok', 'ms', 'error'}]}."""
     import time
     import requests
     from app.parallel import PROXY_SCHEMES, requests_proxies
     proxy = str(proxy or '').strip()
     if proxy and not proxy.lower().startswith(PROXY_SCHEMES):
         raise ValueError('A proxy starts with http://, https:// or socks5://')
-    started = time.monotonic()
-    try:
-        response = requests.get(url, proxies=requests_proxies(proxy), timeout=timeout,
-                                headers={'User-Agent': 'Mozilla/5.0'})
-        response.raise_for_status()
-    except requests.RequestException as exc:
-        reason = getattr(exc, 'args', [exc])[0]
-        return {'ok': False, 'ms': round(1000 * (time.monotonic() - started)), 'error': str(reason)[:300]}
-    return {'ok': True, 'ms': round(1000 * (time.monotonic() - started)), 'error': ''}
+    sites = active_sites(config_path) if config_path else [('lexin', 'Lexin', SITE_URLS['lexin'])]
+    results = []
+    for name, title, url in sites:
+        started = time.monotonic()
+        try:
+            response = requests.get(url, proxies=requests_proxies(proxy), timeout=timeout,
+                                    headers={'User-Agent': 'Mozilla/5.0'})
+            error = (f'HTTP {response.status_code}' + (' (too many requests)' if response.status_code == 429 else '')
+                     if response.status_code >= 400 else '')
+        except requests.RequestException as exc:
+            error = str(getattr(exc, 'args', [exc])[0])[:300]
+        results.append({'name': name, 'title': title, 'ok': not error,
+                        'ms': round(1000 * (time.monotonic() - started)), 'error': error})
+    first_error = next((r for r in results if not r['ok']), None)
+    return {'ok': first_error is None, 'ms': results[0]['ms'],
+            'error': f"{first_error['title']}: {first_error['error']}" if first_error else '', 'sites': results}
 
 
 def not_found_recordings(config_path, delete=False):
@@ -270,7 +336,7 @@ def not_found_recordings(config_path, delete=False):
     from app.lexin_scraper import audio_filename, split_lookup
     config = load_config(config_path, check_files=False)
     language = config.section('language')['source']
-    audio_dir = config.resolve(config.section('audio')['directory'])
+    audio_dir = config.audio_dir()
     store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
     referenced = set()
     name = re.compile(r'''[^\s"'<>/\\:\[\]=]+\.mp3''', re.IGNORECASE)

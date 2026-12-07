@@ -32,7 +32,7 @@ def html_preview(rows, config):
         if font.is_file():
             css = css.replace(f'url("{font.name}")', f'url("{font.resolve().as_uri()}")')
     cards = []
-    audio_dir = config.resolve(config.section('audio')['directory'])
+    audio_dir = config.audio_dir()
     for row in rows:
         front = row.get('FrontField', html.escape(row['Words']))
         if row.get('Kind') == 'type':
@@ -262,7 +262,8 @@ def run(config, context_factory=SourceContext, database_only=False):
         print('Database only: the words are looked up and saved in the dictionary database; no deck or other '
               'files are made, only the run report.', flush=True)
     stem = output_stem(config) + ('_database' if database_only else '')
-    from app.parallel import Prefetcher, apply_proxy, requested_workers, shown_proxy, worker_count, worker_proxy
+    from app.parallel import (LiveProxies, Prefetcher, apply_proxy, requested_workers, shown_proxy, switch_proxy,
+                              worker_count, worker_proxy)
     workers = worker_count(config)
     if workers > 1 and not config.data.get('dictionary_cache', {}).get('enabled', True):
         print('Parallel lookups need the dictionary cache (dictionary_cache.enabled); looking words up one at a time.',
@@ -275,6 +276,7 @@ def run(config, context_factory=SourceContext, database_only=False):
             print('WARN  parallel lookups also query ' + ', '.join(others) + '; these sites may block fast lookups, '
                   'so runtime.parallel_lookups = 1 is safer while they are on.', flush=True)
     rows, context = [], apply_proxy(context_factory(config), worker_proxy(config, 0))
+    live_proxies = LiveProxies(config)  # Worker proxies saved in the settings GUI during the run.
     if context.proxy:
         print(f'Proxy (worker 1): {shown_proxy(context.proxy)}', flush=True)
     context.errors.extend(input_skips)
@@ -295,12 +297,18 @@ def run(config, context_factory=SourceContext, database_only=False):
     position = {number: index for index, (number, _) in enumerate(normal)}
     if config.data.get('dictionary_cache', {}).get('enabled', True) and normal and active:
         def prefetch(helper, number, word):
-            fresh = False
+            fresh = found = False
             for name in active:
                 helper.definitely_absent = False
                 with helper.source_budget():
-                    dictionary_content(name, word, number, helper)
+                    found = bool(dictionary_content(name, word, number, helper)) or found
                 fresh = fresh or not (getattr(helper, 'last_cache_hit', False) or getattr(helper, 'last_offline', False))
+            if found and config.section('audio')['enabled'] and options(config, 'normal')['audio']:
+                # The headword recording too, so the run finds it in the Audio folder and needs no pause.
+                downloads = getattr(helper, 'audio_downloads', 0)
+                with helper.source_budget():
+                    select_audio(word, number, helper, spoken=front_word(word, config))
+                fresh = fresh or getattr(helper, 'audio_downloads', 0) != downloads
             return fresh
         prefetcher = Prefetcher(config, normal, prefetch, context_factory, workers)
     retry_later = []  # (row, source, word, number, report entry): a dictionary failed (HTTP 429, connection ...).
@@ -314,6 +322,10 @@ def run(config, context_factory=SourceContext, database_only=False):
                 word = record['Words']
                 if prefetcher is not None:
                     prefetcher.resize(requested_workers(prefetcher.count))  # The GUI can change it during the run.
+                proxy = live_proxies.proxy(0)
+                if proxy != getattr(context, 'proxy', ''):
+                    switch_proxy(context, proxy)
+                    print(f'  Worker 1: new connection ({shown_proxy(proxy)})', flush=True)
                 print(f'\n[{number}/{len(words)}] {word}', flush=True)
                 report.word(number, word, record['Kind'])
                 errors_before, rows_before = len(context.errors), len(rows)
@@ -619,7 +631,7 @@ def fetch_lexin(config_path, translation):
         return 0
     config.data['sources']['lexin']['translation'] = translation
     print(f'Saving {len(words)} base words in Lexin {translation.title()} (text only) ...', flush=True)
-    from app.parallel import apply_proxy, requested_workers, shown_proxy, worker_count, worker_proxy
+    from app.parallel import LiveProxies, apply_proxy, requested_workers, shown_proxy, switch_proxy, worker_count
     from app.sources import SourceContext
     workers = worker_count(config)
     if workers > 1:
@@ -627,9 +639,10 @@ def fetch_lexin(config_path, translation):
     counts, lock = Counter(), threading.Lock()
     state = {'next': 0, 'done': 0, 'failed_in_row': 0, 'count': workers, 'unreachable': False}
     halt = threading.Event()
+    live_proxies = LiveProxies(config)  # Worker proxies saved in the settings GUI during the run.
 
     def work(number):
-        proxy = worker_proxy(config, number)
+        proxy = live_proxies.proxy(number)
         factory = lambda c: apply_proxy(SourceContext(c), proxy)
         try:
             with api.Lookup(config, context_factory=factory) as lookup:
@@ -642,6 +655,10 @@ def fetch_lexin(config_path, translation):
                         print(f'  Worker {number + 1} closed', flush=True)
                         closed.add(number)
                         return
+                    now = live_proxies.proxy(number)  # Saved in the settings GUI during the run.
+                    if now != getattr(lookup._context, 'proxy', ''):
+                        switch_proxy(lookup._context, now)
+                        print(f'  Worker {number + 1}: new connection ({shown_proxy(now)})', flush=True)
                     with lock:
                         if state['next'] >= len(words):
                             return
@@ -751,7 +768,10 @@ def main(argv=None):
                        help='Save the words saved from Lexin (English) in Lexin Persian or Ukrainian too (text only)')
     modes.add_argument('--upgrade-cache', action='store_true',
                        help='Store saved Lexin entries once and compressed (a backup is made first)')
+    modes.add_argument('--split-audio', action='store_true',
+                       help='Move the recordings in the shared audio folder into one subfolder per database')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
+    parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
     parser.add_argument('--database-only', action='store_true',
                         help='Run: look the words up and save them in the dictionary database, but make no deck or '
                              'other files (only the run report)')
@@ -771,8 +791,10 @@ def main(argv=None):
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
                                or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin
-                               or args.upgrade_cache):
+                               or args.upgrade_cache or args.split_audio):
         parser.error('--database-only is a kind of run; it cannot be combined with another mode')
+    if args.dry_run and not args.split_audio:
+        parser.error('--dry-run requires --split-audio')
     if args.lexin_translation and (args.refresh_word is None or args.source != 'lexin'):
         parser.error('--lexin-translation requires --refresh-word and --source lexin')
     if hasattr(signal, 'SIGBREAK'):
@@ -810,6 +832,10 @@ def main(argv=None):
             return refresh_word(args.config, args.refresh_word, args.source, args.lexin_translation)
         if args.upgrade_cache:
             return upgrade_cache(args.config)
+        if args.split_audio:
+            from app.audio_split import split_audio
+            split_audio(load_config(args.config, check_files=False), dry_run=args.dry_run)
+            return 0
         if args.refresh_offline:
             return refresh_offline(args.config)
         if args.fetch_lexin:

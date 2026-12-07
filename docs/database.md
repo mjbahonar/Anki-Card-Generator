@@ -167,6 +167,7 @@ def headword_audio(word):
 ## Using it on a server (bot, website)
 
 - **Copy, don't share.** Copy the file to the server and open it read-only (`?mode=ro`). Let only Anki Card Generator write to it; copy it again to update the server.
+- **Recordings.** Headword and table recordings are also files in `Audio/<database file name>` next to the app (for example `Audio/dictionaries+Lexin`). Copy that folder with the database; the bytes are in `assets` too, so a server can do without it.
 - **Speed.** Reads are fast; add nothing else. If the server opens the file per request, keep one connection per worker instead.
 - **Offline.** A bot reading this file needs no internet and no browser. New words still need Anki Card Generator (with internet) to fetch them.
 - **Terms of use.** The content comes from the dictionaries' websites (Lexin © OsloMet, Oxford, Cambridge, ...). Using it for your own study is one thing; serving it to the public is another — check each dictionary's terms first.
@@ -175,6 +176,6 @@ def headword_audio(word):
 ## Maintenance
 
 - **Back up** by copying the file while no run is in progress. `--upgrade-cache` makes `dictionaries.before-<version>.sqlite3` first.
-- **Compact** (`VACUUM`, or the Compact file button, which also slims saved pages) after large deletions.
+- **Compact** (`VACUUM`, or the Compact file button, which also slims saved pages and removes Fastdic's ads and their pictures) after large deletions.
 - **Integrity:** `PRAGMA integrity_check` should return `ok`.
 - Deleting results through the settings window or `--clear-cache` also removes entries and media nothing else uses. With plain SQL, delete from `results` with `PRAGMA foreign_keys = ON` (links are removed automatically), then remove unused rows from `entries` and `assets`.

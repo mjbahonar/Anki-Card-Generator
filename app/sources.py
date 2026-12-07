@@ -91,6 +91,19 @@ def block(name, content, rtl=None):
             f'<hr class="gt-separator"><div class="source-content">{content}</div></div>')
 
 
+def rate_limit_seconds(runtime):
+    """First wait after HTTP 429, in seconds: runtime.rate_limit_wait_minutes (default 0.5). Settings saved by
+    v5.19.0 may still give rate_limit_wait_seconds instead."""
+    if 'rate_limit_wait_minutes' in runtime:
+        return runtime['rate_limit_wait_minutes'] * 60
+    return runtime.get('rate_limit_wait_seconds', 30)
+
+
+def wait_text(seconds):
+    """'45 s', '2 min', '1.5 min'."""
+    return f'{seconds:g} s' if seconds < 60 else f'{round(seconds / 60, 1):g} min'
+
+
 class SourceContext:
     def __init__(self, config):
         self.config = config
@@ -101,7 +114,7 @@ class SourceContext:
         self.session.headers.update({'User-Agent': 'Mozilla/5.0'})
         self.browser = self.playwright = None
         self.browser_error = None
-        self.audio_dir = config.resolve(config.section('audio')['directory'])
+        self.audio_dir = config.audio_dir()
         self.images_dir = config.resolve(config.section('output')['directory']) / 'media'
         self.media = set()
         self.errors = []
@@ -117,6 +130,7 @@ class SourceContext:
         self.definitely_absent = False  # Set by a dictionary that answered "not in it"; reset before each lookup.
         self.proxy = ''  # runtime.worker_proxies (app.parallel.apply_proxy).
         self.audio_downloads = 0  # Recordings fetched from a site (not reused from the Audio folder).
+        self.fastdic_pages = {}  # word -> the Fastdic page just looked up or read from the database (headword audio).
 
     def archive_image(self, remote, data, image_format, caption):
         if self.cache_capture is None:
@@ -138,7 +152,7 @@ class SourceContext:
         page = slim_page(markup) if self.cache_capture.get('source') in SLIM_SOURCES else str(markup)
         document = {'url': url, 'html': page, 'assets': {}}
         self.cache_capture['documents'].append(document)
-        soup = BeautifulSoup(str(markup), 'html.parser')
+        soup = BeautifulSoup(page, 'html.parser')  # Media of removed parts (ads) is not archived.
         urls = []
         for node in soup.select('img[src], audio[src], audio source[src], [data-src-mp3]'):
             if node.name == 'img' and node.find_parent(class_='tts-btn'):
@@ -231,6 +245,7 @@ class SourceContext:
         if cached is not None:
             content, sound, documents = cached
             self.last_not_found = not content
+            self.remember_page(name, word, documents)
             if name == 'lexin':
                 self.lexin_results[written] = (content, sound)
                 if audio:
@@ -265,9 +280,19 @@ class SourceContext:
                     self.dictionary_cache.put(key, name, word, content, sound, capture['documents'], media)
                 except (OSError, sqlite3.Error) as exc:
                     self.issue(word, 'dictionary_cache', exc)
+                self.remember_page(name, word, capture['documents'])
             return content
         finally:
             self.cache_capture = previous
+
+    def remember_page(self, name, word, documents):
+        """Keep the Fastdic page of the word being looked up, so its headword recording is found without
+        asking Fastdic for the same page again."""
+        if name != 'fastdic' or not documents or not isinstance(documents[0], dict) or not documents[0].get('html'):
+            return
+        if len(self.fastdic_pages) >= 20:
+            self.fastdic_pages.pop(next(iter(self.fastdic_pages)))
+        self.fastdic_pages[word] = documents[0]['html']
 
     def check_budget(self):
         if getattr(self, 'skip_check', None) is not None:
@@ -306,14 +331,14 @@ class SourceContext:
             message = f'HTTP {status}' + (' (rate limited; try again later)' if status == 429 else ' (source unavailable)')
         self.errors.append({'word': word, 'source': source, 'message': str(message)})
 
-    MAX_RATE_LIMIT_WAIT = 300  # A site's Retry-After is followed up to 5 minutes.
+    MAX_RATE_LIMIT_WAIT = 1800  # One wait is at most 30 minutes (also a site's Retry-After).
 
     def rate_limit_wait(self, response, attempt, url):
-        """HTTP 429 (too many requests): wait runtime.rate_limit_wait_seconds, doubled each time (30, 60,
-        120 s), or longer when the site's Retry-After asks for it. The wait does not use up the source's
+        """HTTP 429 (too many requests): wait runtime.rate_limit_wait_minutes, doubled each time (0.5, 1,
+        2 minutes; each wait at most 30 minutes), or longer when the site's Retry-After asks for it. The wait does not use up the source's
         time budget. Skip and Stop still work during it, and so does closing a helper worker."""
         runtime = self.config.section('runtime')
-        seconds = runtime.get('rate_limit_wait_seconds', 30) * 2 ** (attempt - 1)
+        seconds = rate_limit_seconds(runtime) * 2 ** (attempt - 1)
         asked = (response.headers.get('Retry-After') or '').strip()
         if asked.isdigit():
             seconds = max(seconds, int(asked))
@@ -321,7 +346,7 @@ class SourceContext:
         from app.console_report import line, source_label
         source = (self.cache_capture or {}).get('source')
         line('!', source_label(source) if source else urlparse(url).hostname or 'site',
-             f'HTTP 429 (too many requests) · waiting {seconds:g} s, then trying again '
+             f'HTTP 429 (too many requests) · waiting {wait_text(seconds)}, then trying again '
              f'({attempt} of {runtime.get("rate_limit_retries", 3)})')
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
@@ -338,7 +363,7 @@ class SourceContext:
 
     def fetch(self, url, headers=None):
         runtime = self.config.section('runtime')
-        retries = runtime.get('rate_limit_retries', 3) if runtime.get('rate_limit_wait_seconds', 30) > 0 else 0
+        retries = runtime.get('rate_limit_retries', 3) if rate_limit_seconds(runtime) > 0 else 0
         for attempt in range(1, retries + 2):
             response = self.session.get(url, timeout=self.timeout, headers=headers)
             if response.status_code != 429 or attempt > retries:
@@ -575,6 +600,27 @@ class SourceContext:
         self.last_offline = True
         return content
 
+    BASE_CARD_SOURCES = ('fastdic', 'oxford')
+
+    def base_cards(self, name, word, content):
+        """A word with its own page that is also a form of another word (absorbed: an adjective, and the past
+        of absorb): the saved cards of those words, after its own, as "absorbed → absorb". Only for single
+        words, from saved results (no lookup); '' when there are none."""
+        if (name not in self.BASE_CARD_SOURCES or not content or 'lexin-form-note' in content
+                or self.dictionary_cache is None or not re.fullmatch(r"[A-Za-z]+(?:'[A-Za-z]+)?", word)):
+            return ''
+        from app.dictionary_cache import cache_key
+        from app.lexin_scraper import form_note
+        try:
+            settings = json.loads(cache_key(name, word, self.config))[3]
+            rows = [row for row in self.dictionary_cache.form_results(name, word)
+                    if json.loads(row['key'])[3] == settings and row['headword'].strip().lower() != word.lower()
+                    and re.fullmatch(r"[A-Za-z]+", row['headword'].strip())][:2]
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            self.issue(word, 'dictionary_cache', exc)
+            return ''
+        return ''.join(form_note(word, row['headword']) + row['content'] for row in rows)
+
     def _restore_entry_audio(self, entry):
         for filename, kind, data in entry['media']:  # Table pronunciations the entry plays.
             if kind != 'audio' or Path(filename).name != filename:
@@ -735,6 +781,13 @@ def dictionary_content(name, word, number, ctx):
     word = split_lookup(word, getattr(ctx, 'language', None))[0]  # "en skål!" -> "skål" for every dictionary.
     if isinstance(ctx, SourceContext):
         content = ctx.cache_result(name, word, lambda: _dictionary_content(name, word, number, ctx))
+        content += ctx.base_cards(name, word, content)
+        if name == 'fastdic':  # Parts turned off are left out of the card; the saved result keeps them.
+            from app.card_parts import without_parts
+            content = without_parts(content, hidden_fastdic_parts(ctx.config))
+            if ctx.config.data.get('sources', {}).get('fastdic', {}).get('english_only', False) is True:
+                from app.card_parts import english_only
+                content = english_only(content)
     else:
         content = _dictionary_content(name, word, number, ctx)
     return restore_separators(name, content)
@@ -952,7 +1005,9 @@ def render_fastdic(soup, limit):
                 items.append((words, 'sub'))
         countable = meaning.select_one('.pos .countable-uncountable')
         items += [(countable.get_text(' ', strip=True) if countable else '', 'sub')]
-        items += [(label, 'label') for label in labels]
+        register = meaning.select_one('.pos .formal-informal')  # formal, informal
+        items += [(register.get_text(' ', strip=True) if register else '', 'label')]
+        items += [(label, 'label ' + cp.PERSIAN) for label in labels]  # Subject labels are Persian (شیمی).
         cefr = meaning.select_one('.pos .cefr')
         items.append((cefr.get_text(' ', strip=True) if cefr else '', 'cefr'))
         examples = []
@@ -962,15 +1017,67 @@ def render_fastdic(soup, limit):
                 examples.append(cp.example(lines[0].get_text(' ', strip=True),
                                            lines[1].get_text(' ', strip=True) if len(lines) > 1 else ''))
         group = groups.setdefault(english.lower(), {'english': english, 'persian': persian, 'senses': []})
+        note = meaning.select_one('.meaning-description')  # "British spelling: annexe"
+        note = (f'<div class="dict-note {cp.PERSIAN}" dir="rtl">{cp.esc(note.get_text(" ", strip=True))}</div>'
+                if note and note.get_text(strip=True) else '')
         group['senses'].append('<div class="dict-sense">' + cp.tags(items)
-                               + f'<div class="dict-def">{cp.esc(text)}</div>' + ''.join(examples) + '</div>')
+                               + f'<div class="dict-def {cp.PERSIAN}">{cp.esc(text)}</div>' + note + ''.join(examples) + '</div>')
     if not groups:
         raise ValueError('Fastdic definitions not found')
+    extras = fastdic_extras(root)
     for group in groups.values():
         pieces.append(f'<div class="dict-group {cp.pos_class(group["english"])}">'
                       + f'<div class="dict-pos">{cp.pos_pill(group["english"], group["persian"])}</div>'
                       + ''.join(group['senses']) + '</div>')
-    return f'<div class="{cp.CARD_MARK} dict-fastdic">' + ''.join(pieces) + '</div>'
+    pieces.extend(cp.extra(part, extras[part]) for part, _ in cp.FASTDIC_PARTS if part in extras)
+    return f'<div class="{cp.CARD_MARK} {cp.FASTDIC_MARK} dict-fastdic">' + ''.join(pieces) + '</div>'
+
+
+def fastdic_extras(root):
+    """Fastdic's other parts, {part: html} (card_parts.FASTDIC_PARTS): word family, English meanings (each
+    meaning in English with its synonyms and antonyms), collocations, phrasal verbs and idioms."""
+    from app import card_parts as cp
+    rows = []
+    for item in root.select('#synonyms-antonyms .result__synonyms_antonyms'):
+        definition = item.select_one('.definition')
+        pos = definition.select_one('.pos') if definition else None
+        english = pos.get_text(' ', strip=True) if pos else ''
+        if pos:
+            pos.extract()
+        meaning = definition.get_text(' ', strip=True) if definition else ''
+        lists = []
+        for block in item.select('.synonyms_antonyms'):
+            kind = 'ant' if 'synonyms_antonyms--antonyms' in (block.get('class') or []) else 'syn'
+            label = block.select_one('.synonyms_antonyms--title')
+            words = [w.get_text(' ', strip=True) for w in block.select('.synonyms_antonyms--content > span')]
+            lists.append(cp.chips(label.get_text(' ', strip=True).rstrip(':') if label else
+                                  ('Antonyms' if kind == 'ant' else 'Synonyms'), words[:cp.SYNONYMS_SHOWN], kind))
+        if meaning or any(lists):
+            rows.append(f'<div class="dict-syn-row {cp.pos_class(english)}" dir="ltr">'
+                        + (f'<div class="dict-syn-head"><span class="dict-num">{len(rows) + 1}</span>'
+                           + (f'<span class="dict-tag dict-sub">{cp.esc(english)}</span> ' if english else '')
+                           + f'<span class="dict-syn-def">{cp.esc(meaning)}</span></div>' if meaning or english else '')
+                        + ''.join(lists) + '</div>')
+    title = root.select_one('header.results__header h1')
+    current = title.get_text(' ', strip=True) if title else ''
+    families = []
+    for item in root.select('#word-family .result__word-family'):
+        pos = item.select_one('.pos')
+        families.append(cp.family(pos.get_text(' ', strip=True).split(' - ')[0] if pos else '',
+                                  [w.get_text(' ', strip=True) for w in item.select('a, strong')], current))
+    parts = {'word_family': ''.join(families), 'english': ''.join(rows)}
+    for part, section in (('collocations', 'collocations'), ('phrasal_verbs', 'phrasal-verbs'), ('idioms', 'idioms')):
+        parts[part] = ''.join(cp.phrase(p.select_one('.english').get_text(' ', strip=True),
+                                        [m.get_text(' ', strip=True) for m in p.select('.persian')])
+                              for p in root.select(f'#{section} .results__english-idioms') if p.select_one('.english'))
+    return parts
+
+
+def hidden_fastdic_parts(config):
+    """The Fastdic parts turned off in [sources.fastdic] (word_family = false, ...)."""
+    from app.card_parts import FASTDIC_PARTS
+    settings = config.data.get('sources', {}).get('fastdic', {})
+    return {part for part, _ in FASTDIC_PARTS if settings.get(part, True) is False}
 
 
 RESTYLED_SOURCES = ('fastdic', 'oxford')
@@ -981,10 +1088,12 @@ def restyle_card(source, key, content, documents):
     """A saved Fastdic or Oxford result in today's card design, rebuilt from the pages saved with it
     (no lookup). content unchanged when it already has the design or is not found; None when it cannot
     be rebuilt from its pages (the old card is then kept, or a lookup made for an offline answer)."""
-    from app.card_parts import CARD_MARK
+    from app.card_parts import CARD_MARK, FASTDIC_MARK
     if (source not in RESTYLED_SOURCES or not content
-            or CARD_MARK in content and not (source == 'oxford' and 'dict-pos-fa' in content)):
-        return content  # (An Oxford card with a Persian label, from before 5.18.0, is rebuilt in English.)
+            or CARD_MARK in content and not (source == 'oxford' and 'dict-pos-fa' in content)
+            and not (source == 'fastdic' and FASTDIC_MARK not in content)):
+        return content  # Rebuilt: an Oxford card with a Persian label (before 5.18.0), a Fastdic card without
+        # English meanings at the top, collocations, idioms and marked Persian (before 5.20.0).
     if any(isinstance(d, dict) and d.get('offline_forms') for d in documents or []):
         return None  # Built from saved words: built again from their rebuilt results.
     try:
@@ -1049,7 +1158,10 @@ def select_audio(word, number, ctx, spoken=None):
                     raise ValueError('No headword pronunciation available')
                 return sound
             if provider == 'fastdic':
-                soup = BeautifulSoup(ctx.fetch('https://fastdic.com/word/' + quote(spoken, safe='')).text, 'html.parser')
+                page = ctx.fastdic_pages.get(spoken)  # The page the dictionary just used: no second request.
+                if page is None:
+                    page = ctx.fetch('https://fastdic.com/word/' + quote(spoken, safe='')).text
+                soup = BeautifulSoup(page, 'html.parser')
                 accent = ctx.config.section('audio')['english_accent']
                 span = soup.select_one(f'span.audio.js-audio[data-type="{accent}"]')
                 if not span or not span.get('data-src'):

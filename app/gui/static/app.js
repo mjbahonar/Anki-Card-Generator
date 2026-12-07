@@ -155,6 +155,11 @@ function changedPaths() {
 }
 function orderChanged() { return !same(state.order, state.baseOrder); }
 function decksChanged() { return !same(state.decks, state.baseDecks); }
+function workersOnly() {
+  const keys = changedPaths();
+  return keys.length > 0 && !orderChanged() && !decksChanged()
+    && keys.every((key) => key === 'runtime.parallel_lookups' || key === 'runtime.worker_proxies');
+}
 function dirtyCount() { return changedPaths().length + (orderChanged() ? 1 : 0) + (decksChanged() ? 1 : 0); }
 function tabDirty(tab) {
   const changed = new Set(changedPaths());
@@ -431,7 +436,7 @@ function chips(field) {
 }
 
 // ---------------------------------------------------------------- parallel lookups
-// runtime.parallel_lookups (1-3) and runtime.worker_proxies (one URL per worker, '' = direct) as one card.
+// runtime.parallel_lookups (1-5) and runtime.worker_proxies (one URL per worker, '' = direct) as one card.
 const PROXY_DEFAULT_PORT = { http: '10809', socks5: '10808' };  // v2rayN's local ports.
 function parseProxy(url) {
   if (!url) return { kind: 'direct', host: '', port: '' };
@@ -453,7 +458,7 @@ function proxyValid(p) {
 function renderWorkers(countField, proxyField) {
   const countKey = dotted(countField.path), proxyKey = dotted(proxyField.path);
   const card = el('div', { class: 'card workers-card', 'data-key': countKey });
-  const parsed = [0, 1, 2].map((i) => parseProxy((state.values.get(proxyKey) || [])[i] || ''));
+  const parsed = [0, 1, 2, 3, 4].map((i) => parseProxy((state.values.get(proxyKey) || [])[i] || ''));
   // Typing only stores the value (no redraw, so the cursor stays); other changes redraw the card.
   const store = () => {
     const urls = parsed.map(proxyUrl);
@@ -469,7 +474,7 @@ function renderWorkers(countField, proxyField) {
   const draw = () => {
     const count = Number(state.values.get(countKey)) || 1;
     const segment = el('div', { class: 'segmented', role: 'radiogroup', 'aria-label': fieldLabel(countField) },
-      [1, 2, 3].map((n) => el('button', {
+      [1, 2, 3, 4, 5].map((n) => el('button', {
         type: 'button', role: 'radio', 'aria-checked': String(n === count), class: n === count ? 'on' : '',
         onclick: () => { setValue(countField, n); draw(); },
       }, el('strong', { text: String(n) }), el('span', { text: t('workers.speed_' + n) }))));
@@ -503,7 +508,10 @@ function workerRow(p, index, active, on) {
       try {
         const r = await api('POST', '/api/proxy/test', { proxy: proxyUrl(p) });
         result.className = 'proxy-result ' + (r.ok ? 'ok' : 'bad');
-        result.textContent = r.ok ? t('workers.reachable', { ms: r.ms }) : t('workers.unreachable', { error: concise(r.error) });
+        // One part per dictionary that is on: "Fastdic 230 ms · Oxford: HTTP 429 (too many requests)".
+        result.textContent = (r.sites || []).map((s) => s.ok ? t('workers.site_ok', { site: s.title, ms: s.ms })
+          : t('workers.site_bad', { site: s.title, error: concise(s.error) })).join(' · ')
+          || (r.ok ? t('workers.reachable', { ms: r.ms }) : t('workers.unreachable', { error: concise(r.error) }));
         result.title = r.error || '';
       } catch (error) {
         result.className = 'proxy-result bad';
@@ -669,7 +677,7 @@ function renderSettingsFile() {
       banner('ok', t('settings.imported', { backup: result.backup }));
     } catch (e) { banner('error', e.status === 409 ? t('error.busy') : e.error); }
   });
-  const importButton = el('button', { class: 'btn', text: t('settings.import'), disabled: state.job.running,
+  const importButton = el('button', { class: 'btn', text: t('settings.import'), disabled: state.job.running, 'data-idle': true,
     onclick: () => picker.click() });
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: t('settings.title') })),
@@ -1046,7 +1054,11 @@ async function loadStats(card) {
   db.sources = [...new Set(stats.sources.map((s) => s.source))];
   const tile = (label, value, sub) => el('div', { class: 'tile' }, el('span', { class: 'tile-label', text: label }),
     el('strong', { text: value }), sub ? el('span', { class: 'tile-sub', text: sub }) : null);
-  const audio = stats.media.find((m) => m.kind === 'audio') || { files: 0, bytes: 0 };
+  // Recordings are files in this database's audio folder (Audio/<database name>).
+  const folder = stats.audio_folder || { files: 0, bytes: 0, providers: {} };
+  const audio = { files: folder.files, bytes: folder.bytes,
+    sub: [formatBytes(folder.bytes), ...Object.entries(folder.providers || {}).sort((a, b) => b[1] - a[1])
+      .map(([name, n]) => `${t('db.audio_' + name, {}, name)}: ${n}`)].join(' · ') };
   const table = el('table', { class: 'db-table' },
     el('thead', {}, el('tr', {}, [t('db.source'), t('db.results'), t('db.indirect'), t('db.not_found'), t('db.text'), t('db.last_saved'), ''].map((h) => el('th', { text: h })))),
     el('tbody', {}, stats.sources.map((s) => el('tr', {},
@@ -1054,7 +1066,7 @@ async function loadStats(card) {
       el('td', { text: String(s.indirect || 0) }), el('td', { text: String(s.not_found) }), el('td', { text: formatBytes(s.text_bytes) }),
       el('td', { text: s.newest || '' }),
       el('td', {}, s.not_found ? el('button', { class: 'btn ghost small', text: t('db.forget_not_found'),
-        disabled: state.job.running,
+        disabled: state.job.running, 'data-idle': true,
         onclick: () => dbAction('/api/db/forget_not_found', { source: s.source, translation: s.translation || null },
           t('db.forget_confirm', { source: dictSourceName(s.source, s.translation), count: s.not_found })) }) : null)))));
   card.replaceChildren(
@@ -1062,7 +1074,7 @@ async function loadStats(card) {
       el('span', { class: 'spacer' }),
       el('button', { class: 'btn ghost small', text: t('db.refresh'), onclick: () => renderPage() }),
       stats.not_found ? el('button', { class: 'btn ghost small', text: t('db.forget_all_not_found', { count: stats.not_found }),
-        disabled: state.job.running,
+        disabled: state.job.running, 'data-idle': true,
         onclick: () => dbAction('/api/db/forget_not_found', {}, t('db.forget_all_confirm', { count: stats.not_found })) }) : null,
       el('button', { class: 'btn small', text: t('db.compact'), disabled: state.job.running || !stats.exists, onclick: async () => {
         const result = await dbAction('/api/db/compact', {});
@@ -1076,7 +1088,7 @@ async function loadStats(card) {
         tile(t('db.not_found'), String(stats.not_found), t('db.not_found_sub')),
         tile(t('db.entries'), String(stats.entries || 0), t('db.entries_sub')),
         tile(t('db.forms'), String(stats.forms || 0), t('db.forms_sub')),
-        tile(t('db.audio'), String(audio.files), formatBytes(audio.bytes)),
+        tile(t('db.audio'), String(audio.files), audio.sub),
         tile(t('db.media'), formatBytes(stats.media_bytes), stats.media.map((m) => `${m.kind}: ${m.files}`).join(' · ')),
         tile(t('db.text'), formatBytes(stats.text_bytes), stats.oldest ? t('db.since', { date: '⁦' + stats.oldest.slice(0, 10) + '⁩' }) : '')),
       table)
@@ -1235,10 +1247,10 @@ function renderDbRow(row) {
       row.media_files ? formatBytes(row.media_bytes) : '', (row.saved_at || '').slice(0, 16)].filter(Boolean)
       .flatMap((part, i) => [i ? ' · ' : null, el('bdi', { text: part })])),
     el('span', { class: 'db-actions' },
-      el('button', { class: 'btn ghost small', text: t('db.fetch_again'), disabled: state.job.running, title: t('db.fetch_again_help'),
+      el('button', { class: 'btn ghost small', text: t('db.fetch_again'), disabled: state.job.running, 'data-idle': true, title: t('db.fetch_again_help'),
         onclick: () => start('refresh_word', { word: row.word, source: row.source,
           ...(row.source === 'lexin' ? { translation: row.translation || 'english' } : {}) }) }),
-      el('button', { class: 'btn ghost small danger-text', text: t('db.delete'), disabled: state.job.running,
+      el('button', { class: 'btn ghost small danger-text', text: t('db.delete'), disabled: state.job.running, 'data-idle': true,
         onclick: () => dbAction('/api/db/delete', { keys: [row.key] }, t('db.delete_confirm', { word: row.word, source: sourceName(row.source) })) })),
     open ? details : null);
   if (open) loadEntry(row, details);
@@ -1269,7 +1281,7 @@ function renderCacheTools() {
       el('div', { class: 'field-label' }, el('label', { text: t('dbfile.title') })),
       el('div', { class: 'cache-row' }, el('code', { class: 'db-path', text: String(state.values.get('dictionary_cache.path') || '') }),
         ...[[false, 'dbfile.open'], [true, 'dbfile.create']].map(([create, label]) => el('button', {
-          class: 'btn', text: t(label), disabled: state.job.running, onclick: async (e) => {
+          class: 'btn', text: t(label), disabled: state.job.running, 'data-idle': true, onclick: async (e) => {
             if (dirtyCount() && !(await confirmBox(t('confirm.reload')))) return;
             e.target.disabled = true;
             try {
@@ -1281,7 +1293,7 @@ function renderCacheTools() {
       el('div', { class: 'field' },
       el('div', { class: 'field-label' }, el('label', { text: t('cache.source') })),
       el('div', { class: 'cache-row' }, select, el('button', {
-        class: 'btn', text: t('cache.clear'), disabled: state.job.running,
+        class: 'btn', text: t('cache.clear'), disabled: state.job.running, 'data-idle': true,
         onclick: async () => {
           const name = select.options[select.selectedIndex].text;
           if (await confirmBox(t('cache.confirm', { source: name }))) start('clear_cache', { source: select.value });
@@ -1291,14 +1303,14 @@ function renderCacheTools() {
       el('div', { class: 'field' },
         el('div', { class: 'field-label' }, el('label', { text: t('cache.upgrade_title') })),
         el('div', { class: 'cache-row' }, el('button', {
-          class: 'btn', text: t('cache.upgrade'), disabled: state.job.running,
+          class: 'btn', text: t('cache.upgrade'), disabled: state.job.running, 'data-idle': true,
           onclick: async () => { if (await confirmBox(t('cache.upgrade_confirm'))) start('upgrade_cache'); },
         })),
         el('div', { class: 'field-help', text: t('cache.upgrade_desc') })),
       el('div', { class: 'field' },
         el('div', { class: 'field-label' }, el('label', { text: t('cache.offline_title') })),
         el('div', { class: 'cache-row' }, el('button', {
-          class: 'btn', text: t('cache.offline_refresh'), disabled: state.job.running,
+          class: 'btn', text: t('cache.offline_refresh'), disabled: state.job.running, 'data-idle': true,
           onclick: async () => { if (await confirmBox(t('cache.offline_confirm'))) start('refresh_offline'); },
         })),
         el('div', { class: 'field-help', text: t('cache.offline_desc') })),
@@ -1348,7 +1360,7 @@ function renderLexinCopy() {
   return el('div', { class: 'field' },
     el('div', { class: 'field-label' }, el('label', { text: t('cache.lexin_title') })),
     el('div', { class: 'cache-row' }, target, el('button', {
-      class: 'btn', text: t('cache.lexin_fetch'), disabled: state.job.running,
+      class: 'btn', text: t('cache.lexin_fetch'), disabled: state.job.running, 'data-idle': true,
       onclick: async () => {
         const name = `Lexin · ${t('option.' + target.value)}`;
         if (await confirmBox(t('cache.lexin_confirm', { name }))) start('fetch_lexin', { translation: target.value });
@@ -1368,8 +1380,10 @@ function refreshChrome() {
   const running = state.job.running;
   const progress = state.job.progress;
   const invalid = state.invalid.size > 0;
-  $('#save').disabled = !count || running || invalid || state.busy;
-  $('#revert').disabled = !count || running || state.busy;
+  // During a run only the parallel lookups card can be saved; the run uses it from the next word.
+  const savable = !running || (['run', 'fetch_lexin'].includes(state.job.kind) && workersOnly());
+  $('#save').disabled = !count || !savable || invalid || state.busy;
+  $('#revert').disabled = !count || !savable || state.busy;
   $('#run').hidden = running;
   $('#run-db').hidden = running;
   $('#stop').hidden = !running;
@@ -1381,6 +1395,8 @@ function refreshChrome() {
   $('#run-db').disabled = invalid || state.busy;
   $('#check').disabled = running || invalid || state.busy;
   $('#reload').disabled = running || state.busy;
+  // Buttons drawn during a run come back when it ends (and go grey when one starts), without redrawing the page.
+  document.querySelectorAll('[data-idle]').forEach((button) => { button.disabled = running; });
   document.querySelectorAll('.field[data-key]').forEach((row) => {
     const key = row.dataset.key;
     row.classList.toggle('changed', !same(state.values.get(key), state.baseline.get(key)));

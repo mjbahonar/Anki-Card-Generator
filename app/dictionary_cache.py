@@ -44,6 +44,8 @@ def cache_key(name, word, config, audio=False, extra=None):
     elif name in ('fastdic', 'cambridge', 'oxford'):
         settings.setdefault('examples_per_definition', 3)
         settings.pop('offline_forms', None)  # How an answer was found, not what it is.
+        for part in ('word_family', 'english', 'collocations', 'phrasal_verbs', 'idioms', 'english_only'):
+            settings.pop(part, None)  # Fastdic parts a card shows; the result always holds them all.
     elif name == 'images':
         settings.setdefault('count', 3)
         settings.setdefault('priority', ['google', 'commons'])
@@ -156,14 +158,18 @@ def split_lexin(content, documents):
 # Parts of a saved page no card, word form or archive needs: icon drawings, scripts, styles, comments.
 PAGE_JUNK = re.compile(r'<svg\b.*?</svg\s*>|<script\b.*?</script\s*>|<style\b.*?</style\s*>|'
                        r'<noscript\b.*?</noscript\s*>|<!--(?!entry:).*?-->', re.S | re.I)
-PAGE_PARTS = 'section.search, form.js-search-box, .results__faqs, .results__cite'
-PAGE_PARTS_MARKS = ('js-search-box', 'results__faqs', 'results__cite')
+# Fastdic's search box, FAQ, "how to cite" and nearby words; its ads (banners, the AI tool box, linked
+# pictures) and meaning pictures, which cards do not show.
+PAGE_PARTS = ('section.search, form.js-search-box, .results__faqs, .results__cite, #cite, #near-words, #faqs, '
+              '.vt-word-banner, .relevant, .link-banner, a[href*="/go/"], .js-gallery, section.tab-wrapper')
+PAGE_PARTS_MARKS = ('js-search-box', 'results__faqs', 'results__cite', 'id="cite"', 'id="near-words"', 'id="faqs"',
+                    'vt-word-banner', 'link-banner', '/go/', 'js-gallery', 'tab-wrapper')
 SLIM_SOURCES = ('fastdic', 'oxford', 'cambridge', 'dict_com', 'dictionary_com', 'faraazin', 'b_amooz')
 
 
 def slim_page(markup):
-    """A saved dictionary page without icons (SVG), scripts, styles, comments and Fastdic's search box,
-    FAQ and citation boxes, with runs of whitespace made one space. The dictionary text, its markup and
+    """A saved dictionary page without icons (SVG), scripts, styles, comments, Fastdic's search box, FAQ,
+    citation and nearby-word boxes, ads and meaning pictures, with runs of whitespace made one space. The dictionary text, its markup and
     media links are kept, so cards and word forms are built from it exactly as from the full page."""
     text = re.sub(r'\s{2,}', ' ', PAGE_JUNK.sub('', str(markup)))
     if any(mark in text for mark in PAGE_PARTS_MARKS):  # Fastdic's search box, FAQ and "how to cite".
@@ -320,6 +326,10 @@ class DictionaryCache:
                 item['text_bytes'] += stored.get((item['source'], item['translation']), 0)  # Shared, compressed Lexin entries.
             info['entries'] = db.execute('SELECT COUNT(*) FROM entries').fetchone()[0]
             info['forms'] = db.execute('SELECT COUNT(DISTINCT form) FROM entry_forms').fetchone()[0]
+            try:  # Fastdic and Oxford: forms listed on saved pages (indexed when forms are first asked for).
+                info['forms'] += db.execute('SELECT COUNT(*) FROM (SELECT DISTINCT source, form FROM source_forms)').fetchone()[0]
+            except sqlite3.Error:
+                pass  # No such table yet.
             info['results'] = sum(s['results'] for s in info['sources'])
             info['not_found'] = sum(s['not_found'] for s in info['sources'])
             info['indirect'] = sum(s['indirect'] for s in info['sources'])
@@ -473,15 +483,33 @@ class DictionaryCache:
                         items = json.loads(documents)
                     except ValueError:
                         continue
-                    slimmed = [dict(d, html=slim_page(d['html'])) if isinstance(d, dict) and isinstance(d.get('html'), str)
-                               else d for d in items]
+                    slimmed = [self._slim_document(d) for d in items]
                     text = json.dumps(slimmed, ensure_ascii=False)
                     if len(text) < len(documents):
                         db.execute('UPDATE results SET documents = ? WHERE key = ?', (text, key))
+                        kept = {name for d in slimmed if isinstance(d, dict) for name in (d.get('assets') or {}).values()}
+                        for (filename,) in db.execute("SELECT filename FROM result_media WHERE key = ? AND kind = 'archive'",
+                                                      (key,)).fetchall():
+                            if filename not in kept:  # A picture of a removed part (an ad).
+                                db.execute("DELETE FROM result_media WHERE key = ? AND kind = 'archive' AND filename = ?",
+                                           (key, filename))
                         changed += 1
+                self._clean(db)  # Pictures no result uses any more.
         finally:
             db.close()
         return changed
+
+    @staticmethod
+    def _slim_document(document):
+        """A saved page slimmed, keeping only the archived pictures it still shows."""
+        if not isinstance(document, dict) or not isinstance(document.get('html'), str):
+            return document
+        page = slim_page(document['html'])
+        def shown(url):  # Pages may give a picture's address relative or with &amp;: its file name is enough.
+            name = url.split('?', 1)[0].rstrip('/').rsplit('/', 1)[-1]
+            return url in page or bool(name) and name in page
+        assets = {url: name for url, name in (document.get('assets') or {}).items() if shown(url)}
+        return dict(document, html=page, assets=assets)
 
     def compact(self):
         """Slim the saved pages, then rebuild the file so space from deleted results and removed page
@@ -842,9 +870,22 @@ class DictionaryCache:
                 content = self._restyle(db, key, source, content, documents)  # Today's card design.
                 if content:
                     found.append({'key': key, 'word': word, 'headword': headword, 'content': content})
+            found = self._closest(db, found)
         finally:
             db.close()
         return found
+
+    @staticmethod
+    def _closest(db, found):
+        """Leave out a word that is itself a form of another one found: Fastdic's adjective page absorbed lists
+        absorbs and absorbing too, but those are forms of the verb absorb, which is also found."""
+        def lists(row, other):  # row's page lists other's headword as a form.
+            return db.execute('SELECT 1 FROM source_forms WHERE key = ? AND form = ?',
+                              (row['key'], normalize_headword(other['headword']))).fetchone() is not None
+        heads = {row['key']: normalize_headword(row['headword']) for row in found}
+        return [row for row in found
+                if not any(other is not row and heads[other['key']] != heads[row['key']]
+                           and lists(other, row) and not lists(row, other) for other in found)]
 
     def base_words(self):
         """Lexin base words: the headwords of saved entries, one per word (hus, not husene), with the

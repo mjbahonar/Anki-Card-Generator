@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest import mock
 
 from app.app_config import Config, ConfigError, load_config
-from app.parallel import (WORKERS_FILE_ENV, Prefetcher, apply_proxy, requested_workers, shown_proxy, worker_count,
-                          worker_proxy)
+from app.parallel import (WORKERS_FILE_ENV, LiveProxies, Prefetcher, apply_proxy, requested_workers, shown_proxy,
+                          switch_proxy, worker_count, worker_proxy)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,6 +26,29 @@ class Context:
 
 
 class ProxyTests(unittest.TestCase):
+    def test_proxies_saved_during_a_run_are_read_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.toml'
+            path.write_text('[runtime]\nworker_proxies = ["", "socks5://127.0.0.1:10808"]\n', encoding='utf-8')
+            live = LiveProxies(Config(path, {'runtime': {'worker_proxies': ['', 'socks5://127.0.0.1:10808']}}))
+            self.assertEqual([live.proxy(n) for n in range(3)], ['', 'socks5://127.0.0.1:10808', ''])
+            path.write_text('[runtime]\nworker_proxies = ["http://127.0.0.1:10809"]\n', encoding='utf-8')
+            os.utime(path, ns=(1, 1))  # Changed on disk (a whole-second clock may not tick between writes).
+            self.assertEqual([live.proxy(n) for n in range(2)], ['http://127.0.0.1:10809', ''])
+            path.write_text('[runtime]\nworker_proxies = ["ftp://x:1"]\n', encoding='utf-8')  # Wrong: kept.
+            os.utime(path, ns=(2, 2))
+            self.assertEqual(live.proxy(0), 'http://127.0.0.1:10809')
+
+    def test_switch_proxy_changes_downloads_and_restarts_the_browser(self):
+        context = apply_proxy(Context(), 'socks5://127.0.0.1:10808')
+        context.browser, context.playwright = mock.Mock(), mock.Mock()
+        browser, playwright = context.browser, context.playwright
+        switch_proxy(context, '')
+        self.assertEqual((context.proxy, context.session.proxies), ('', {}))
+        browser.close.assert_called_once()
+        playwright.stop.assert_called_once()
+        self.assertIsNone(context.browser)
+
     def test_proxies_per_worker(self):
         settings = config(worker_proxies=['', 'socks5://127.0.0.1:10808', 'http://user:pw@10.0.0.2:8080'])
         self.assertEqual([worker_proxy(settings, n) for n in range(4)],
@@ -36,9 +59,9 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(shown_proxy('http://user:pw@10.0.0.2:8080'), '10.0.0.2:8080')  # Never print a password.
         self.assertEqual(shown_proxy(''), 'direct')
 
-    def test_worker_count_is_one_to_three_and_can_change_during_a_run(self):
+    def test_worker_count_is_one_to_five_and_can_change_during_a_run(self):
         self.assertEqual(worker_count(config()), 1)
-        self.assertEqual(worker_count(config(parallel_lookups=9)), 3)
+        self.assertEqual(worker_count(config(parallel_lookups=9)), 5)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'workers'
             with mock.patch.dict(os.environ, {WORKERS_FILE_ENV: str(path)}):
@@ -46,14 +69,14 @@ class ProxyTests(unittest.TestCase):
                 path.write_text('3', encoding='utf-8')
                 self.assertEqual(requested_workers(1), 3)
                 path.write_text('7', encoding='utf-8')
-                self.assertEqual(requested_workers(1), 3)
+                self.assertEqual(requested_workers(1), 5)
 
     def test_settings_are_checked(self):
         import tomlkit
         with tempfile.TemporaryDirectory() as folder:
-            for runtime, ok in (({'parallel_lookups': 3, 'worker_proxies': ['', 'socks5://127.0.0.1:1080']}, True),
-                                ({'parallel_lookups': 4}, False), ({'parallel_lookups': True}, False),
-                                ({'worker_proxies': ['ftp://x:1']}, False), ({'worker_proxies': ['', '', '', '']}, False)):
+            for runtime, ok in (({'parallel_lookups': 5, 'worker_proxies': ['', '', '', '', 'socks5://127.0.0.1:1080']}, True),
+                                ({'parallel_lookups': 6}, False), ({'parallel_lookups': True}, False),
+                                ({'worker_proxies': ['ftp://x:1']}, False), ({'worker_proxies': [''] * 6}, False)):
                 with self.subTest(runtime=runtime):
                     doc = tomlkit.parse((ROOT / 'config.toml').read_text(encoding='utf-8'))
                     doc['input']['file'] = str(ROOT / 'config.toml')
@@ -79,12 +102,31 @@ class ProxyTestButtonTests(unittest.TestCase):
                                                            'https': 'socks5h://127.0.0.1:10808'})
         with mock.patch('requests.get', side_effect=requests.ConnectionError('refused')):
             result = test_proxy('http://127.0.0.1:9')
-        self.assertEqual((result['ok'], result['error']), (False, 'refused'))
+        self.assertEqual((result['ok'], result['error']), (False, 'Lexin: refused'))
         with mock.patch('requests.get', return_value=response) as get:
             test_proxy('')
         self.assertEqual(get.call_args.kwargs['proxies'], {})  # Direct.
         with self.assertRaises(ValueError):
             test_proxy('ftp://127.0.0.1:21')
+
+    def test_opens_the_dictionaries_that_are_on(self):
+        import tomlkit
+        from app.gui.tools import test_proxy
+        with tempfile.TemporaryDirectory() as folder:
+            doc = tomlkit.parse((ROOT / 'config.toml').read_text(encoding='utf-8'))
+            doc['language']['source'] = 'en'
+            for name, source in doc['sources'].items():
+                if hasattr(source, 'get') and 'enabled' in source:
+                    source['enabled'] = name in ('fastdic', 'oxford', 'lexin')  # Lexin is not for English.
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+            answers = {'https://fastdic.com/': mock.Mock(status_code=429),
+                       'https://www.oxfordlearnersdictionaries.com/': mock.Mock(status_code=200)}
+            with mock.patch('requests.get', side_effect=lambda url, **kw: answers[url]):
+                result = test_proxy('', path)
+        self.assertEqual(sorted((s['title'], s['ok'], s['error']) for s in result['sites']),
+                         [('Fastdic', False, 'HTTP 429 (too many requests)'), ("Oxford Learner's Dictionary", True, '')])
+        self.assertEqual(result['error'], 'Fastdic: HTTP 429 (too many requests)')
 
 
 class PrefetcherTests(unittest.TestCase):
@@ -133,6 +175,42 @@ class PrefetcherTests(unittest.TestCase):
         self.assertEqual(prefetcher.helper_of(0), '')  # The run looked it up itself.
         self.assertEqual(prefetcher.helper_of(1), 'worker 2 (127.0.0.1:10808)')  # No password shown.
         self.assertEqual(prefetcher.helper_of(2), '')  # Everything was saved: nobody asked a site.
+
+    def test_helper_of_names_the_proxy_saved_during_the_run(self):
+        """A worker with no proxy when the run started, given one in the settings during the run: the log
+        names the proxy it really used for each word, not the one config.toml had at the start."""
+        import tomlkit
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps({'runtime': {'worker_proxies': ['']}}), encoding='utf-8')
+            cfg = Config(path, {'runtime': {'word_delay_seconds': 0, 'worker_proxies': ['']}})
+            gate = threading.Event()
+
+            def lookup(context, number, word):
+                if word == 'b':
+                    gate.wait(5)  # The helper is on b while the settings are saved.
+                return True
+            prefetcher = Prefetcher(cfg, [(1, 'a'), (2, 'b'), (3, 'c')], lookup, lambda c: Context(), 2,
+                                    log=lambda *a, **k: None)
+            self.assertIsNone(prefetcher.claim(0))
+            for _ in range(100):
+                if 1 in prefetcher.claimed:
+                    break
+                threading.Event().wait(0.05)
+            path.write_text(tomlkit.dumps({'runtime': {'worker_proxies': ['', 'socks5://127.0.0.1:10811']}}),
+                            encoding='utf-8')
+            os.utime(path, ns=(10**18, 10**18))  # Surely another modification time than before.
+            gate.set()
+            self.assertTrue(prefetcher.claim(1).wait(5))
+            for _ in range(100):  # Let the helper take c too (with the new proxy).
+                if 2 in prefetcher.claimed:
+                    break
+                threading.Event().wait(0.05)
+            pending = prefetcher.claim(2)
+            prefetcher.close(5)
+            self.assertIsNotNone(pending)
+        self.assertEqual(prefetcher.helper_of(1), 'worker 2 (direct)')
+        self.assertEqual(prefetcher.helper_of(2), 'worker 2 (socks5://127.0.0.1:10811)')
 
     def test_the_run_looks_the_next_free_word_up_while_it_waits(self):
         items = [(1, 'a'), (2, 'b'), (3, 'c')]
@@ -212,8 +290,8 @@ class NotFoundRecordingsTests(unittest.TestCase):
             doc['audio']['directory'] = str(folder / 'Audio')
             doc['dictionary_cache']['path'] = str(folder / 'cache.sqlite3')
             (folder / 'config.toml').write_text(tomlkit.dumps(doc), encoding='utf-8')
-            audio = folder / 'Audio'
-            audio.mkdir()
+            audio = folder / 'Audio' / 'cache'  # Audio/<database name>
+            audio.mkdir(parents=True)
             store = DictionaryCache(folder / 'cache.sqlite3')
             store.put('k1', 'lexin', 'hus', '<p>house</p>', '', [], [])
             store.put('k2', 'lexin', 'xyzq', '', '', [{'not_found': True}], [])
@@ -278,3 +356,17 @@ class LanguageMismatchTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SaveDuringRunTests(unittest.TestCase):
+    def test_only_the_parallel_lookups_card_can_be_saved_during_a_run(self):
+        from types import SimpleNamespace
+        from app.gui.server import workers_only
+        run, check = SimpleNamespace(kind='run'), SimpleNamespace(kind='check')
+        count = {'path': ['runtime', 'parallel_lookups'], 'value': 4}
+        proxies = {'path': ['runtime', 'worker_proxies'], 'value': ['', 'socks5://127.0.0.1:10808']}
+        self.assertTrue(workers_only(run, [count, proxies], {}))
+        self.assertFalse(workers_only(check, [count], {}))
+        self.assertFalse(workers_only(run, [count, {'path': ['runtime', 'headless'], 'value': True}], {}))
+        self.assertFalse(workers_only(run, [count], {'sources_order': ['lexin']}))
+        self.assertFalse(workers_only(run, [], {}))

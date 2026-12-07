@@ -59,6 +59,8 @@ FILE_FIELDS = {'input.file': ('.xlsx', '.xlsm', '.xls'), 'style.file': ('.css',)
 LONG_TEXT = {'info.text'}
 # Settings that take a name or a zero-based number (sheet name or index, column header or index).
 NAME_OR_INDEX = {'input.sheet', 'input.word_column'}
+# Numbers that may have decimals even when config.toml holds a whole number (5 minutes, then 0.5).
+DECIMAL = {'runtime.rate_limit_wait_minutes', 'runtime.word_delay_seconds'}
 DECKS = ['anki', 'saved_decks']  # Saved deck names and IDs; deck_name/deck_id hold the active one.
 
 
@@ -101,6 +103,8 @@ def _field(path, item):
     value = item.unwrap() if hasattr(item, 'unwrap') else item
     dotted = '.'.join(path)
     kind = _kind(item, value)
+    if dotted in DECIMAL and kind == 'int':
+        kind = 'float'
     field = {'key': path[-1], 'path': path, 'type': kind, 'value': value, 'help': _comment(item)}
     if dotted in NAME_OR_INDEX and kind in ('int', 'str'):
         field['type'] = 'name_or_index'
@@ -172,6 +176,10 @@ def _coerce(path, existing, value):
             raise EditError(f'{dotted} needs a name or a number (0 = first)')
         return int(text) if text.isdigit() else text
     kind = _kind(existing, existing.unwrap() if hasattr(existing, 'unwrap') else existing)
+    if dotted in DECIMAL and kind in ('int', 'float'):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise EditError(f'{dotted} must be a number')
+        return int(value) if value == int(value) else float(value)
     if kind == 'bool':
         if not isinstance(value, bool):
             raise EditError(f'{dotted} must be true or false')

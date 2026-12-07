@@ -9,8 +9,21 @@ import tomllib
 LEXIN_TRANSLATIONS = ('english', 'persian', 'ukrainian')  # Kept in step with app.lexin_scraper.
 
 
+# Fastdic card parts (app.card_parts.FASTDIC_PARTS): true shows the part in cards.
+FASTDIC_OPTIONS = ('word_family', 'english', 'collocations', 'phrasal_verbs', 'idioms', 'english_only')
+
+
 class ConfigError(ValueError):
     pass
+
+
+DEFAULT_DATABASE = 'Cache/dictionaries.sqlite3'
+
+
+def database_audio_dir(audio_directory, database_path):
+    """Recordings of one database: <audio.directory>/<database file name without extension>.
+    Each database keeps its own folder, so a database and its recordings can be moved together."""
+    return Path(audio_directory) / Path(database_path or DEFAULT_DATABASE).stem
 
 
 @dataclass(frozen=True)
@@ -24,6 +37,11 @@ class Config:
     def resolve(self, value):
         path = Path(value).expanduser()
         return path.resolve() if path.is_absolute() else (self.path.parent / path).resolve()
+
+    def audio_dir(self):
+        """The open database's audio folder (database_audio_dir)."""
+        return database_audio_dir(self.resolve(self.section('audio')['directory']),
+                                  self.data.get('dictionary_cache', {}).get('path'))
 
 
 def load_config(path, check_files=True):
@@ -59,7 +77,7 @@ def load_config(path, check_files=True):
             if key not in data[section]:
                 raise ConfigError(f'Missing {section}.{key}')
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
-                     'rate_limit_wait_seconds', 'rate_limit_retries'} if section == 'runtime' else
+                     'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
                     {'saved_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
@@ -109,12 +127,12 @@ def load_config(path, check_files=True):
         if section == 'anki' and value > 2**63 - 1:
             raise ConfigError(f'anki.{key} exceeds the supported SQLite integer range')
     parallel = data['runtime'].get('parallel_lookups', 1)
-    if type(parallel) is not int or not 1 <= parallel <= 3:
-        raise ConfigError('runtime.parallel_lookups must be 1, 2 or 3 (1 = one word at a time)')
+    if type(parallel) is not int or not 1 <= parallel <= 5:
+        raise ConfigError('runtime.parallel_lookups must be 1 to 5 (1 = one word at a time)')
     proxies = data['runtime'].get('worker_proxies', [])
-    if (not isinstance(proxies, list) or len(proxies) > 3 or not all(isinstance(p, str) for p in proxies)
+    if (not isinstance(proxies, list) or len(proxies) > 5 or not all(isinstance(p, str) for p in proxies)
             or any(p.strip() and not p.strip().lower().startswith(('http://', 'https://', 'socks5://')) for p in proxies)):
-        raise ConfigError('runtime.worker_proxies must be a list of up to 3 proxy URLs, one per worker: "" for a direct '
+        raise ConfigError('runtime.worker_proxies must be a list of up to 5 proxy URLs, one per worker: "" for a direct '
                           'connection, or http://host:port, https://host:port or socks5://host:port')
     # Optional Excel row range (row numbers as shown in Excel); 0 = no limit on that side.
     first_row, last_row = data['input'].get('first_row', 0), data['input'].get('last_row', 0)
@@ -140,9 +158,10 @@ def load_config(path, check_files=True):
     runtime = data['runtime']
     if type(runtime.get('random_delay', False)) is not bool:
         raise ConfigError('runtime.random_delay must be true or false')
-    wait = runtime.get('rate_limit_wait_seconds', 30)
-    if type(wait) not in (int, float) or not math.isfinite(wait) or not 0 <= wait <= 300:
-        raise ConfigError('runtime.rate_limit_wait_seconds must be a number from 0 to 300 (0: no wait after HTTP 429)')
+    for key, most in (('rate_limit_wait_minutes', 30), ('rate_limit_wait_seconds', 1800)):  # seconds: v5.19.0
+        wait = runtime.get(key, 0)
+        if type(wait) not in (int, float) or not math.isfinite(wait) or not 0 <= wait <= most:
+            raise ConfigError(f'runtime.{key} must be a number from 0 to {most} (0: no wait after HTTP 429)')
     retries = runtime.get('rate_limit_retries', 3)
     if type(retries) is not int or not 0 <= retries <= 10:
         raise ConfigError('runtime.rate_limit_retries must be a whole number from 0 to 10')
@@ -187,7 +206,8 @@ def load_config(path, check_files=True):
             raise ConfigError(f'sources.{name}.enabled must be true or false')
         allowed = ({'enabled', 'variant', 'table_audio', 'entries', 'form_entries', 'offline_forms', 'also_forms', 'translation'} if name == 'lexin' else
                    {'enabled', 'count', 'priority'} if name == 'images' else
-                   {'enabled', 'examples_per_definition', 'offline_forms'} if name in ['fastdic', 'oxford'] else
+                   {'enabled', 'examples_per_definition', 'offline_forms', *FASTDIC_OPTIONS} if name == 'fastdic' else
+                   {'enabled', 'examples_per_definition', 'offline_forms'} if name == 'oxford' else
                    {'enabled', 'examples_per_definition'} if name == 'cambridge' else {'enabled'})
         if set(settings) - allowed:
             raise ConfigError(f'Unknown option in sources.{name}')
@@ -202,6 +222,9 @@ def load_config(path, check_files=True):
                 raise ConfigError(f'sources.lexin.{option} must be true or false')
         if name in ('fastdic', 'oxford') and type(settings.get('offline_forms', False)) is not bool:
             raise ConfigError(f'sources.{name}.offline_forms must be true or false')
+        for option in FASTDIC_OPTIONS if name == 'fastdic' else ():
+            if type(settings.get(option, True)) is not bool:
+                raise ConfigError(f'sources.fastdic.{option} must be true or false')
         if name == 'lexin' and (type(settings.get('form_entries', 3)) is not int
                                 or not 0 <= settings.get('form_entries', 3) <= 10):
             raise ConfigError('sources.lexin.form_entries must be a whole number from 0 to 10 (0 = off)')

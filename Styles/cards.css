@@ -481,3 +481,52 @@
 .nightMode .dict-num, .night_mode .dict-num, :root[data-theme='dark'] .dict-num { color: #161616; }
 .nightMode .dict-ex-en, .night_mode .dict-ex-en, :root[data-theme='dark'] .dict-ex-en { color: #dadce0; }
 .nightMode .dict-ex-fa, .night_mode .dict-ex-fa, :root[data-theme='dark'] .dict-ex-fa { color: #c4c7cc; }
+/* Fastdic's other parts: English meanings (under the headword), word family, collocations, phrasal verbs, idioms. */
+.dict-extra { margin: 14px 0; border: 1px solid rgba(127,127,127,.22); border-radius: 12px; overflow: hidden; background: rgba(127,127,127,.03); }
+.dict-extra-title { direction: ltr; text-align: left; padding: 5px 12px; background: rgba(127,127,127,.08); border-bottom: 1px solid rgba(127,127,127,.16); }
+.dict-extra-title span { font-size: .78em; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: #5f6368; }
+.dict-extra-body { padding: 4px 12px 6px; }
+.dict-part-english { border-color: #c6d3e3; }
+.dict-part-english .dict-extra-title { background: #eef3fa; border-bottom-color: #c6d3e3; }
+.dict-part-english .dict-extra-title span { color: #174b78; }
+.dict-syn-row { direction: ltr; text-align: left; padding: 7px 0 7px 10px; margin: 4px 0; border-left: 3px solid var(--l); }
+.dict-syn-row + .dict-syn-row { border-top: 1px solid rgba(127,127,127,.12); }
+.dict-syn-head { margin-bottom: 2px; }
+.dict-syn-head .dict-num { margin-inline-end: 6px; }
+.dict-syn-head .dict-tag { margin-inline-end: 4px; vertical-align: middle; }
+.dict-syn-def { font-size: 1.02em; color: #202124; }
+.dict-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 0; text-align: left; direction: ltr; }
+.dict-chips-label { font-size: .7em; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #5f6368; min-width: 64px; }
+.dict-chip { font-size: .85em; border-radius: 999px; padding: 0 9px; line-height: 1.75; border: 1px solid transparent; }
+.dict-chip.dict-syn { background: #e6f4ea; color: #137333; border-color: #b7dfc3; }
+.dict-chip.dict-ant { background: #fce8e6; color: #b3261e; border-color: #f4c2bd; }
+.dict-phrase { direction: ltr; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 6px 0; border-bottom: 1px solid rgba(127,127,127,.14); }
+.dict-phrase:last-child { border-bottom: 0; }
+.dict-phrase-en { font-weight: 700; color: #174b78; text-align: left; }
+.dict-phrase-en::before { content: '›'; color: #9aa0a6; margin-right: 6px; font-weight: 400; }
+.dict-phrase-fa { color: #5f6368; text-align: right; }
+.dict-note { font-size: .88em; color: #5f6368; margin: 2px 0 4px; }
+.dict-fam-row { padding: 3px 0; }
+.dict-fam-row .dict-tag { margin-inline-end: 4px; min-width: 64px; text-align: center; }
+.dict-chip.dict-fam { background: var(--b); color: var(--c); border-color: var(--l); }
+.dict-chip.dict-fam-self { font-weight: 700; background: var(--c); color: #fff; }
+.dict-en-alt { display: none; }
+.dict-en-only .dict-en-alt { display: inline; }
+.dict-en-only, .dict-en-only .dict-group, .dict-en-only .dict-sense { direction: ltr; text-align: left; }
+.dict-en-only .dict-phrase { display: inline-block; padding: 1px 10px; margin: 3px 4px 3px 0; border: 1px solid #c6d3e3; border-radius: 999px; background: #f3f8fd; }
+.dict-en-only .dict-phrase-en::before { content: none; }
+.nightMode .dict-extra-title span, .night_mode .dict-extra-title span, :root[data-theme='dark'] .dict-extra-title span,
+.nightMode .dict-chips-label, .night_mode .dict-chips-label, :root[data-theme='dark'] .dict-chips-label,
+.nightMode .dict-note, .night_mode .dict-note, :root[data-theme='dark'] .dict-note,
+.nightMode .dict-phrase-fa, .night_mode .dict-phrase-fa, :root[data-theme='dark'] .dict-phrase-fa { color: #c4c7cc; }
+.nightMode .dict-part-english, .night_mode .dict-part-english, :root[data-theme='dark'] .dict-part-english { border-color: #3c5f8c; }
+.nightMode .dict-part-english .dict-extra-title, .night_mode .dict-part-english .dict-extra-title,
+:root[data-theme='dark'] .dict-part-english .dict-extra-title { background: #1d3350; border-bottom-color: #3c5f8c; }
+.nightMode .dict-part-english .dict-extra-title span, .night_mode .dict-part-english .dict-extra-title span,
+:root[data-theme='dark'] .dict-part-english .dict-extra-title span { color: #9cc4ff; }
+.nightMode .dict-syn-def, .night_mode .dict-syn-def, :root[data-theme='dark'] .dict-syn-def { color: #e8eaed; }
+.nightMode .dict-chip.dict-syn, .night_mode .dict-chip.dict-syn, :root[data-theme='dark'] .dict-chip.dict-syn { background: #173a27; color: #8fe0ae; border-color: #2f6b48; }
+.nightMode .dict-chip.dict-ant, .night_mode .dict-chip.dict-ant, :root[data-theme='dark'] .dict-chip.dict-ant { background: #4a1f1c; color: #ffb4ab; border-color: #7a3a33; }
+.nightMode .dict-phrase-en, .night_mode .dict-phrase-en, :root[data-theme='dark'] .dict-phrase-en { color: #9cc4ff; }
+.nightMode .dict-chip.dict-fam-self, .night_mode .dict-chip.dict-fam-self, :root[data-theme='dark'] .dict-chip.dict-fam-self { color: #161616; }
+.nightMode .dict-en-only .dict-phrase, .night_mode .dict-en-only .dict-phrase, :root[data-theme='dark'] .dict-en-only .dict-phrase { background: #1d3350; border-color: #3c5f8c; }

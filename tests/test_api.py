@@ -69,7 +69,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([s.name for s in result.found()], ['lexin', 'images'])
         self.assertEqual(result.source('lexin').title, SOURCE_SPECS['lexin'].title)
         self.assertIn('markup changed', result.source('dict_com').message)
-        self.assertEqual(result.audio, self.directory / 'Audio' / 'hus.mp3')
+        self.assertEqual(result.audio, self.directory / 'Audio' / 'cache' / 'hus.mp3')  # Audio/<database name>
         self.assertEqual(result.images, (images / 'hus_0.png',))
         self.assertEqual({issue['source'] for issue in result.issues}, {'google_translate', 'dict_com'})
 

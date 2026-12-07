@@ -36,6 +36,24 @@ MAX_LINES = 20000
 
 
 PARALLEL_JOBS = ('run', 'fetch_lexin')  # Jobs whose parallel lookups can change while they run.
+WORKER_SETTINGS = (['runtime', 'parallel_lookups'], ['runtime', 'worker_proxies'])
+
+
+def self_settings_audio(app):
+    """The open database's audio folder, Audio/<database name>, from config.toml as saved."""
+    from app.app_config import database_audio_dir
+    try:
+        settings = app._settings()
+    except Exception:
+        settings = {}
+    return database_audio_dir(app.resolve(settings.get('audio', {}).get('directory', 'Audio') or 'Audio'),
+                              settings.get('dictionary_cache', {}).get('path'))
+
+
+def workers_only(job, changes, body):
+    """During a run only the parallel lookups card may be saved: the run reads it at the next word."""
+    return (job.kind in PARALLEL_JOBS and bool(changes) and not body.get('sources_order')
+            and all(isinstance(c, dict) and c.get('path') in WORKER_SETTINGS and 'decks' not in c for c in changes))
 
 
 class Job:
@@ -106,7 +124,7 @@ class GuiApp:
             self.job.workers_file = workers_file
             if kind in PARALLEL_JOBS:
                 try:
-                    self.job.workers = min(3, max(1, int(self._settings().get('runtime', {}).get('parallel_lookups', 1))))
+                    self.job.workers = min(5, max(1, int(self._settings().get('runtime', {}).get('parallel_lookups', 1))))
                 except (OSError, ValueError, TypeError, tomllib.TOMLDecodeError):
                     self.job.workers = 1
             threading.Thread(target=self.job.read, daemon=True).start()
@@ -141,7 +159,7 @@ class GuiApp:
         job = self.job
         if not job or not job.running or job.kind not in PARALLEL_JOBS or job.workers_file is None:
             return False
-        count = min(3, max(1, int(count)))
+        count = min(5, max(1, int(count)))
         job.workers_file.write_text(str(count), encoding='utf-8')
         job.workers = count
         return True
@@ -263,7 +281,7 @@ class GuiApp:
         if not kind or not name or name != Path(name).name or name.startswith('.') or '\\' in name:
             return None
         settings = self._settings()
-        folders = [self.resolve(settings.get('audio', {}).get('directory', 'Audio')),
+        folders = [self_settings_audio(self),
                    self.resolve(settings.get('output', {}).get('directory', 'Output')) / 'media']
         for folder in folders:
             path = folder / name
@@ -387,7 +405,10 @@ def make_handler(app, port_holder):
                 if route == '/api/files':
                     return self._send(HTTPStatus.OK, app.files(params.get('check')))
                 if route == '/api/db/stats':
-                    return self._send(HTTPStatus.OK, app.cache().stats())
+                    from app.gui.tools import audio_folder
+                    stats = app.cache().stats()
+                    stats['audio_folder'] = audio_folder(self_settings_audio(app))
+                    return self._send(HTTPStatus.OK, stats)
                 if route == '/api/db/search':
                     status = params.get('status') or None
                     if status not in (None, 'found', 'indirect', 'offline', 'not_found'):
@@ -416,10 +437,15 @@ def make_handler(app, port_holder):
             try:
                 body = self._body()
                 if self.path == '/api/save':
-                    if app.job and app.job.running:
+                    changes = body.get('changes', [])
+                    if app.job and app.job.running and not workers_only(app.job, changes, body):
                         return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
                     new_version, warning = config_doc.save(
-                        app.config_path, body.get('changes', []), body.get('sources_order'), body.get('version'))
+                        app.config_path, changes, body.get('sources_order'), body.get('version'))
+                    if app.job and app.job.running:  # Worker settings during a run: count now, proxies at the next word.
+                        for change in changes:
+                            if change.get('path') == ['runtime', 'parallel_lookups']:
+                                app.set_workers(change.get('value', 1))
                     return self._send(HTTPStatus.OK, {'version': new_version, 'warning': warning})
                 if self.path == '/api/run':
                     kind = body.get('kind')
@@ -517,7 +543,7 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or ''), body.get('dictionary')))
                 if self.path == '/api/proxy/test':
                     from app.gui.tools import test_proxy
-                    return self._send(HTTPStatus.OK, test_proxy(body.get('proxy', '')))
+                    return self._send(HTTPStatus.OK, test_proxy(body.get('proxy', ''), app.config_path))
                 if self.path == '/api/dictionary/choices':
                     from app.gui.tools import dictionary_choices
                     return self._send(HTTPStatus.OK, {'choices': dictionary_choices(app.config_path)})

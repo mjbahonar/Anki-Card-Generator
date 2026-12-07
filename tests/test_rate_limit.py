@@ -41,6 +41,7 @@ class Base(unittest.TestCase):
         self.data = tomllib.loads((ROOT / 'config.toml').read_text(encoding='utf-8'))
         self.data['media'] = {'anki_directory': ''}
         self.data['dictionary_cache'] = {'enabled': False, 'path': str(self.root / 'c.sqlite3')}
+        self.data['runtime'].pop('rate_limit_wait_minutes', None)  # Tests use the old seconds setting (short waits).
         self.data['runtime'].update(word_delay_seconds=0.25, rate_limit_wait_seconds=0.05, rate_limit_retries=3)
 
     def tearDown(self):
@@ -64,12 +65,34 @@ class WordPauseTests(Base):
     def test_settings_are_checked(self):
         import tomlkit
         for key, value in (('random_delay', 'yes'), ('rate_limit_wait_seconds', -1),
-                           ('rate_limit_wait_seconds', 301), ('rate_limit_retries', 11), ('rate_limit_retries', 1.5)):
+                           ('rate_limit_wait_minutes', 31), ('rate_limit_wait_seconds', 1801),
+                           ('rate_limit_retries', 11), ('rate_limit_retries', 1.5)):
             data = copy.deepcopy(self.data)
             data['runtime'][key] = value
             (self.root / 'config.toml').write_text(tomlkit.dumps(data), encoding='utf-8')
             with self.subTest(key=key, value=value), self.assertRaises(ConfigError):
                 load_config(self.root / 'config.toml', check_files=False)
+
+
+class WaitSettingTests(unittest.TestCase):
+    def test_minutes_with_the_old_seconds_setting_still_read(self):
+        from app.sources import rate_limit_seconds, wait_text
+        self.assertEqual(rate_limit_seconds({'rate_limit_wait_minutes': 5}), 300)
+        self.assertEqual(rate_limit_seconds({'rate_limit_wait_minutes': 0.5, 'rate_limit_wait_seconds': 99}), 30)
+        self.assertEqual(rate_limit_seconds({'rate_limit_wait_seconds': 45}), 45)  # Saved by v5.19.0.
+        self.assertEqual(rate_limit_seconds({}), 30)
+        self.assertEqual([wait_text(s) for s in (30, 60, 90, 1800)], ['30 s', '1 min', '1.5 min', '30 min'])
+
+    def test_gui_takes_decimal_minutes(self):
+        from app.gui.config_doc import apply_changes, describe
+        import tempfile as tf
+        text = '[runtime]\nrate_limit_wait_minutes = 5\n'
+        self.assertIn('rate_limit_wait_minutes = 0.5', apply_changes(text, [{'path': ['runtime', 'rate_limit_wait_minutes'], 'value': 0.5}]))
+        with tf.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.toml'
+            path.write_text(text, encoding='utf-8')
+            field = describe(path)['tabs'][0]['groups'][0]['fields'][0]
+        self.assertEqual(field['type'], 'float')
 
 
 class FetchTests(Base):
@@ -130,6 +153,8 @@ class FetchTests(Base):
 class Context:
     def __init__(self):
         self.errors, self.media, self.last_cache_hit, self.last_not_found = [], set(), False, False
+        self.proxy, self.audio_downloads = '', 0
+        self.session = type('Session', (), {'proxies': {}})()
 
     def issue(self, word, source, message):
         self.errors.append({'word': word, 'source': source, 'message': str(message)})
@@ -165,7 +190,7 @@ class RunTests(unittest.TestCase):
         doc['dictionary_cache']['enabled'] = False
         doc['media']['anki_directory'] = ''
         doc['meaning']['enabled'] = False
-        doc['runtime'].update(word_delay_seconds=0, keep_awake=False, parallel_lookups=1)
+        doc['runtime'].update(word_delay_seconds=0, keep_awake=False, parallel_lookups=1, worker_proxies=[])
         doc['style']['file'] = str(ROOT / 'Styles' / 'cards.css')
         for name, source in doc['sources'].items():
             if hasattr(source, 'get') and 'enabled' in source:
@@ -216,6 +241,59 @@ class RunTests(unittest.TestCase):
             main.run(load_config(self.folder / 'config.toml'), context_factory=lambda cfg: Context())
         self.assertEqual(calls, ['house', 'car', 'boat', 'boat'])
         self.assertIn('boat: found on the second try', out.getvalue())
+
+    def test_helpers_download_the_recording_so_the_run_finds_it(self):
+        """Parallel lookups: a helper downloads the headword recording with the dictionary page, so the run
+        (worker 1) finds it in the Audio folder and does not pause after the word."""
+        import tomlkit
+        path = self.folder / 'config.toml'
+        doc = tomlkit.parse(path.read_text(encoding='utf-8'))
+        doc['runtime']['parallel_lookups'] = 2
+        doc['dictionary_cache'].update(enabled=True, path=str(self.folder / 'c.sqlite3'))
+        doc['audio']['enabled'] = True
+        doc.setdefault('cards', {}).setdefault('normal', {})['audio'] = True
+        path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+        saved, lock, by_run, by_helper = set(), threading.Lock(), [], []
+
+        def lookup(name, word, number, ctx):
+            if threading.current_thread() is threading.main_thread():
+                time.sleep(0.3)  # Let the helper get ahead.
+            return f'<p>{word} meaning</p>'
+
+        def audio(word, number, ctx, spoken=None):
+            with lock:
+                if threading.current_thread() is threading.main_thread():
+                    by_run.append(word)
+                if word in saved:
+                    return f'[sound:{word}.mp3]'  # Reused from the Audio folder.
+                saved.add(word)
+                if threading.current_thread() is not threading.main_thread():
+                    by_helper.append(word)
+            ctx.audio_downloads += 1
+            return f'[sound:{word}.mp3]'
+        with patch('main.dictionary_content', side_effect=lookup), patch('main.select_audio', side_effect=audio),                 redirect_stdout(io.StringIO()):
+            main.run(load_config(path), context_factory=lambda cfg: Context())
+        self.assertEqual(saved, {'house', 'car', 'boat'})
+        self.assertTrue(by_helper)  # Downloaded by the helper, not by the run.
+        self.assertEqual(sorted(by_run), ['boat', 'car', 'house'])  # The run still adds each recording to its card.
+
+    def test_fastdic_recording_comes_from_the_page_just_looked_up(self):
+        from app.sources import select_audio
+        data = tomllib.loads((ROOT / 'config.toml').read_text(encoding='utf-8'))
+        data['dictionary_cache'] = {'enabled': False}
+        data['media'] = {'anki_directory': ''}
+        data['audio'].update(enabled=True, cache=False, english_accent='us', directory=str(self.folder / 'Audio'))
+        data['audio']['word'] = {'en': ['fastdic']}
+        data['language']['source'] = 'en'
+        ctx = SourceContext(Config(self.folder / 'config.toml', data))
+        self.addCleanup(ctx.close)
+        ctx.remember_page('fastdic', 'lord', [{'url': 'u', 'html': '<span class="audio js-audio" data-src="LORD" data-type="us"></span>'}])
+        mp3 = requests.Response()
+        mp3.status_code, mp3.url, mp3._content = 200, 'https://cdn.fastdic.com/x.mp3', b'ID3' + b'0' * 200
+        ctx.session.get = Mock(return_value=mp3)
+        self.assertTrue(select_audio('lord', 1, ctx).startswith('[sound:'))
+        self.assertEqual([c.args[0] for c in ctx.session.get.call_args_list],
+                         ['https://cdn.fastdic.com/c-en-audios/us/mp3/LORD.mp3'])  # Only the recording, not the page.
 
 
 if __name__ == '__main__':

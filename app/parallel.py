@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-MAX_WORKERS = 3
+MAX_WORKERS = 5
 WORKERS_FILE_ENV = 'ANKI_CARD_GENERATOR_WORKERS_FILE'
 LOOKAHEAD = 30  # Words a helper may run ahead of the run.
 PROXY_SCHEMES = ('http://', 'https://', 'socks5://')
@@ -39,6 +39,54 @@ def apply_proxy(context, proxy):
     if proxy:
         context.session.proxies = requests_proxies(proxy)
     return context
+
+
+def switch_proxy(context, proxy):
+    """Send a SourceContext through another connection from its next lookup: downloads at once, the browser
+    by closing it (the next browser lookup starts one through the new proxy)."""
+    context.proxy = proxy
+    context.session.proxies = requests_proxies(proxy)
+    for close in (lambda: context.browser.close(), lambda: context.playwright.stop()):
+        try:
+            close()
+        except Exception:
+            pass
+    context.browser = context.playwright = None
+
+
+class LiveProxies:
+    """runtime.worker_proxies as config.toml has it now: the settings GUI may save new ones during a run. The
+    file is read again only when it changed; a file that cannot be read or has wrong proxies keeps the
+    previous ones."""
+
+    def __init__(self, config):
+        self.path = Path(config.path)
+        self.stamp = self._stamp()
+        self.proxies = list(config.section('runtime').get('worker_proxies', []))
+        self.lock = threading.Lock()
+
+    def _stamp(self):
+        try:
+            return self.path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def proxy(self, number):
+        """Proxy URL of worker number (0 = the run itself), '' for a direct connection."""
+        with self.lock:
+            stamp = self._stamp()
+            if stamp != self.stamp:
+                self.stamp = stamp
+                try:
+                    import tomllib
+                    proxies = tomllib.loads(self.path.read_text(encoding='utf-8')).get('runtime', {}).get('worker_proxies', [])
+                except (OSError, ValueError):
+                    proxies = None
+                if (isinstance(proxies, list) and len(proxies) <= MAX_WORKERS
+                        and all(isinstance(p, str) and (not p.strip() or p.strip().lower().startswith(PROXY_SCHEMES))
+                                for p in proxies)):
+                    self.proxies = proxies
+            return self.proxies[number].strip() if number < len(self.proxies) else ''
 
 
 def requested_workers(default):
@@ -75,10 +123,11 @@ class Prefetcher:
         self.count = count
         self.position = 0  # Index into items of the word the run is on.
         self.claimed = {}  # Item index -> threading.Event, set when that word is done.
-        self.fetched_by = {}  # Item index -> number of the helper that asked a dictionary for it.
+        self.fetched_by = {}  # Item index -> (worker number, proxy it used) when it asked a dictionary.
         self.lock = threading.Lock()
         self.stopping = threading.Event()
         self.threads = {}
+        self.live = LiveProxies(config)  # Proxies saved in the settings GUI during the run.
         self.resize(count)
 
     def resize(self, count):
@@ -115,7 +164,7 @@ class Prefetcher:
         return None, None
 
     def _work(self, number):
-        proxy = worker_proxy(self.config, number)
+        proxy = self.live.proxy(number)
         context, closing = None, False
         try:
             context = apply_proxy(self.factory(self.config), proxy)
@@ -127,6 +176,10 @@ class Prefetcher:
                         del self.threads[number]  # resize starts a new one when it is asked for again.
                         closing = True
                         break
+                proxy = self.live.proxy(number)
+                if proxy != context.proxy:  # Saved in the settings GUI during the run.
+                    switch_proxy(context, proxy)
+                    self.log(f'  Worker {number + 1}: new connection ({shown_proxy(proxy)})', flush=True)
                 index, done = self._next()
                 if index is None:
                     if self.position + 1 >= len(self.items):
@@ -137,7 +190,7 @@ class Prefetcher:
                 try:
                     fresh = self.lookup(context, *self.items[index]) is not False
                     if fresh:
-                        self.fetched_by[index] = number
+                        self.fetched_by[index] = (number, context.proxy)  # The proxy it really used.
                 except BaseException:  # The run looks the word up again and reports what went wrong.
                     pass
                 finally:
@@ -168,7 +221,7 @@ class Prefetcher:
         try:
             fresh = self.lookup(context, *self.items[index]) is not False
             if fresh:
-                self.fetched_by[index] = 0
+                self.fetched_by[index] = (0, getattr(context, 'proxy', ''))
         except Exception:
             pass
         finally:
@@ -180,8 +233,8 @@ class Prefetcher:
 
     def helper_of(self, index):
         """'worker 2 (127.0.0.1:10808)' when a helper looked items[index] up, else ''."""
-        number = self.fetched_by.get(index)
-        return '' if number is None else f'worker {number + 1} ({shown_proxy(worker_proxy(self.config, number))})'
+        found = self.fetched_by.get(index)  # The proxy that worker used then (it can change during a run).
+        return '' if found is None else f'worker {found[0] + 1} ({shown_proxy(found[1])})'
 
     def close(self, timeout=120):
         """Let the helpers finish their current word and close their browsers."""

@@ -69,7 +69,7 @@ class CacheTests(unittest.TestCase):
     def test_lexin_restores_sound_and_table_media_after_deletion(self):
         ctx = self.context()
         def load():
-            ctx.audio_dir.mkdir()
+            ctx.audio_dir.mkdir(parents=True)
             path = ctx.audio_dir / 'table.mp3'
             path.write_bytes(MP3)
             ctx.register_audio(path)
@@ -181,7 +181,7 @@ class CacheTests(unittest.TestCase):
         ctx.session.get = Mock(return_value=Mock(content=b'<html>image unavailable</html>'))
         def load(*args):
             ctx.capture_entry('<img src="/broken.png">', 'https://example.com/entry')
-            ctx.audio_dir.mkdir()
+            ctx.audio_dir.mkdir(parents=True)
             path = ctx.audio_dir / 'headword.mp3'
             path.write_bytes(MP3)
             sound = ctx.register_audio(path)
@@ -227,7 +227,7 @@ class CacheTests(unittest.TestCase):
     def test_corrupted_media_backup_triggers_fetch(self):
         ctx = self.context()
         def load():
-            ctx.audio_dir.mkdir()
+            ctx.audio_dir.mkdir(parents=True)
             path = ctx.audio_dir / 'test.mp3'
             path.write_bytes(MP3)
             ctx.register_audio(path)
@@ -296,7 +296,7 @@ class CacheTests(unittest.TestCase):
 
     def test_delete_word_removes_all_selected_variants_preserving_other_sources_and_media(self):
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         shared = ctx.audio_dir / 'shared.mp3'
         shared.write_bytes(MP3)
         unique = ctx.audio_dir / 'unique.mp3'
@@ -321,7 +321,7 @@ class CacheTests(unittest.TestCase):
 
     def test_delete_source_removes_only_that_source_and_unused_archive_files(self):
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         sound = ctx.audio_dir / 'hus.mp3'
         sound.write_bytes(MP3)
         cache = ctx.dictionary_cache
@@ -376,7 +376,7 @@ class CacheTests(unittest.TestCase):
     def test_cached_tts_table_pronunciation_skips_lexin_wait_and_registers_media(self):
         from app.lexin_scraper import audio_filename, download_table_audio
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         path = ctx.audio_dir / audio_filename('gift', 'google_tts', 'no')
         path.write_bytes(MP3)
         entry, page = Mock(), Mock()
@@ -396,7 +396,7 @@ class CacheTests(unittest.TestCase):
     def test_original_cached_lexin_table_audio_is_preferred_to_tts(self):
         from app.lexin_scraper import audio_filename, download_table_audio
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         path = ctx.audio_dir / audio_filename('gift', 'lexin_table', 'no')
         path.write_bytes(MP3)
         entry, page = Mock(), Mock()
@@ -414,7 +414,7 @@ class CacheTests(unittest.TestCase):
     def test_bad_cached_tts_audio_is_not_reused(self):
         from app.lexin_scraper import audio_filename
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         path = ctx.audio_dir / audio_filename('gift', 'google_tts', 'no')
         path.write_bytes(b'<html>Not audio</html>')
         self.assertEqual(ctx.cached_table_audio_fallback('gift', 'no'), '')
@@ -457,7 +457,7 @@ class CacheTests(unittest.TestCase):
     def test_native_service_failure_does_not_override_existing_original_table_audio(self):
         from app.lexin_scraper import audio_filename, download_table_audio
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         original = ctx.audio_dir / audio_filename('hunder', 'lexin_table', 'no')
         original.write_bytes(MP3)
         entry, page = Mock(), Mock()
@@ -473,7 +473,7 @@ class CacheTests(unittest.TestCase):
 
     def test_refetch_repairs_corrupted_shared_media_blob(self):
         ctx = self.context()
-        ctx.audio_dir.mkdir()
+        ctx.audio_dir.mkdir(parents=True)
         media = ctx.audio_dir / 'voice.mp3'
         media.write_bytes(MP3)
         key = cache_key('oxford', 'book', ctx.config)
