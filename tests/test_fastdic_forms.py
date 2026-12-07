@@ -130,8 +130,22 @@ class FastdicFormTests(unittest.TestCase):
         self.save('run', RUN, 'https://fastdic.com/word/run')
         with closing(sqlite3.connect(self.root / 'cache' / 'dict.sqlite3')) as db, db:
             db.execute('DELETE FROM source_forms')
+        from app import dictionary_cache
+        dictionary_cache.FORMS_INDEXED.clear()  # A new program run: the database is checked for unindexed results.
         ctx = self.context(offline_forms=True)
         self.assertIn('ran → <b>run</b>', dictionary_content('fastdic', 'ran', 2, ctx))
+
+    def test_unindexed_results_are_looked_for_once_per_program_run(self):
+        from unittest.mock import patch
+        from app import dictionary_cache
+        self.save('run', RUN, 'https://fastdic.com/word/run')
+        dictionary_cache.FORMS_INDEXED.clear()
+        store = dictionary_cache.DictionaryCache(self.root / 'cache' / 'dict.sqlite3')
+        real = store._index_missing_forms
+        with patch.object(store, '_index_missing_forms', side_effect=real) as scan:
+            for _ in range(3):
+                self.assertEqual([row['headword'] for row in store.form_results('fastdic', 'ran')], ['run'])
+        self.assertEqual(scan.call_count, 1)  # It read every saved result for each word (0.6 s a word).
 
     def test_option_does_not_change_saved_result_keys(self):
         base = self.context().config

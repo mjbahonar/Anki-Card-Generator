@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 import sqlite3
+import threading
 import zlib
 
 from app.lexin_scraper import LEXIN_TRANSLATIONS, clean_entry, inflected_forms, normalize_headword
@@ -207,6 +208,12 @@ def fastdic_forms(documents):
     if headword:
         forms.add(headword)
     return headword.strip(), {normalize_headword(form) for form in forms if normalize_headword(form)}
+
+
+# (database, source, index rule) whose older results were indexed in this process. New results are indexed when
+# saved (put), so the check for unindexed ones runs once per program run, not for every word.
+FORMS_INDEXED = set()
+FORMS_INDEXING = threading.Lock()  # Parallel workers start together: one indexes, the others wait for it.
 
 
 class DictionaryCache:
@@ -840,6 +847,25 @@ class DictionaryCache:
             db.execute('DELETE FROM source_forms')
             db.execute("INSERT OR REPLACE INTO cache_info VALUES ('form_index_version', ?)", (self.FORM_INDEX_VERSION,))
 
+    def _index_missing_forms(self, db, source):
+        """Index the results saved before the form index existed (or before its rule changed). Only keys are
+        scanned: reading every page to find the few unindexed ones took about 0.6 s a word on 80,000 results."""
+        missing = [key for key, in db.execute(
+            'SELECT key FROM results r WHERE source = ? '
+            'AND NOT EXISTS (SELECT 1 FROM source_forms f WHERE f.key = r.key)', (source,))]
+        for start in range(0, len(missing), 200):
+            with db:
+                for key in missing[start:start + 200]:
+                    row = db.execute("SELECT word, documents FROM results WHERE key = ? AND content != ''",
+                                     (key,)).fetchone()
+                    if not row:
+                        continue
+                    try:
+                        documents = json.loads(row[1])
+                    except ValueError:
+                        documents = []
+                    self._index_forms(db, key, source, row[0], documents)
+
     def form_results(self, source, form):
         """Saved results of source whose pages list form as one of the word's forms (ran -> run), for
         another word than form itself: [{'key', 'word', 'headword', 'content'}], newest first."""
@@ -849,17 +875,12 @@ class DictionaryCache:
         db = self.connect()
         try:
             self._renew_form_index(db)
-            missing = db.execute(
-                "SELECT key, word, documents FROM results r WHERE source = ? AND content != '' "
-                'AND NOT EXISTS (SELECT 1 FROM source_forms f WHERE f.key = r.key)', (source,)).fetchall()
-            for start in range(0, len(missing), 200):
-                with db:
-                    for key, word, documents in missing[start:start + 200]:
-                        try:
-                            documents = json.loads(documents)
-                        except ValueError:
-                            documents = []
-                        self._index_forms(db, key, source, word, documents)
+            checked = (str(self.path.resolve()), source, self.FORM_INDEX_VERSION)
+            if checked not in FORMS_INDEXED:
+                with FORMS_INDEXING:
+                    if checked not in FORMS_INDEXED:
+                        self._index_missing_forms(db, source)
+                        FORMS_INDEXED.add(checked)
             rows = db.execute(
                 'SELECT r.key, r.word, f.headword, r.content, r.documents FROM source_forms f JOIN results r USING(key) '
                 "WHERE f.source = ? AND f.form = ? AND r.content != '' ORDER BY r.saved_at DESC", (source, form)).fetchall()
