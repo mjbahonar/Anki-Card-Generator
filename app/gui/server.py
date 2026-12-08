@@ -474,6 +474,8 @@ class GuiApp:
                         self.indexing[name] = 'backup'
                         search_index.back_up(path)
                         search_index.create(db)
+                    elif not busy:
+                        search_index.upgrade(db)  # An index from an earlier version: queue what changed.
                     if search_index.queued(db):
                         self.indexing[name] = 'indexing'
                         search_index.update(db, limit=10 if busy else 100)

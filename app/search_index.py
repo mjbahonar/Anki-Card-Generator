@@ -21,7 +21,10 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-INDEX_VERSION = '1'
+INDEX_VERSION = '2'
+# Index versions brought up to date by indexing again only some results: {old version: results WHERE}.
+# 2 (5.21.2): the idioms, phrases, lists and other dictionaries' meanings of Cambridge and Oxford cards.
+UPGRADES = {'1': "source IN ('cambridge', 'oxford')"}
 ROWS = 4096  # Rows one document may have; its rowids are doc id * ROWS ... + ROWS - 1.
 KINDS = ('main', 'meaning', 'phrase', 'example')  # A 'main' row is a headword with its main meaning.
 SECTIONS = ('head', 'main', 'meaning', 'phrase', 'example')  # Shown in this order.
@@ -135,14 +138,30 @@ def card_rows(content, word=''):
     head = soup.select_one('.dict-hw')
     headword = _text(head) or normalize(word)  # Older designs show no headword: the saved word.
     if soup.select_one('.dict-v2') is not None:
+        def sense_rows(sense, first):
+            phrase = sense.select_one('.dict-cam-phrase')  # An idiom or phrase before its meaning (Cambridge, Oxford).
+            if phrase is not None:
+                phrase.extract()
+            definition = _text(sense.select_one('.dict-def'))
+            if phrase is not None and (_text(phrase) or definition):
+                rows.append(('phrase', _text(phrase), definition))
+            elif definition:
+                rows.append(('main' if first else 'meaning', headword if first else '', definition))
+            for example in sense.select('.dict-ex'):
+                rows.append(('example', _text(example.select_one('.dict-ex-en')) or _text(example),
+                             _text(example.select_one('.dict-ex-fa'))))
+            return phrase is None and bool(definition)
+
         for group in soup.select('.dict-group'):
-            for number, sense in enumerate(group.select('.dict-sense')):
-                definition = _text(sense.select_one('.dict-def'))
-                if definition:
-                    rows.append(('main' if number == 0 else 'meaning', headword if number == 0 else '', definition))
-                for example in sense.select('.dict-ex'):
-                    rows.append(('example', _text(example.select_one('.dict-ex-en')) or _text(example),
-                                 _text(example.select_one('.dict-ex-fa'))))
+            first = True  # The first meaning of each part of speech is its main meaning.
+            for sense in group.select('.dict-sense'):
+                if sense.find_parent(class_='dict-extra') is None and sense_rows(sense, first):
+                    first = False
+        for sense in soup.select('.dict-extra .dict-sense'):  # Idioms; other dictionaries' meanings (Cambridge).
+            sense_rows(sense, False)
+        for chip in soup.select('.dict-extra .dict-chips > .dict-chip'):  # Lists of idioms, phrasal verbs ...
+            if chip.find_parent(class_=['dict-syn-row', 'dict-fam-row']) is None and _text(chip):
+                rows.append(('phrase', _text(chip), ''))
         for row in soup.select('.dict-syn-row'):
             chips = ', '.join(_text(chip) for chip in row.select('.dict-chip'))
             definition = _text(row.select_one('.dict-syn-def'))
@@ -185,7 +204,11 @@ def create(db):
     with db:
         db.executescript(SCHEMA)
         row = db.execute("SELECT value FROM search_info WHERE name = 'version'").fetchone()
-        if fresh or not row or row[0] != INDEX_VERSION:
+        if not fresh and row and row[0] != INDEX_VERSION and row[0] in UPGRADES:
+            db.execute("INSERT OR IGNORE INTO search_queue SELECT 'r:' || key FROM results "
+                       f"WHERE content != '' AND {UPGRADES[row[0]]}")  # Only what that version indexed differently.
+            db.execute("INSERT OR REPLACE INTO search_info VALUES ('version', ?)", (INDEX_VERSION,))
+        elif fresh or not row or row[0] != INDEX_VERSION:
             db.execute('DELETE FROM search_docs')
             db.execute('DELETE FROM search_refs')
             db.execute("INSERT OR IGNORE INTO search_queue SELECT 'r:' || key FROM results "
@@ -193,6 +216,19 @@ def create(db):
             db.execute("INSERT OR IGNORE INTO search_queue SELECT 'e:' || id FROM entries")
             db.execute("INSERT OR REPLACE INTO search_info VALUES ('version', ?)", (INDEX_VERSION,))
     return fresh
+
+
+def upgrade(db):
+    """Bring an index made by an earlier version up to date (create): only what that version indexed
+    differently is queued again (UPGRADES), an unknown version is indexed again in full. Reads only when
+    the index is current. True when it queued."""
+    if not has_index(db):
+        return False
+    row = db.execute("SELECT value FROM search_info WHERE name = 'version'").fetchone()
+    if row and row[0] == INDEX_VERSION:
+        return False
+    create(db)
+    return True
 
 
 def drop(db):

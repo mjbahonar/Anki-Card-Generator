@@ -79,6 +79,23 @@ class TextTests(unittest.TestCase):
         self.assertIn(('example', 'a book of poetry', 'کتاب شعر'), rows)
         self.assertIn(('phrase', 'by the book', 'طبق قانون'), rows)
 
+    def test_cambridge_and_oxford_idioms_lists_and_other_dictionaries(self):
+        cambridge = ('<div class="dict-v2 dict-cam2"><div class="dict-hw">book</div><div class="dict-group pos-noun">'
+                     '<div class="dict-sense"><div class="dict-def"><b class="dict-cam-phrase">books</b> financial records</div></div>'
+                     '<div class="dict-sense"><div class="dict-def">a written text</div></div></div>'
+                     '<div class="dict-extra dict-part-idioms"><div class="dict-chips"><span class="dict-chip dict-syn">by the book</span></div></div>'
+                     '<div class="dict-extra dict-part-cacd"><div class="dict-sense"><div class="dict-def">pages bound together</div></div></div></div>')
+        rows = search_index.card_rows(cambridge)
+        self.assertEqual(rows[0], ('phrase', 'books', 'financial records'))
+        self.assertIn(('main', 'book', 'a written text'), rows)  # The first meaning that is not a phrase.
+        self.assertIn(('phrase', 'by the book', ''), rows)
+        self.assertIn(('meaning', '', 'pages bound together'), rows)
+        oxford = ('<div class="dict-v2 dict-ox2 dict-oxford dict-group"><div class="dict-head"><span class="dict-hw">run</span></div>'
+                  '<div class="dict-sense"><div class="dict-def">to move fast</div></div>'
+                  '<div class="dict-extra dict-part-idioms"><div class="dict-sense"><b class="dict-cam-phrase">run wild</b>'
+                  '<div class="dict-def">to grow freely</div></div></div></div>')
+        self.assertEqual(search_index.card_rows(oxford), [('main', 'run', 'to move fast'), ('phrase', 'run wild', 'to grow freely')])
+
     def test_older_card_design_pairs_examples_with_their_translation(self):
         old = ('<div class="source-content"><div class="definition-group"><div class="part-of-speech">noun A1</div>'
                '<p>کتاب</p><div class="example">a book of poetry</div><div class="example translation">کتاب شعر</div></div>'
@@ -195,6 +212,22 @@ class IndexTests(unittest.TestCase):
             self.assertFalse(search_index.has_index(db))  # A copy as it was before.
         self.assertEqual(search_index.databases(self.path), [self.path.resolve()])
         self.assertIsNone(search_index.back_up(self.path))
+
+    def test_an_index_from_version_1_indexes_only_cambridge_and_oxford_again(self):
+        self.cache.put('k-ox', 'oxford', 'run', '<div class="dict-v2"><div class="dict-hw">run</div></div>', '', [], [])
+        self.build()
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                db.execute("UPDATE search_info SET value = '1' WHERE name = 'version'")
+            docs_before = db.execute('SELECT COUNT(*) FROM search_docs').fetchone()[0]
+            self.assertTrue(search_index.upgrade(db))
+            self.assertEqual([r for r, in db.execute('SELECT ref FROM search_queue')], ['r:k-ox'])
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM search_docs').fetchone()[0], docs_before)  # Nothing wiped.
+            self.assertFalse(search_index.upgrade(db))  # Current now: nothing more.
+            with db:
+                db.execute("UPDATE search_info SET value = '0' WHERE name = 'version'")
+            search_index.upgrade(db)  # An unknown version: everything again.
+            self.assertEqual(search_index.queued(db), 3)
 
     def test_status_and_a_database_without_index(self):
         self.assertEqual(self.find('hus'), {})

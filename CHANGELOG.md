@@ -1,5 +1,11 @@
 # Release notes
 
+## v5.21.2 — 2026-12-08
+
+- **Search finds what the new Cambridge and Oxford cards show**: their idioms and phrases (*by the book*, *bring somebody to book*, Cambridge's *books* "financial records"), the idioms and phrasal verbs they list, and Cambridge's American and Business English meanings are now indexed, and an opened hit scrolls to them. Before, the index read these cards as they were saved before 5.21.0, so a Cambridge line ending in ":" was not found in the opened card.
+- **Only those cards are indexed again**: an index made by 5.21.0 or 5.21.1 queues just its Cambridge and Oxford results (about 50 in the databases tried, a few seconds) when the GUI is open and no run is going, or with `--build-search-index`; nothing is deleted or built again from scratch. Fastdic and Lexin are indexed as before. Fastdic cards still saved in an older design (about 25,000 in an English database) stay indexed from their saved text, which has the same meanings and examples; each is indexed in today's design when it is next used.
+- Tested: 352 unit tests (new: Cambridge and Oxford lines and the partial re-index in `tests/test_search_index.py`), `--check`, flash-cards' 58 tests; on a copy of a real Template database: 12 Cambridge and Oxford results indexed again in 1 s, *by the book* found in both dictionaries' idioms and examples.
+
 ## v5.21.1 — 2026-12-08
 
 - **Import settings no longer loses saved decks**: Import replaced the whole `config.toml`, so decks saved after the file was exported disappeared from `[anki.saved_decks]` (the decks in Anki were not touched). Import now adds the decks saved on this computer that the file lacks (by deck ID; the active deck too; a name the file uses for another deck gets " (2)"). It also keeps this computer's input workbook, database and Anki media paths when the file's path does not exist here, the worker proxies when the file has none, and `anki.model_id` / `practice.model_id_base` (other IDs would make Anki import every note as new). Everything else comes from the file, and the message after Import says what was kept. The previous file is still saved as `config.backup-<date-time>.toml`.

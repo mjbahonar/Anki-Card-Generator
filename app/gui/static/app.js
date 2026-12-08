@@ -1303,7 +1303,7 @@ function findHitLine(content, row) {
   const squash = (s) => plainHit(s).toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s‌|]+/g, '');
   const wanted = squash(row.text) || squash(row.meaning);
   if (!wanted) return null;
-  const parts = [...content.querySelectorAll('dd, .dict-def, .dict-ex, .dict-phrase, .dict-syn-row, .example, p, li')]
+  const parts = [...content.querySelectorAll('dd, .dict-def, .dict-ex, .dict-phrase, .dict-syn-row, .dict-sense, .dict-chip, .example, p, li')]
     .filter((node) => !node.closest('dt, th') && squash(node.textContent).includes(wanted));
   parts.sort((a, b) => a.textContent.length - b.textContent.length);
   return parts[0] || null;
