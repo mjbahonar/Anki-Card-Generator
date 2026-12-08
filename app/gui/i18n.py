@@ -70,6 +70,7 @@ STRINGS = {
         'dict.not_headword': '"{word}" is not a headword, but the saved entries below have it.',
         'dict.toc': 'On this page',
         'dict.toc_elsewhere': 'Also appears in',
+        'dict.toc_top': 'Back to top',
         'dict.also_in': 'Also appears in {count} other places in the saved entries',
         'dict.show_more': 'Show {count} more',
         'dict.more_hits': '{count} more not listed: type more words to narrow the search.',

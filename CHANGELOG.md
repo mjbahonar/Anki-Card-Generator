@@ -1,5 +1,11 @@
 # Release notes
 
+## v5.21.3 — 2026-12-08
+
+- **Contents list on the Dictionary page**: each part of a card now shows its headword with a short, coloured part-of-speech tag (*book* `n.`, *book* `v.`, *never* `adv.`), for every dictionary that gives one: Fastdic, Cambridge and Oxford parts of speech, Oxford's other entries, and Lexin's entries (their Norwegian word class: *substantiv* → `n.`, *verb* → `v.`). Nouns, verbs, adjectives and adverbs each have their own colour, also in dark mode; the full name is shown on hover. Parts with no part of speech (Idioms, Phrasal verbs ...) keep their title.
+- A **Back to top** button at the end of the list (Persian: «برگشت به بالا»). A click in the list now jumps at once instead of scrolling smoothly, which could stall.
+- Tested: 352 unit tests, `--check`; in the GUI: *spille* (Lexin, v./n.), *never* (adv./interj.) and Back to top.
+
 ## v5.21.2 — 2026-12-08
 
 - **Search finds what the new Cambridge and Oxford cards show**: their idioms and phrases (*by the book*, *bring somebody to book*, Cambridge's *books* "financial records"), the idioms and phrasal verbs they list, and Cambridge's American and Business English meanings are now indexed, and an opened hit scrolls to them. Before, the index read these cards as they were saved before 5.21.0, so a Cambridge line ending in ":" was not found in the opened card.

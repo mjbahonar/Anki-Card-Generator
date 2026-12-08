@@ -908,8 +908,11 @@ function withToc(top, sections, { word, strip = null, names = [] }) {
   const main = el('div', { class: 'dict-main' }, ...top, ...sections);
   if (sections.length < 2 && !sections.some((s) => cardParts(s).length > 2)) return main;  // Short: no list.
   const links = [];
-  const link = (text, target, cls) => {
-    const a = el('button', { class: 'dict-toc-link ' + cls, type: 'button', text, title: text,
+  const link = (text, target, cls, pos = '') => {
+    const tag = posTag(pos);
+    const a = el('button', { class: 'dict-toc-link ' + cls, type: 'button', title: pos ? `${text} (${pos})` : text },
+      el('span', { class: 'dict-toc-text', text }), tag ? el('span', { class: 'dict-toc-pos ' + tag.cls, text: tag.short }) : null);
+    Object.assign(a, {
       onclick: () => {
         if (target.tagName === 'DETAILS') target.open = true;
         target.scrollIntoView({ block: 'start' });
@@ -921,9 +924,10 @@ function withToc(top, sections, { word, strip = null, names = [] }) {
   if (strip) items.push(link(t('dict.toc_elsewhere'), strip, 'aside'));
   sections.forEach((section, i) => {
     items.push(link(names[i] || '', section, 'source'));
-    for (const [text, node] of cardParts(section)) items.push(link(text, node, 'part'));
+    for (const [text, node, pos] of cardParts(section)) items.push(link(text, node, 'part', pos));
   });
-  const nav = el('nav', { class: 'dict-toc', 'aria-label': t('dict.toc') }, el('div', { class: 'dict-toc-title', text: t('dict.toc') }), ...items);
+  const nav = el('nav', { class: 'dict-toc', 'aria-label': t('dict.toc') }, el('div', { class: 'dict-toc-title', text: t('dict.toc') }), ...items,
+    el('button', { class: 'dict-toc-top', type: 'button', text: '↑ ' + t('dict.toc_top'), onclick: () => window.scrollTo(0, 0) }));
   const watch = new IntersectionObserver(() => {  // The last part whose top has passed the upper third.
     let current = links[0];
     for (const pair of links) if (pair[1].getBoundingClientRect().top < window.innerHeight / 3) current = pair;
@@ -939,21 +943,43 @@ function cardParts(section) {
   const root = section.querySelector('.dict-paper')?.shadowRoot;
   if (!root) return [];
   const found = [];
+  // A part of speech: the headword with its tag (book n., book v.); a part after the meanings: its title.
+  const word = (root.querySelector('.dict-hw')?.textContent || '').trim();
   root.querySelectorAll('.dict-group > .dict-pos, .dict-oxford > .dict-head, .dict-extra > .dict-extra-title').forEach((node) => {
-    const text = (node.querySelector('.dict-pos-en') || node).textContent.trim();
-    if (text) found.push([text, node.parentElement]);
+    const pos = node.querySelector('.dict-pos-en')?.textContent.trim() || '';
+    const own = node.closest('.dict-oxford')?.querySelector('.dict-hw')?.textContent.trim();
+    if (pos) found.push([own || word || pos, node.parentElement, pos]);
+    else if (node.textContent.trim()) found.push([node.textContent.trim(), node.parentElement, '']);
   });
   if (!found.length) {
     const entries = root.querySelectorAll('.lexin-container');
     if (entries.length > 1) entries.forEach((entry) => {
       const head = entry.querySelector('.grunnform')?.textContent.trim() || '';
-      // The headword and its first translation (two entries of one word differ there), else its word class.
-      const meaning = entry.querySelector('dd[lang]:not([lang="nb"]):not([lang="nn"]) b')?.textContent.trim()
-        || entry.querySelector('.ordbank-boyning dd span span span')?.textContent.trim() || '';
-      if (head) found.push([meaning ? `${head} · ${meaning}` : head, entry]);
+      // The headword and its first translation (two entries of one word differ there), with its word class.
+      const meaning = entry.querySelector('dd[lang]:not([lang="nb"]):not([lang="nn"]) b')?.textContent.trim() || '';
+      const kind = entry.querySelector('.ordbank-boyning dd span span span')?.textContent.trim() || '';
+      if (head) found.push([meaning ? `${head} · ${meaning}` : head, entry, kind]);
     });
   }
   return found;
+}
+
+// A part of speech (English or Lexin's Norwegian word class) as a short coloured tag: noun -> n.
+const POS_TAGS = [
+  [/phrasal verb/, 'phr. v.', 'pos-verb'], [/modal|auxiliary/, 'aux.', 'pos-verb'],
+  [/^(noun|substantiv)/, 'n.', 'pos-noun'], [/^(verb)/, 'v.', 'pos-verb'], [/^(adjective|adjektiv)/, 'adj.', 'pos-adjective'],
+  [/^(adverb)/, 'adv.', 'pos-adverb'], [/^(preposition|preposisjon)/, 'prep.', 'pos-other'],
+  [/^(pronoun|pronomen)/, 'pron.', 'pos-other'], [/^(conjunction|konjunksjon|subjunksjon)/, 'conj.', 'pos-other'],
+  [/^(determiner|determinativ|article)/, 'det.', 'pos-other'], [/^(exclamation|interjection|interjeksjon)/, 'interj.', 'pos-other'],
+  [/^(number|tallord)/, 'num.', 'pos-other'], [/^(abbreviation|forkortelse)/, 'abbr.', 'pos-other'],
+  [/^(prefix|prefiks)/, 'pref.', 'pos-other'], [/^(suffix|suffiks)/, 'suff.', 'pos-other'],
+  [/^(idiom|uttrykk|phrase)/, 'phr.', 'pos-other'], [/^(infinitive marker|infinitivsmerke)/, 'inf.', 'pos-other'],
+];
+function posTag(text) {
+  const name = String(text || '').trim().toLowerCase();
+  if (!name) return null;
+  for (const [pattern, short, cls] of POS_TAGS) if (pattern.test(name)) return { short, cls };
+  return { short: name.split(/[\s-]/)[0].slice(0, 5) + '.', cls: 'pos-other' };
 }
 
 function baseWords(result) {
