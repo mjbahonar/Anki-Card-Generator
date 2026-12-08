@@ -166,16 +166,26 @@ def _one_dictionary(config, dictionary):
     return name
 
 
-def lookup_word(config_path, word, lookup_factory=None, dictionary=None):
+class LookupStopped(RuntimeError):
+    """Stop was pressed on the Dictionary page; nothing more of the word was looked up."""
+
+
+class _Stop(BaseException):  # Not an Exception: a dictionary's own error handling must not catch it.
+    pass
+
+
+def lookup_word(config_path, word, lookup_factory=None, dictionary=None, cancel=None):
     """Look a word up like a run does: saved results first, then the dictionaries (results are saved).
     When Lexin cannot be reached, the saved entries answer: the word's own and the words it is a form
     of. dictionary: 'all' / None for the enabled dictionaries, one choice id ('oxford', 'lexin:persian'), or
     'lexin:all' for Lexin in every translation language (one section each; recordings with the first only).
+    cancel: a threading.Event; when it is set (Stop), the lookup ends at its next step (like Skip in a run)
+    and LookupStopped is raised. What was already saved stays saved.
     Returns {'word', 'lookup' (the word without å/en/ei/et), 'audio' (file name or ''), 'suggestions',
     'sources': [{name, title, rtl, status, html, message, cached, offline}]}."""
     from app import api
-    from app.lexin_scraper import LEXIN_TRANSLATIONS, split_lookup
-    from app.sources import lexin_store_variant, lexin_translation
+    from app.lexin_scraper import LEXIN_TRANSLATIONS
+    from app.sources import lexin_translation
     config = load_config(config_path, check_files=False)
     word = ' '.join(str(word).split())
     if not word or len(word) > 200:
@@ -185,8 +195,25 @@ def lookup_word(config_path, word, lookup_factory=None, dictionary=None):
              else [_one_dictionary(config, 'lexin:english' if every_lexin else dictionary)])
     translations = list(LEXIN_TRANSLATIONS) if every_lexin else [lexin_translation(config)]
     factory = lookup_factory or api.Lookup
+
+    def stop_check():
+        if cancel is not None and cancel.is_set():
+            raise _Stop
+
+    try:
+        sources, first = _look_up(factory, config, word, names, translations, every_lexin, stop_check)
+    except _Stop:
+        raise LookupStopped('stopped') from None
+    lexins = [s for s in sources if s['name'] == 'lexin']
+    return _finish_lookup(config, word, sources, first, lexins)
+
+
+def _look_up(factory, config, word, names, translations, every_lexin, stop_check):
     sources, first = [], None
     with factory(config) as lookup:
+        if getattr(lookup, '_context', None) is not None:
+            lookup._context.skip_check = stop_check  # Called at every step of every dictionary.
+        stop_check()
         for number, translation in enumerate(translations):
             if every_lexin:
                 config.data['sources']['lexin']['translation'] = translation
@@ -197,7 +224,13 @@ def lookup_word(config_path, word, lookup_factory=None, dictionary=None):
             sources += [{'name': s.name, 'title': s.title, 'rtl': s.rtl, 'status': s.status, 'html': s.html,
                          'message': s.message, 'cached': s.cached, 'offline': False,
                          'translation': translation if s.name == 'lexin' else ''} for s in result.sources]
-    lexins = [s for s in sources if s['name'] == 'lexin']
+            stop_check()
+    return sources, first
+
+
+def _finish_lookup(config, word, sources, first, lexins):
+    from app.lexin_scraper import LEXIN_TRANSLATIONS, split_lookup
+    from app.sources import lexin_store_variant
     suggestions = []
     lookup_text = split_lookup(word, config.section('language')['source'])[0]  # "å gå" -> "gå"
     if config.data.get('dictionary_cache', {}).get('enabled', True):

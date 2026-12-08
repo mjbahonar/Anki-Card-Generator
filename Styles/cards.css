@@ -453,6 +453,10 @@
 .dict-form b { color: #174b78; }
 .dict-group { border-top: 4px solid var(--c); border-radius: 10px; padding: 6px 10px 2px; margin: 12px 0; background: rgba(127,127,127,.03); }
 .dict-oxford.dict-group { border-top-width: 4px; }
+/* Cambridge: an idiom or phrase before its meaning, the grammar of a part of speech beside it. */
+.dict-cam-phrase { display: inline-block; padding: 0 8px; margin-inline-end: 4px; border-radius: 6px; background: var(--b);
+  color: var(--c); border: 1px solid var(--l); font-size: .9em; }
+.dict-cambridge .dict-pos .dict-tags { margin-inline-start: 6px; }
 .dict-pos { margin: 2px 0 6px; }
 .dict-pos-pill { display: inline-flex; align-items: baseline; gap: 8px; background: var(--b); color: var(--c);
   border: 1px solid var(--l); border-radius: 999px; padding: 2px 14px; font-size: .95em; }

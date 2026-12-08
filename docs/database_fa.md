@@ -17,6 +17,12 @@
 | `entry_media` | پیوند: تلفظ‌های جدول صرف هر مدخل | `entry_id`، `filename`، `kind`، `digest` |
 | `source_forms` | Fastdic/Oxford: شکلی از کلمه که صفحهٔ یک نتیجهٔ ذخیره‌شده فهرست کرده (`ran` ← نتیجهٔ `run`)؛ فقط یک فهرست است و وقتی `cache_info.form_index_version` عوض شود از صفحه‌های ذخیره‌شده دوباره ساخته می‌شود | `source`، `form`، `key`، `headword` |
 | `cache_info` | تنظیمات کوچک خود فایل، مثل `form_index_version` | `name`، `value` |
+| `search_docs` | جستجوی متن کامل (از 5.21؛ FTS5): یک سرواژه با معنی اصلی‌اش، یک معنی، یک ترکیب یا اصطلاح، یا یک مثال، با ترجمه‌اش؛ `rowid` = `search_refs.id` × 4096 + ردیف | `text`، `meaning`، `head`، `kind` (`main`، `meaning`، `phrase`، `example`) |
+| `search_refs` | یک نتیجه یا مدخل Lexin در فهرست جستجو: `r:<results.key>` یا `e:<entries.id>` | `id`، `ref`، `source`، `language` |
+| `search_queue` | نتیجه‌ها و مدخل‌هایی که باید (دوباره) فهرست شوند؛ با تریگرهای `results` و `entries` پر می‌شود | `ref` |
+| `search_info` | نسخهٔ قواعد فهرست جستجو | `name`، `value` |
+
+جدول‌های `search_*` فقط دادهٔ ساخته‌شده برای جستجوی صفحهٔ دیکشنری‌اند: هر وقت بخواهی می‌شود حذفشان کرد (`app.search_index.drop`) و دوباره ساخت (`python main.py --build-search-index`). برنامه‌های دیگر هم می‌توانند فقط‌خواندنی از آن‌ها استفاده کنند، مثلاً `SELECT r.ref, d.head, d.text, d.meaning FROM search_docs d JOIN search_refs r ON r.id = d.rowid / 4096 WHERE search_docs MATCH '"kom igjen"'`. برنامه‌ای که در `results` یا `entries` می‌نویسد کار دیگری لازم ندارد: تریگرها تغییرهایش را در صف می‌گذارند.
 
 ### `results`
 

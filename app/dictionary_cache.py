@@ -640,8 +640,20 @@ class DictionaryCache:
                 if source in FORM_SOURCES and content:
                     db.execute('DELETE FROM source_forms WHERE key = ?', (key,))
                     self._index_forms(db, key, source, word, documents)
+            self._index_for_search(db, ['r:' + key] + ['e:' + entry['id'] for entry in (split[2] if split else ())])
         finally:
             db.close()
+
+    @staticmethod
+    def _index_for_search(db, refs):
+        """Add what was just saved (refs) to the full-text search index, when this database has one. The
+        triggers queued it; anything else waiting in the queue is left to the GUI's indexer."""
+        try:
+            from app import search_index
+            if search_index.has_index(db):
+                search_index.update(db, refs=refs)
+        except Exception:
+            pass  # Search is extra: a problem with it never stops a lookup from being saved.
 
     STORE_VERSION = 3  # PRAGMA user_version: 3 = entries stored once, without search or row marks.
 

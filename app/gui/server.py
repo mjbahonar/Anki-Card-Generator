@@ -39,15 +39,28 @@ PARALLEL_JOBS = ('run', 'fetch_lexin')  # Jobs whose parallel lookups can change
 WORKER_SETTINGS = (['runtime', 'parallel_lookups'], ['runtime', 'worker_proxies'])
 
 
-def self_settings_audio(app):
-    """The open database's audio folder, Audio/<database name>, from config.toml as saved."""
+def self_settings_audio(app, database=None):
+    """The audio folder, Audio/<database name>, of the open database (or of database, a path), from
+    config.toml as saved."""
     from app.app_config import database_audio_dir
     try:
         settings = app._settings()
     except Exception:
         settings = {}
     return database_audio_dir(app.resolve(settings.get('audio', {}).get('directory', 'Audio') or 'Audio'),
-                              settings.get('dictionary_cache', {}).get('path'))
+                              database or settings.get('dictionary_cache', {}).get('path'))
+
+
+def search_sources(dictionary):
+    """The Dictionary page's dictionary choice as a search_index source filter: None for every dictionary."""
+    from app.search_index import LEXIN_LANGUAGES
+    choice = str(dictionary or 'all')
+    if choice == 'all':
+        return None
+    name, _, translation = choice.partition(':')
+    if name == 'lexin' and translation and translation != 'all':
+        return [('lexin', LEXIN_LANGUAGES.get(translation, translation))]
+    return [(name, None)]
 
 
 def workers_only(job, changes, body):
@@ -98,7 +111,10 @@ class GuiApp:
         self.lock = threading.Lock()
         self.dialog_lock = threading.Lock()
         self.lookup_lock = threading.Lock()  # One dictionary lookup (and browser) at a time.
+        self.lookup_cancel = threading.Event()  # Set by Stop on the Dictionary page.
         self.extra_lookup_lock = threading.Lock()  # Saving a new word in the other Lexin languages, one at a time.
+        self._dictionaries = {}  # Database path -> (file stamp, dictionaries saved in it).
+        self.indexing = {}  # Database name -> what the search indexer is doing there (shown on the Dictionary page).
 
     # Tasks -----------------------------------------------------------------
     def start(self, kind, extra=()):
@@ -274,14 +290,15 @@ class GuiApp:
                    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
                    '.webp': 'image/webp'}
 
-    def media(self, name):
-        """(bytes, content type) of a sound or image file in the audio folder or the output media folder;
-        only plain file names with a known media extension (never a path, never SVG or HTML)."""
+    def media(self, name, database=None):
+        """(bytes, content type) of a sound or image file in the audio folder (of database, a name from
+        search_databases, or the open one) or the output media folder; only plain file names with a known
+        media extension (never a path, never SVG or HTML)."""
         kind = self.MEDIA_TYPES.get(Path(name).suffix.lower())
         if not kind or not name or name != Path(name).name or name.startswith('.') or '\\' in name:
             return None
         settings = self._settings()
-        folders = [self_settings_audio(self),
+        folders = [self_settings_audio(self, self.search_database(database) if database else None),
                    self.resolve(settings.get('output', {}).get('directory', 'Output')) / 'media']
         for folder in folders:
             path = folder / name
@@ -289,10 +306,72 @@ class GuiApp:
                 return path.read_bytes(), kind
         return None
 
-    def dictionary(self, word, dictionary=None):
-        from app.gui.tools import lookup_word
-        with self.lookup_lock:
-            result = lookup_word(self.config_path, word, dictionary=dictionary)
+    def chosen_databases(self, databases=None):
+        """The databases the Dictionary page reads: those named (None: all of them), in search order."""
+        paths = self.search_databases()
+        return paths if databases is None else [path for path in paths if path.stem in set(databases)]
+
+    def dictionary(self, word, dictionary=None, databases=None):
+        """The Dictionary page's answer for a word from the chosen databases. The open database (the one in
+        config.toml) answers like a run, looking up what is not saved yet, but only when it is chosen and the
+        dictionary can be looked up online for this language; every chosen database adds what it has saved
+        (a dictionary or Lexin language the lookup did not cover). Each section names its database (db)."""
+        from app.gui.tools import dictionary_choices, lookup_word
+        from app.lexin_scraper import split_lookup
+        from app.search_index import find_sound, saved_cards
+        from app.sources import SOURCE_SPECS
+        from app.app_config import database_audio_dir
+        choice = str(dictionary or 'all')
+        chosen = self.chosen_databases(databases)
+        current = self.cache().path.resolve()
+        online = {c['id'] for c in dictionary_choices(self.config_path)}
+        if current in chosen and (choice in ('all', 'lexin:all') or choice in online):
+            with self.lookup_lock:
+                self.lookup_cancel.clear()  # A Stop pressed before this lookup began is not for it.
+                result = lookup_word(self.config_path, word, dictionary=choice, cancel=self.lookup_cancel)
+            for source in result['sources']:
+                source['db'] = current.stem
+            result['audio_db'] = current.stem
+        else:
+            text = ' '.join(str(word).split())
+            if not text or len(text) > 200:
+                raise ValueError('Type a word to look up')
+            settings = self._settings()
+            result = {'word': text, 'lookup': split_lookup(text, settings.get('language', {}).get('source', 'no'))[0],
+                      'sources': [], 'suggestions': [], 'audio': '', 'audio_db': '', 'other_lexins': []}
+        # One card per dictionary (each Lexin language apart): the one looked up just now, else the newest saved
+        # in a chosen database (a copy such as Template may keep an older version of the same word).
+        tried = {(s['name'], s['translation'] or '') for s in result['sources'] if s['status'] == 'ok'}
+        name, _, translation = choice.partition(':')
+        wanted = None if choice == 'all' else {(name, None if translation in ('', 'all') else translation)}
+        audio_root = self.resolve(self._settings().get('audio', {}).get('directory', 'Audio') or 'Audio')
+        word_text = result['lookup'] or result['word']
+        best = {}
+        for order, path in enumerate(chosen):
+            for card in saved_cards(path, word_text, wanted, database_audio_dir(audio_root, path)):
+                ident = (card['source'], card['translation'] if card['source'] == 'lexin' else '')
+                if ident in tried:
+                    continue
+                rank = (card['saved_at'], -order)
+                if ident not in best or rank > best[ident][0]:
+                    best[ident] = (rank, card, path)
+        for _, card, path in sorted(best.values(), key=lambda item: -item[0][1]):  # In database order.
+            spec = SOURCE_SPECS.get(card['source'])
+            result['sources'].append({
+                'name': card['source'], 'title': spec.title if spec else card['source'], 'rtl': bool(spec and spec.rtl),
+                'status': 'ok', 'html': card['html'], 'message': '', 'cached': True, 'offline': False,
+                'translation': card['translation'], 'db': path.stem})
+            if not result['audio'] and card['sound']:
+                result['audio'], result['audio_db'] = card['sound'], path.stem
+        if not result['audio']:  # The headword recording saved in a chosen database's audio folder.
+            accent = self._settings().get('audio', {}).get('english_accent', 'us')
+            for path in chosen:
+                sound = find_sound(database_audio_dir(audio_root, path), word_text, accent)
+                if sound:
+                    result['audio'], result['audio_db'] = sound, path.stem
+                    break
+        if any(s['status'] == 'ok' for s in result['sources']):
+            result['suggestions'] = []
         others = result.pop('other_lexins', [])
         if others:  # In the background, so the result shows at once.
             threading.Thread(target=self._save_other_lexins, args=(result['word'], others), daemon=True).start()
@@ -300,6 +379,117 @@ class GuiApp:
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
         result['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
         return result
+
+    # Full-text search (search_index) -------------------------------------
+    def dictionary_list(self, databases=None):
+        """The Dictionary page's dictionary picker: every dictionary saved in the chosen databases (Lexin once per
+        translation language) and every dictionary that can be looked up online for the source language.
+        Each: {id, source, translation, enabled (on in the settings), saved, online}."""
+        from app.gui.tools import dictionary_choices
+        from app.search_index import dictionaries
+        choices = {c['id']: dict(c, saved=False, online=True) for c in dictionary_choices(self.config_path)}
+        for path in self.chosen_databases(databases):
+            stamp = (str(path), path.stat().st_mtime if path.is_file() else 0)
+            if self._dictionaries.get(str(path), (None,))[0] != stamp:
+                self._dictionaries[str(path)] = (stamp, dictionaries(path))
+            for source, translation in self._dictionaries[str(path)][1]:
+                ident = f'lexin:{translation}' if source == 'lexin' else source
+                choices.setdefault(ident, {'id': ident, 'source': source, 'translation': translation,
+                                           'enabled': False, 'saved': False, 'online': False})['saved'] = True
+        return list(choices.values())
+
+    def search_databases(self):
+        from app import search_index
+        return search_index.databases(self.cache().path)
+
+    def search_database(self, name):
+        """The path of a database by its name (file name without extension); only databases searched."""
+        for path in self.search_databases():
+            if path.stem == name:
+                return path
+        raise ValueError('Unknown database')
+
+    def search(self, query, databases=None, dictionary=None):
+        """Full-text search. databases: the names to search (None: all of them); dictionary: the Dictionary
+        page's choice ('all', 'lexin:all', 'lexin:persian', 'oxford' ...), which dictionaries' rows to show."""
+        from app import search_index
+        query = str(query or '').strip()[:200]
+        paths = self.search_databases()
+        if databases is not None:
+            paths = [path for path in paths if path.stem in set(databases)]
+        sources = search_sources(dictionary)
+        result = search_index.search(paths, query, sources=sources) if query else {'query': '', 'sections': []}
+        result['status'] = self.search_status()
+        return result
+
+    def search_status(self):
+        from app import search_index
+        found = search_index.status(self.search_databases())
+        for item in found:
+            item['state'] = self.indexing.get(item['db'], '')
+        return found
+
+    def search_card(self, database, ref):
+        from app import search_index
+        found = search_index.card(self.search_database(database), ref)
+        if found is None:
+            return None
+        settings = self._settings()
+        style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
+        found['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
+        found['db'] = database
+        if not found.get('audio'):
+            from app.app_config import database_audio_dir
+            root = self.resolve(settings.get('audio', {}).get('directory', 'Audio') or 'Audio')
+            found['audio'] = search_index.find_sound(database_audio_dir(root, self.search_database(database)),
+                                                     found.get('word', ''), settings.get('audio', {}).get('english_accent', 'us'))
+        return found
+
+    def index_forever(self, pause=0.2, idle=30):
+        """Background search indexer (one thread while the GUI is open): index_once again and again, quickly
+        while there is work, every idle seconds when there is none."""
+        while True:
+            time.sleep(pause if self.index_once(pause) else idle)
+
+    def index_once(self, pause=0):
+        """One pass over the databases. The index is created in a database once (after a backup copy) while
+        no run is going; then what waits in its queue is indexed in a small batch. During a run the batches
+        are smaller, so the run's own saves wait as little as possible. True when there was work."""
+        from app import search_index
+        busy = bool(self.job and self.job.running)
+        worked = False
+        try:
+            paths = self.search_databases()
+        except Exception:
+            paths = []
+        for path in paths:
+            name = path.stem
+            try:
+                db = search_index.connect(path)
+                try:
+                    if not search_index.has_index(db):
+                        if busy:
+                            self.indexing[name] = 'waiting'
+                            continue
+                        self.indexing[name] = 'backup'
+                        search_index.back_up(path)
+                        search_index.create(db)
+                    if search_index.queued(db):
+                        self.indexing[name] = 'indexing'
+                        search_index.update(db, limit=10 if busy else 100)
+                        worked = True
+                    else:
+                        self.indexing.pop(name, None)
+                finally:
+                    db.close()
+            except Exception as exc:  # Busy file, full disk ...: tried again later.
+                self.indexing[name] = f'error: {exc}'
+                worked = False
+            time.sleep(pause if not busy else max(pause, 1))
+        return worked
+
+    def start_indexer(self):
+        threading.Thread(target=self.index_forever, daemon=True, name='search-indexer').start()
 
     def _save_other_lexins(self, word, translations):
         from app.gui.tools import save_other_lexins
@@ -387,7 +577,11 @@ def make_handler(app, port_holder):
             if route.startswith('/media/'):
                 # Pronunciations and images a dictionary result plays or shows (the Dictionary page).
                 # Plain GET without the token, like the fonts: <audio> cannot send headers.
-                found = app.media(unquote(route[len('/media/'):]))
+                media_query = {key: values[0] for key, values in parse_qs(query).items()}
+                try:
+                    found = app.media(unquote(route[len('/media/'):]), media_query.get('db') or None)
+                except ValueError:
+                    found = None
                 if found is None:
                     return self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found'})
                 return self._send(HTTPStatus.OK, *found)
@@ -421,6 +615,16 @@ def make_handler(app, port_holder):
                 if route == '/api/db/entry':
                     entry = app.cache().entry(params.get('key', ''))
                     return self._send(HTTPStatus.OK if entry else HTTPStatus.NOT_FOUND, entry or {'error': 'Not found'})
+                if route == '/api/search':
+                    names = params.get('dbs')
+                    return self._send(HTTPStatus.OK, app.search(
+                        params.get('q', ''), None if names is None else [n for n in names.split('|') if n],
+                        params.get('dict')))
+                if route == '/api/search/status':
+                    return self._send(HTTPStatus.OK, {'status': app.search_status()})
+                if route == '/api/search/card':
+                    found = app.search_card(params.get('db', ''), params.get('ref', ''))
+                    return self._send(HTTPStatus.OK if found else HTTPStatus.NOT_FOUND, found or {'error': 'Not found'})
                 if route == '/api/job':
                     return self._send(HTTPStatus.OK, app.job_state(int(params.get('since', 0))))
             except (OSError, ValueError, ConfigError, sqlite3.Error) as exc:
@@ -540,13 +744,18 @@ def make_handler(app, port_holder):
                         return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
                     return self._send(HTTPStatus.OK, {'path': app.choose_database(bool(body.get('create')))})
                 if self.path == '/api/dictionary':
-                    return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or ''), body.get('dictionary')))
+                    names = body.get('databases')
+                    return self._send(HTTPStatus.OK, app.dictionary(str(body.get('word') or ''), body.get('dictionary'),
+                                                                    names if isinstance(names, list) else None))
                 if self.path == '/api/proxy/test':
                     from app.gui.tools import test_proxy
                     return self._send(HTTPStatus.OK, test_proxy(body.get('proxy', ''), app.config_path))
+                if self.path == '/api/dictionary/stop':
+                    app.lookup_cancel.set()
+                    return self._send(HTTPStatus.OK, {})
                 if self.path == '/api/dictionary/choices':
-                    from app.gui.tools import dictionary_choices
-                    return self._send(HTTPStatus.OK, {'choices': dictionary_choices(app.config_path)})
+                    names = body.get('databases')
+                    return self._send(HTTPStatus.OK, {'choices': app.dictionary_list(names if isinstance(names, list) else None)})
                 if self.path == '/api/browse':
                     kind = body.get('kind')
                     if kind not in ('input', 'style'):
@@ -579,6 +788,7 @@ def serve(config_path, launcher, port=0, open_browser=True):
     server, app = create_server(config_path, launcher, port)
     url = f'http://127.0.0.1:{server.server_address[1]}/#token={app.token}'
     print(f'Settings GUI: {url}\nKeep this window open while you use the GUI. Press Ctrl+C here to close it.', flush=True)
+    app.start_indexer()
     if open_browser:
         webbrowser.open(url)
     try:

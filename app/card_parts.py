@@ -82,10 +82,11 @@ def phonetics(items):
     return f'<div class="dict-phons" dir="ltr">{"".join(shown)}</div>' if shown else ''
 
 
-def extra(part, body):
+def extra(part, body, title=None):
     """A part after the meanings (FASTDIC_PARTS: word family, English synonyms and antonyms, collocations,
-    phrasal verbs, idioms); its class dict-part-<part> lets the card leave it out (cards keep only classes)."""
-    title = dict(FASTDIC_PARTS).get(part, part)
+    phrasal verbs, idioms; Cambridge's lists and other dictionaries); its class dict-part-<part> lets the
+    card leave it out (cards keep only classes)."""
+    title = title or dict(FASTDIC_PARTS).get(part, part)
     return (f'<div class="dict-extra dict-part-{part}"><div class="dict-extra-title" dir="ltr"><span>{esc(title)}</span></div>'
             f'<div class="dict-extra-body">{body}</div></div>' if body else '')
 

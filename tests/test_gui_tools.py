@@ -131,6 +131,36 @@ class DictionaryTests(Folder):
         with self.assertRaises(ValueError):
             tools.lookup_word(self.config, '   ', self.lookup('ok'))
 
+    def test_stop_ends_a_lookup_that_waits_for_a_dictionary(self):
+        import threading
+        from types import SimpleNamespace
+        cancel, steps = threading.Event(), []
+
+        class Waiting:  # A dictionary that does not answer: it checks for Skip/Stop at each step, like a source.
+            def __init__(self, config):
+                self._context = SimpleNamespace(skip_check=None)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def word(self, word, sources=None, audio=True):
+                for step in range(1000):
+                    steps.append(step)
+                    if step == 3:
+                        cancel.set()  # Stop pressed while the dictionary is still loading.
+                    self._context.skip_check()
+                raise AssertionError('not stopped')
+
+        with self.assertRaises(tools.LookupStopped):
+            tools.lookup_word(self.config, 'hus', Waiting, cancel=cancel)
+        self.assertEqual(len(steps), 4)  # Ended at the next step after Stop.
+        cancel.clear()
+        self.assertEqual(tools.lookup_word(self.config, 'hus', self.lookup('ok', '<p>house</p>'), cancel=cancel)
+                         ['sources'][0]['status'], 'ok')
+
 
 if __name__ == '__main__':
     unittest.main()

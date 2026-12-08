@@ -693,8 +693,15 @@ function savedSearches() {
     return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : [];
   } catch { return []; }
 }
+function savedList(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(list) ? list.filter((w) => typeof w === 'string') : [];
+  } catch { return []; }
+}
 const dict = { q: '', result: null, loading: false, recent: savedSearches(), choices: null,
-  source: localStorage.getItem('dict.source') || 'all' };
+  source: localStorage.getItem('dict.source') || 'all', hits: null, card: null, saved: null,
+  databases: null, off: savedList('dict.off_databases') };
 // "Lexin · Persian" for a Lexin result in another translation language; the dictionary's name otherwise.
 const dictSourceName = (name, translation) =>
   name === 'lexin' && translation ? `${sourceName(name)} · ${t('option.' + translation, {}, translation)}` : sourceName(name);
@@ -722,6 +729,7 @@ async function copyText(text, button) {
 const SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
 // Inside a result sheet: the card style, plus clickable pronunciation buttons.
 const PAPER_CSS = `:host { display: block; }
+  .dict-group, .dict-extra, .gt-container { scroll-margin-top: 18px; }
   .lexin-form-play { cursor: pointer; transition: background .15s, color .15s, border-color .15s, transform .1s; }
   .lexin-form-play:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .lexin-form-play:active { transform: scale(.94); }
@@ -762,6 +770,7 @@ const PAPER_CSS = `:host { display: block; }
   /* The word and its forms in examples. */
   mark.dict-hit { background: none; color: var(--accent); font-weight: 650; }
   mark.dict-hit.self { background: var(--accent-soft); border-radius: 5px; padding: 0 3px; font-weight: 750; }
+  .dict-found { background: var(--accent-soft); border-radius: 8px; box-shadow: 0 0 0 4px var(--accent-soft); }
   @media (max-width: 600px) {
     .gt-container { padding: 14px 12px !important; }
     .lexin-content dt span + span { text-transform: none; letter-spacing: 0; font-size: 11px; }
@@ -773,7 +782,8 @@ const DARK = matchMedia('(prefers-color-scheme: dark)');
 DARK.addEventListener('change', () => document.querySelectorAll('.dict-paper').forEach((paper) =>
   paper.shadowRoot?.querySelector('.dict-sheet')?.classList.toggle('nightMode', DARK.matches)));
 
-const mediaUrl = (name) => '/media/' + encodeURIComponent(name);
+// db: a database's name, for a card from another database (full-text search); the open one otherwise.
+const mediaUrl = (name, db) => '/media/' + encodeURIComponent(name) + (db ? '?db=' + encodeURIComponent(db) : '');
 
 function playSound(src, button) {
   if (dictPlayer) { dictPlayer.audio.pause(); dictPlayer.button?.classList.remove('playing'); }
@@ -853,7 +863,7 @@ function parseInert(html) {
   return new DOMParser().parseFromString(text, 'text/html');
 }
 
-function resultSheet(html, css, rtl, word) {
+function resultSheet(html, css, rtl, word, db, terms) {
   const host = el('div', { class: 'dict-paper', dir: rtl ? 'rtl' : 'ltr' });
   const root = host.attachShadow({ mode: 'open' });
   const parsed = parseInert(html).body;
@@ -865,12 +875,13 @@ function resultSheet(html, css, rtl, word) {
   });
   parsed.querySelectorAll('audio[src], img[src], source[src]').forEach((node) => {
     const src = node.getAttribute('src');
-    if (src && !/[/\\:]/.test(src)) node.setAttribute('src', mediaUrl(src));
+    if (src && !/[/\\:]/.test(src)) node.setAttribute('src', mediaUrl(src, db));
   });
   parsed.querySelectorAll('a[href]').forEach((a) => { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); });
   const content = document.createDocumentFragment();
   content.append(...[...parsed.childNodes].map((node) => document.adoptNode(node)));
   markWord(content, word);
+  if (terms && terms.length) markTerms(content, terms);
   const style = document.createElement('style');
   style.textContent = (css || '') + PAPER_CSS;
   // The card style's own night mode (as in AnkiDroid) follows the page's light/dark theme.
@@ -884,6 +895,61 @@ function resultSheet(html, css, rtl, word) {
     if (audio && audio.tagName === 'AUDIO' && audio.src) playSound(audio.src, button);
   });
   return host;
+}
+
+// The Dictionary page's contents on the left (wide windows): the word, the "also appears" strip, each
+// dictionary and, under it, the parts of its card (parts of speech, word family, idioms ... or Lexin's
+// entries). A link scrolls to its part; the part in view is marked.
+function withToc(top, sections, { word, strip = null, names = [] }) {
+  const main = el('div', { class: 'dict-main' }, ...top, ...sections);
+  if (sections.length < 2 && !sections.some((s) => cardParts(s).length > 2)) return main;  // Short: no list.
+  const links = [];
+  const link = (text, target, cls) => {
+    const a = el('button', { class: 'dict-toc-link ' + cls, type: 'button', text, title: text,
+      onclick: () => {
+        if (target.tagName === 'DETAILS') target.open = true;
+        target.scrollIntoView({ block: 'start' });
+      } });
+    links.push([a, target]);
+    return a;
+  };
+  const items = [link(word, top[top.length - 1], 'word')];
+  if (strip) items.push(link(t('dict.toc_elsewhere'), strip, 'aside'));
+  sections.forEach((section, i) => {
+    items.push(link(names[i] || '', section, 'source'));
+    for (const [text, node] of cardParts(section)) items.push(link(text, node, 'part'));
+  });
+  const nav = el('nav', { class: 'dict-toc', 'aria-label': t('dict.toc') }, el('div', { class: 'dict-toc-title', text: t('dict.toc') }), ...items);
+  const watch = new IntersectionObserver(() => {  // The last part whose top has passed the upper third.
+    let current = links[0];
+    for (const pair of links) if (pair[1].getBoundingClientRect().top < window.innerHeight / 3) current = pair;
+    links.forEach(([a]) => a.classList.toggle('on', a === current[0]));
+  }, { threshold: [0, 1], rootMargin: '0px 0px -60% 0px' });
+  setTimeout(() => links.forEach(([, target]) => watch.observe(target)), 0);
+  return el('div', { class: 'dict-with-toc' }, nav, main);
+}
+
+// [label, element] for the parts of the card in a section: dictionary groups by part of speech and the parts
+// after the meanings (dict-v2 cards), or Lexin's entries (headword and word class).
+function cardParts(section) {
+  const root = section.querySelector('.dict-paper')?.shadowRoot;
+  if (!root) return [];
+  const found = [];
+  root.querySelectorAll('.dict-group > .dict-pos, .dict-oxford > .dict-head, .dict-extra > .dict-extra-title').forEach((node) => {
+    const text = (node.querySelector('.dict-pos-en') || node).textContent.trim();
+    if (text) found.push([text, node.parentElement]);
+  });
+  if (!found.length) {
+    const entries = root.querySelectorAll('.lexin-container');
+    if (entries.length > 1) entries.forEach((entry) => {
+      const head = entry.querySelector('.grunnform')?.textContent.trim() || '';
+      // The headword and its first translation (two entries of one word differ there), else its word class.
+      const meaning = entry.querySelector('dd[lang]:not([lang="nb"]):not([lang="nn"]) b')?.textContent.trim()
+        || entry.querySelector('.ordbank-boyning dd span span span')?.textContent.trim() || '';
+      if (head) found.push([meaning ? `${head} · ${meaning}` : head, entry]);
+    });
+  }
+  return found;
 }
 
 function baseWords(result) {
@@ -914,42 +980,80 @@ function renderDictionary() {
       localStorage.setItem('dict.source', dict.source);
       if (dict.q) search(dict.q);
     } });
+  // The dictionaries saved in the chosen databases (Lexin once per language), then the others that can be
+  // looked up online for this language; "on" marks the ones on in the settings.
   const fillPicker = (choices) => {
-    const option = (c) => el('option', { value: c.id, text: dictSourceName(c.source, c.translation), selected: c.id === dict.source });
-    const on = choices.filter((c) => c.enabled), off = choices.filter((c) => !c.enabled);
+    const option = (c) => el('option', { value: c.id, selected: c.id === dict.source,
+      text: dictSourceName(c.source, c.translation) + (c.enabled ? ' · ' + t('dict.on') : '') });
+    const saved = choices.filter((c) => c.saved), online = choices.filter((c) => !c.saved && c.online);
     picker.replaceChildren(...[el('option', { value: 'all', text: t('dict.all_dictionaries'), selected: dict.source === 'all' }),
       choices.some((c) => c.source === 'lexin')
         ? el('option', { value: 'lexin:all', text: t('dict.all_lexin'), selected: dict.source === 'lexin:all' }) : null,
-      on.length ? el('optgroup', { label: t('dict.on_in_settings') }, on.map(option)) : null,
-      off.length ? el('optgroup', { label: t('dict.other_dictionaries') }, off.map(option)) : null].filter(Boolean));
+      saved.length ? el('optgroup', { label: t('dict.saved_dictionaries') }, saved.map(option)) : null,
+      online.length ? el('optgroup', { label: t('dict.online_dictionaries') }, online.map(option)) : null].filter(Boolean));
     if (choices.length && picker.value !== dict.source) { dict.source = 'all'; picker.value = 'all'; }  // Not before they load.
   };
+  const loadChoices = () => api('POST', '/api/dictionary/choices', { databases: chosenDatabases() })
+    .then((r) => { dict.choices = r.choices; fillPicker(r.choices); }).catch(() => {});
   if (dict.choices) fillPicker(dict.choices);
-  else {
-    fillPicker([]);
-    api('POST', '/api/dictionary/choices', {}).then((r) => { dict.choices = r.choices; fillPicker(r.choices); }).catch(() => {});
-  }
+  else fillPicker([]);
 
+  // While a lookup runs the button is Stop: the page is free at once, the server ends the lookup at its
+  // next step (like Skip in a run), and the stopped lookup's answer is ignored when it comes.
+  const busy = (on) => {
+    dict.loading = on;
+    const current = dict.button || button;  // The page drawn now (it may have been drawn again meanwhile).
+    current.textContent = on ? t('dict.stop') : t('dict.search');
+    current.classList.toggle('danger', on);
+  };
+  dict.button = button;
+  if (dict.loading) busy(true);
+  const stop = () => {
+    if (!dict.loading) return;
+    dict.request = (dict.request || 0) + 1;
+    busy(false);
+    api('POST', '/api/dictionary/stop', {}).catch(() => {});
+    dict.result = null;
+    show(null, { stopped: true });
+  };
   const search = async (word) => {
     const q = (word ?? input.value).trim();
-    if (!q || dict.loading) return;
+    if (!q) return;
+    if (dict.loading) stop();
+    const request = dict.request = (dict.request || 0) + 1;
     input.value = q;
     dict.q = q;
-    dict.loading = true;
-    button.disabled = true;
+    busy(true);
     rememberSearch(q);
     drawRecent();
+    dict.card = null;
+    dict.hits = null;
+    const meaningsOnly = INDEX_ONLY.test(q);  // Persian, Cyrillic ...: no dictionary has it as a headword.
     out.replaceChildren(el('div', { class: 'dict-skeleton' }, el('div', { class: 'sk sk-title' }), el('div', { class: 'sk sk-line' }),
-      el('div', { class: 'sk sk-block' }), el('div', { class: 'hint', text: t('dict.searching', { word: q }) })));
+      el('div', { class: 'sk sk-block' }), el('div', { class: 'hint', text: t(meaningsOnly ? 'dict.searching_meanings' : 'dict.searching', { word: q }) })));
+    dict.saved = null;
+    const hits = api('GET', '/api/search?q=' + encodeURIComponent(q) + hitFilter()).catch(() => null);
     try {
-      dict.result = await api('POST', '/api/dictionary', { word: q, dictionary: dict.source });
-      if (dict.q === q) show(dict.result);
+      if (meaningsOnly) {
+        const found = await hits;
+        if (request !== dict.request) return;
+        dict.result = null;
+        dict.hits = found;
+        show(null);
+        return;
+      }
+      const result = await api('POST', '/api/dictionary', { word: q, dictionary: dict.source, databases: chosenDatabases() });
+      const found = await hits;
+      if (request !== dict.request) return;  // Stopped, or another search began.
+      dict.result = result;
+      dict.hits = found;
+      show(dict.result);
     } catch (e) {
+      if (request !== dict.request) return;
       out.replaceChildren(el('div', { class: 'dict-empty' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
         el('p', { text: e.error })));
     } finally {
-      dict.loading = false;
-      button.disabled = false;
+      if (request === dict.request) busy(false);
     }
   };
 
@@ -962,22 +1066,46 @@ function renderDictionary() {
       } })] : []));
   };
 
-  const show = (result) => {
+  const show = (result, { stopped = false } = {}) => {
+    if (dict.card) { showCard(dict.card); return; }
+    if (stopped) {  // Stop: what the search index already found, if anything.
+      out.replaceChildren(el('div', { class: 'dict-empty small' }, el('h3', { text: t('dict.stopped', { word: dict.q }) })));
+      api('GET', '/api/search?q=' + encodeURIComponent(dict.q) + hitFilter()).then((found) => {
+        if (dict.loading || dict.result) return;
+        dict.hits = found;
+        const list = hitList(found);
+        if (list) out.append(list);
+      }).catch(() => {});
+      return;
+    }
+    if (!result) {  // Meanings only (Persian ...).
+      const list = hitList(dict.hits);
+      out.replaceChildren(...[el('div', { class: 'dict-hits-title' }, el('h3', { text: t('dict.meanings_title', { word: dict.q }) }),
+        el('span', { class: 'hint', text: t('dict.meanings_hint') })), indexState(dict.hits),
+        list || el('div', { class: 'dict-empty' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
+          el('h3', { text: t('dict.no_hits', { word: dict.q }) }))].filter(Boolean));
+      return;
+    }
     const found = result.sources.filter((s) => s.status === 'ok');
     const missing = result.sources.filter((s) => s.status !== 'ok');
     if (!found.length) {
-      out.replaceChildren(el('div', { class: 'dict-empty' },
+      const list = hitList(dict.hits);
+      out.replaceChildren(...[list ? el('div', { class: 'dict-hits-title' }, el('h3', { text: t('dict.found_inside', { word: result.word }) }),
+        el('span', { class: 'hint', text: t('dict.not_headword', { word: result.word }) })) : null, indexState(dict.hits), list,
+        el('div', { class: 'dict-empty' + (list ? ' small' : '') },
         el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
         el('h3', { text: t('dict.nothing', { word: result.word }) }),
         (result.suggestions || []).length ? el('div', { class: 'dict-suggest' }, el('span', { text: t('dict.did_you_mean') }),
           result.suggestions.map((w) => el('button', { class: 'dict-chip accent', text: w, lang: 'no', onclick: () => search(w) }))) : null,
         missing.length ? el('div', { class: 'dict-missing' }, missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : ''),
-          title: s.message, text: `${dictSourceName(s.name, s.translation)} · ${s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) })}` }))) : null));
+          title: s.message, text: `${dictSourceName(s.name, s.translation)} · ${s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) })}` }))) : null)].filter(Boolean));
       return;
     }
+    const looked = new Set([result.word, result.lookup].filter(Boolean).map((w) => w.toLowerCase()));
+    const elsewhere = hitList(dict.hits, { skipHead: looked });
     const bases = baseWords(result);
     const play = result.audio ? el('button', { class: 'dict-play', title: t('dict.play'), 'aria-label': t('dict.play'), html: SPEAKER,
-      onclick: (e) => playSound(mediaUrl(result.audio), e.currentTarget) }) : null;
+      onclick: (e) => playSound(mediaUrl(result.audio, result.audio_db), e.currentTarget) }) : null;
     const head = el('div', { class: 'dict-head' },
       el('div', { class: 'dict-word-row' }, el('h2', { class: 'dict-word', lang: 'no', dir: 'ltr', text: result.word }), play,
         el('button', { class: 'dict-copy', title: t('dict.copy'), 'aria-label': t('dict.copy'), html: COPY_ICON,
@@ -989,25 +1117,216 @@ function renderDictionary() {
           el('b', { text: dictSourceName(s.name, s.translation) }), ' · ' + (s.offline ? t('dict.offline') : s.cached ? t('dict.saved') : t('dict.fetched')))),
         missing.map((s) => el('span', { class: 'dict-pill ' + (s.status === 'fail' ? 'bad' : 'muted'), title: s.message },
           el('b', { text: dictSourceName(s.name, s.translation) }), ' · ' + (s.status === 'empty' ? t('dict.not_found') : t('dict.failed', { message: concise(s.message) }))))));
-    out.replaceChildren(head, ...found.map((s) => el('section', { class: 'dict-source' },
+    const strip = elsewhere ? el('details', { class: 'dict-also' },
+      el('summary', {}, el('span', { text: t('dict.also_in', { count: elsewhere.count }) })), elsewhere) : null;
+    const sections = found.map((s) => el('section', { class: 'dict-source' },
       el('div', { class: 'dict-source-head' }, el('span', { class: 'dict-dot' }), el('h3', { text: dictSourceName(s.name, s.translation) }),
         s.offline ? el('span', { class: 'badge info', text: t('dict.offline') }) : null),
-      resultSheet(s.html, result.css, s.rtl, result.lookup || result.word))));
+      resultSheet(s.html, result.css, s.rtl, result.lookup || result.word, s.db)));
+    // The pills under the word jump to their dictionary.
+    head.querySelectorAll('.dict-pill.ok, .dict-pill.info').forEach((pill, i) => {
+      pill.classList.add('jump');
+      pill.addEventListener('click', () => sections[i].scrollIntoView({ block: 'start' }));
+    });
+    out.replaceChildren(withToc([head, strip].filter(Boolean), sections, {
+      word: result.word, strip, names: found.map((s) => dictSourceName(s.name, s.translation)) }));
+  };
+
+  // A hit's saved card, with a way back to the list.
+  const openHit = async (row) => {
+    try {
+      const card = await api('GET', `/api/search/card?db=${encodeURIComponent(row.db)}&ref=${encodeURIComponent(row.ref)}`);
+      // The results stay as they are (folded or open, Show more, where the page was) for Back.
+      dict.saved = { nodes: [...out.childNodes], scroll: window.scrollY, out };
+      const matched = [...`${row.text}\n${row.meaning}`.matchAll(/\x02([^\x03]*)\x03/g)].map((m) => m[1]);
+      dict.card = Object.assign(card, { row, terms: [...new Set([...matched, ...dict.q.split(/\s+/)])] });
+      showCard(dict.card);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      banner('error', e.error);
+    }
+  };
+  const showCard = (card) => {
+    const sheet = resultSheet(card.html, card.css, false, '', card.db, card.terms);
+    const back = el('button', { class: 'btn dict-back', text: t('dict.back_to_results'), onclick: () => {
+      dict.card = null;
+      if (dict.saved && dict.saved.out === out) {  // Not after the page was drawn again (another tab).
+        out.replaceChildren(...dict.saved.nodes);
+        const scroll = dict.saved.scroll;
+        setTimeout(() => window.scrollTo(0, scroll), 0);
+      } else show(dict.result);
+    } });
+    const play = card.audio ? el('button', { class: 'dict-play', title: t('dict.play'), 'aria-label': t('dict.play'), html: SPEAKER,
+      onclick: (e) => playSound(mediaUrl(card.audio, card.db), e.currentTarget) }) : null;
+    const cardHead = el('div', { class: 'dict-head' },
+        el('div', { class: 'dict-word-row' }, el('h2', { class: 'dict-word', dir: 'auto', text: card.word }), play,
+          el('button', { class: 'dict-chip accent', text: t('dict.look_up', { word: card.word }), lang: 'no', onclick: () => search(card.word) })),
+        el('div', { class: 'dict-pills' }, el('span', { class: 'dict-pill ok' }, el('b', { text: dictSourceName(card.source, card.translation) }),
+          ' · ' + t('dict.saved')), el('span', { class: 'dict-pill', text: t('dict.from_database', { name: card.db }) })));
+    out.replaceChildren(withToc([back, cardHead], [el('section', { class: 'dict-source' }, sheet)],
+      { word: card.word, names: [dictSourceName(card.source, card.translation)] }));
+    const line = card.row ? findHitLine(sheet.shadowRoot, card.row) : null;
+    if (line) line.classList.add('dict-found');
+    const target = line || sheet.shadowRoot.querySelector('mark.dict-term');
+    if (target) setTimeout(() => target.scrollIntoView({ block: 'center' }), 50);
+  };
+
+  // Where the search index finds the words: grouped by section, 3 rows each with "show more"; examples
+  // folded. skipHead leaves out headword rows of the word on show. null when nothing is found.
+  const hitList = (hits, { skipHead = null } = {}) => {
+    if (!hits || !hits.sections) return null;
+    let count = 0;
+    const blocks = [];
+    for (const section of hits.sections) {
+      const rows = skipHead && section.id === 'head'
+        ? section.rows.filter((r) => !skipHead.has(plainHit(r.head).toLowerCase())) : section.rows;
+      if (!rows.length) continue;
+      const total = Math.max(rows.length, section.total - (section.rows.length - rows.length));
+      count += total;
+      const list = el('div', { class: 'dict-hit-rows' });
+      const draw = (n) => {
+        list.replaceChildren(...rows.slice(0, n).map((row) => hitRow(row, section.id)));
+        if (rows.length > n) list.append(el('button', { class: 'dict-more', text: t('dict.show_more', { count: rows.length - n }),
+          onclick: () => draw(n + 20) }));
+        else if (total > rows.length) list.append(el('div', { class: 'hint dict-more-note', text: t('dict.more_hits', { count: total - rows.length }) }));
+      };
+      draw(3);
+      const title = el('span', { class: 'dict-hit-title' }, t('dict.section.' + section.id), el('span', { class: 'dict-hit-count', text: String(total) }));
+      blocks.push(section.id === 'example'
+        ? el('details', { class: 'dict-hit-section' }, el('summary', {}, title), list)
+        : el('div', { class: 'dict-hit-section' }, el('div', { class: 'dict-hit-summary' }, title), list));
+    }
+    if (!blocks.length) return null;
+    return Object.assign(el('div', { class: 'dict-hits' }, blocks), { count });
+  };
+  const hitRow = (row, section) => {
+    const language = { en: 'english', fa: 'persian', uk: 'ukrainian' }[row.language];
+    const snippet = el('span', { class: 'dict-hit-snippet', dir: 'auto' });
+    const text = section === 'head' || (section === 'main' && !/\x02/.test(row.text)) ? '' : row.text;
+    if (text) snippet.append(marked(text));
+    if (text && row.meaning) snippet.append(el('span', { class: 'dict-hit-sep', text: ' — ' }));
+    if (row.meaning) snippet.append(el('span', { class: 'dict-hit-meaning', dir: 'auto' }, marked(row.meaning)));
+    return el('button', { class: 'dict-hit-row', title: t('dict.open_card'), onclick: (e) => {
+      out.querySelectorAll('.dict-hit-row.last').forEach((node) => node.classList.remove('last'));
+      e.currentTarget.classList.add('last');  // Still marked after Back.
+      openHit(row);
+    } },
+      el('b', { class: 'dict-hit-head', dir: 'auto' }, marked(row.head || plainHit(row.text))),
+      el('span', { class: 'dict-hit-source', text: dictSourceName(row.source, row.source === 'lexin' ? language : '') }),
+      snippet);
+  };
+  // Which databases the search inside entries reads (all but the ones turned off here), as chips.
+  const databases = el('div', { class: 'dict-dbs' });
+  const drawDatabases = () => {
+    const names = dict.databases || [];
+    databases.replaceChildren(...(names.length > 1 ? [
+      el('span', { class: 'dict-recent-label', text: t('dict.search_databases') }),
+      ...names.map((name) => el('button', { class: 'dict-chip toggle' + (dict.off.includes(name) ? '' : ' on'),
+        'aria-pressed': String(!dict.off.includes(name)), text: name, title: t('dict.database_toggle'), onclick: () => {
+          const off = dict.off.includes(name) ? dict.off.filter((n) => n !== name) : [...dict.off, name];
+          if (names.every((n) => off.includes(n))) return;  // At least one database.
+          dict.off = off;
+          localStorage.setItem('dict.off_databases', JSON.stringify(off));
+          drawDatabases();
+          loadChoices();
+          if (dict.q && !dict.loading) search(dict.q);  // The card and the hits both follow the databases.
+        } }))] : []));
+  };
+  if (dict.databases) { drawDatabases(); if (!dict.choices) loadChoices(); }
+  else api('GET', '/api/search/status').then((r) => {
+    dict.databases = r.status.map((s) => s.db);
+    drawDatabases();
+    loadChoices();
+  }).catch(() => loadChoices());
+
+  const indexState = (hits) => {
+    const status = (hits && hits.status) || [];
+    const waiting = status.filter((s) => !s.ready || s.queued);
+    if (!waiting.length) return null;
+    return el('div', { class: 'hint dict-index-state' }, t('dict.index_building', {
+      names: waiting.map((s) => s.db + (s.queued ? ` (${s.queued})` : '')).join(', ') }));
   };
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') search();
     if (e.key === 'Escape') { input.value = ''; }
   });
-  button.addEventListener('click', () => search());
+  button.addEventListener('click', () => (dict.loading ? stop() : search()));
   drawRecent();
-  if (dict.result) show(dict.result);
+  if (dict.result || dict.hits || dict.card) show(dict.result);
   else out.replaceChildren(el('div', { class: 'dict-welcome' }, el('div', { class: 'dict-empty-icon', html: SEARCH_ICON }),
     el('h3', { text: t('dict.welcome_title') }), el('p', { text: t('dict.help') })));
   setTimeout(() => input.focus(), 0);
   return el('div', { class: 'dict' },
     el('div', { class: 'dict-search' }, el('span', { class: 'dict-search-icon', html: SEARCH_ICON }), input, picker, button),
-    recent, out);
+    databases, recent, out);
+}
+
+// The words a search found, marked wherever the card has them as whole words (ی/ي, ک/ك and the half-space
+// are the same, as in the search).
+function markTerms(content, terms) {
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const loose = (s) => escape(s.trim()).replace(/[یيى]/g, '[یيى]').replace(/[کك]/g, '[کك]').replace(/\s+/g, '[\\s\u200c]+');
+  const list = [...new Set(terms.map((s) => String(s || '').trim()).filter((s) => s.length > 1))].sort((a, b) => b.length - a.length);
+  if (!list.length) return;
+  const pattern = new RegExp('(?<![\\p{L}\\p{N}])(' + list.map(loose).join('|') + ')(?![\\p{L}\\p{N}])', 'giu');
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {  // Not in labels and titles (Bokmål, oppslagsord, table heads).
+    const node = walker.currentNode;
+    if (!node.parentElement || !node.parentElement.closest('style, script, mark, dt, th, .gt-title, .part-of-speech')) nodes.push(node);
+  }
+  for (const node of nodes) {
+    const text = node.nodeValue;
+    pattern.lastIndex = 0;
+    if (!pattern.test(text)) continue;
+    pattern.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      frag.append(text.slice(last, match.index), el('mark', { class: 'dict-hit self dict-term', text: match[0] }));
+      last = match.index + match[0].length;
+    }
+    frag.append(text.slice(last));
+    node.replaceWith(frag);
+  }
+}
+
+// The search inside entries follows the dictionary picker (all, or the chosen one) and the database chips.
+// The line of the card a search hit came from (a compound, an example ...): the smallest part of the card
+// whose text has the hit's text, compared without spaces, Lexin's | marks or Persian letter variants.
+function findHitLine(content, row) {
+  const squash = (s) => plainHit(s).toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s‌|]+/g, '');
+  const wanted = squash(row.text) || squash(row.meaning);
+  if (!wanted) return null;
+  const parts = [...content.querySelectorAll('dd, .dict-def, .dict-ex, .dict-phrase, .dict-syn-row, .example, p, li')]
+    .filter((node) => !node.closest('dt, th') && squash(node.textContent).includes(wanted));
+  parts.sort((a, b) => a.textContent.length - b.textContent.length);
+  return parts[0] || null;
+}
+
+// The databases chosen with the chips (null: all of them, before the list is known).
+function chosenDatabases() {
+  return dict.databases ? dict.databases.filter((n) => !dict.off.includes(n)) : null;
+}
+
+function hitFilter() {
+  let filter = '&dict=' + encodeURIComponent(dict.source || 'all');
+  const names = dict.databases || [];
+  if (names.length && dict.off.length) filter += '&dbs=' + encodeURIComponent(names.filter((n) => !dict.off.includes(n)).join('|'));
+  return filter;
+}
+
+// Search-index text with \x02 ... \x03 around the matched words, as text nodes and <mark>s.
+const INDEX_ONLY = /[\u0600-\u06FF\u0400-\u04FF]/;
+const plainHit = (text) => String(text || '').replace(/[\x02\x03]/g, '');
+function marked(text) {
+  const frag = document.createDocumentFragment();
+  String(text || '').split(/(\x02[^\x03]*\x03)/).forEach((part) => {
+    if (part.startsWith('\x02')) frag.append(el('mark', { class: 'dict-hit-mark', text: part.slice(1, -1) }));
+    else if (part) frag.append(part);
+  });
+  return frag;
 }
 
 function concise(message) {

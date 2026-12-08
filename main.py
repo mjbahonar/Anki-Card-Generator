@@ -770,6 +770,9 @@ def main(argv=None):
                        help='Store saved Lexin entries once and compressed (a backup is made first)')
     modes.add_argument('--split-audio', action='store_true',
                        help='Move the recordings in the shared audio folder into one subfolder per database')
+    modes.add_argument('--build-search-index', action='store_true',
+                       help='Build the Dictionary page search index in every database of the database folder '
+                            '(a backup copy of each is made first)')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
     parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
     parser.add_argument('--database-only', action='store_true',
@@ -791,7 +794,7 @@ def main(argv=None):
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
                                or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin
-                               or args.upgrade_cache or args.split_audio):
+                               or args.upgrade_cache or args.split_audio or args.build_search_index):
         parser.error('--database-only is a kind of run; it cannot be combined with another mode')
     if args.dry_run and not args.split_audio:
         parser.error('--dry-run requires --split-audio')
@@ -835,6 +838,13 @@ def main(argv=None):
         if args.split_audio:
             from app.audio_split import split_audio
             split_audio(load_config(args.config, check_files=False), dry_run=args.dry_run)
+            return 0
+        if args.build_search_index:
+            from app import search_index
+            config = load_config(args.config, check_files=False)
+            for path in search_index.databases(config.resolve(
+                    config.data.get('dictionary_cache', {}).get('path') or 'Cache/dictionaries.sqlite3')):
+                print(f'{path.name}: {search_index.build(path)} entries indexed', flush=True)
             return 0
         if args.refresh_offline:
             return refresh_offline(args.config)

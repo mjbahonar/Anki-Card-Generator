@@ -45,6 +45,31 @@ OXFORD = ('<div class="entry"><div class="top-container"><div class="webtop"><h1
           '<div class="idioms"><li class="sense"><span class="def">an idiom</span></li></div></div>')
 
 
+OXFORD_IDIOMS = OXFORD.replace('<div class="idioms"><li class="sense"><span class="def">an idiom</span></li></div>',
+    '<div class="idioms"><span class="idm-g"><div class="webtop"><span class="idm">run wild</span></div><ol>'
+    '<li class="sense"><span class="sensetop"><span class="labels">(informal)</span></span><span class="def">to grow freely</span>'
+    '<ul class="examples"><li><span class="x">The garden ran wild.</span></li></ul></li></ol></span></div>'
+    '<aside class="phrasal_verb_links"><ul><li><span class="xh">run into</span></li><li><span class="xh">run out</span></li></ul></aside>')
+
+CAMBRIDGE = ('<div class="pr entry-body__el"><div class="cid" id="cald4-1"></div><div class="pos-header dpos-h">'
+             '<span class="headword"><span class="hw dhw">book</span></span><div class="posgram"><span class="pos dpos">noun</span>'
+             '<span class="gram dgram">[ C ]</span></div><span class="uk dpron-i"><span class="pron">/<span class="ipa">bʊk</span>/</span></span>'
+             '<span class="us dpron-i"><span class="pron">/<span class="ipa">bʊk</span>/</span></span></div><div class="pos-body">'
+             '<div class="pr dsense"><h3 class="dsense_h"><span class="guideword dsense_gw">(<span>TEXT</span>)</span></h3>'
+             '<div class="def-block"><div class="ddef_h"><span class="def-info"><span class="epp-xref">A1</span></span>'
+             '<div class="def ddef_d">a written text :</div></div><div class="def-body">'
+             '<div class="examp dexamp"><span class="lu dlu">read a book</span> <span class="eg deg">Have you read any <a>books</a> ?</span></div>'
+             '<div class="examp dexamp"><span class="eg deg">Second example</span></div></div></div>'
+             '<div class="pr phrase-block"><div class="phrase-head"><span class="phrase-title"><b>books</b></span></div>'
+             '<div class="def-block"><div class="def ddef_d">financial records:</div></div></div></div></div>'
+             '<div class="xref idioms"><div class="item"><span class="x-h">by the book</span></div></div>'
+             '<div class="daccord"><li class="eg">More example</li></div></div>'
+             '<div class="pr entry-body__el"><div class="cid" id="cacd-1"></div><div class="pos-header"><span class="pos dpos">noun</span></div>'
+             '<div class="pos-body"><div class="pr dsense"><div class="def-block"><div class="def">a written text:</div></div>'
+             '<div class="def-block"><div class="def">pages bound together:</div><div class="def-body">'
+             '<div class="examp"><span class="eg">a book of stamps</span></div></div></div></div></div></div>')
+
+
 class CardDesignTests(unittest.TestCase):
     def setUp(self):
         (ROOT / 'Output').mkdir(exist_ok=True)
@@ -87,16 +112,51 @@ class CardDesignTests(unittest.TestCase):
 
     def test_oxford_card_has_forms_numbered_senses_and_patterns(self):
         card = render_entry('run', BeautifulSoup(OXFORD, 'html.parser'), 1)
-        self.assertIn(f'{CARD_MARK} dict-oxford dict-group pos-verb', card)
+        self.assertIn(f'{CARD_MARK} dict-ox2 dict-oxford dict-group pos-verb', card)
         self.assertIn('dict-form-label" dir="ltr">past simple</span><b dir="ltr">ran</b>', card)
         self.assertIn('<b>UK</b> /rʌn/', card)
         self.assertIn('<div class="dict-shcut">move fast</div>', card)
         self.assertIn('<span class="dict-num">1</span>', card)
         self.assertIn('<b class="dict-ex-cf">+ adv.</b> They ran off.', card)
         self.assertNotIn('Second example', card)
-        self.assertNotIn('an idiom', card)
+        self.assertNotIn('an idiom', card)  # Only Oxford's idiom groups (.idm-g) are shown.
         self.assertNotRegex(card, '[؀-ۿ]')  # Oxford cards hold no Persian, not even the verb label.
         self.assertIn('<span class="dict-pos-en" dir="ltr">verb</span>', card)
+
+    def test_oxford_card_shows_idioms_and_phrasal_verbs(self):
+        card = render_entry('run', BeautifulSoup(OXFORD_IDIOMS, 'html.parser'), 1)
+        self.assertIn('dict-part-idioms', card)
+        self.assertIn('<b class="dict-cam-phrase">run wild</b>', card)
+        self.assertIn('dict-label">(informal)</span>', card)
+        self.assertIn('to grow freely', card)
+        self.assertIn('The garden ran wild.', card)
+        self.assertIn('dict-part-phrasal_verbs', card)
+        self.assertIn('>run into</span><span class="dict-chip dict-syn">run out<', card)
+
+    def test_cambridge_card_in_the_shared_design(self):
+        from app.cambridge_card import render_cambridge, render_saved
+        card = render_cambridge(BeautifulSoup(CAMBRIDGE, 'html.parser'), 1)
+        self.assertIn(f'{CARD_MARK} dict-cam2 dict-cambridge', card)
+        self.assertIn('<span class="dict-hw" dir="ltr">book</span>', card)
+        self.assertIn('<b>UK</b> /bʊk/', card)
+        self.assertIn('class="dict-group pos-noun"', card)
+        self.assertIn('dict-sub">[C]</span>', card)
+        self.assertIn('<div class="dict-shcut">TEXT</div>', card)
+        self.assertIn('dict-cefr">A1</span>', card)
+        self.assertIn('<div class="dict-def">a written text</div>', card)  # Without Cambridge's final colon.
+        self.assertIn('<b class="dict-ex-cf">read a book</b> Have you read any books?', card)
+        self.assertNotIn('Second example', card)  # examples_per_definition = 1
+        self.assertNotIn('More example', card)
+        self.assertIn('<b class="dict-cam-phrase">books</b> financial records', card)
+        self.assertIn('dict-part-idioms', card)
+        self.assertIn('by the book', card)
+        self.assertIn('American English', card)  # The other dictionary: only what the main one lacks.
+        self.assertEqual(card.count('a written text'), 1)
+        self.assertIn('pages bound together', card)
+        old = render_saved('<div class="definition-group"><p><strong>a building:</strong></p><div class="example">an example</div></div>')
+        self.assertIn('dict-cam2', old)
+        self.assertIn('<div class="dict-def">a building</div>', old)
+        self.assertIsNone(render_saved('<p>nothing</p>'))
 
     def save_old(self, source, word, content, documents):
         key = cache_key(source, word, self.ctx.config)
@@ -121,6 +181,14 @@ class CardDesignTests(unittest.TestCase):
         self.assertIn(CARD_MARK, card)
         self.assertIn('runs → <b>run</b>', card)  # The form line is kept.
         self.assertIn(CARD_MARK, self.stored(oxford))
+        cambridge = self.save_old('cambridge', 'book', '<div class="gt-container"><div class="source-content"><p>old</p></div></div>',
+                                  [{'url': 'https://dictionary.cambridge.org/dictionary/english/book',
+                                    'html': '<div class="entry-body">' + CAMBRIDGE + '</div>'}])
+        from app.sources import restyle_card
+        rebuilt = restyle_card('cambridge', cambridge, '<p>old</p>', json.loads(json.dumps(
+            [{'html': '<div class="entry-body">' + CAMBRIDGE + '</div>'}])))
+        self.assertIn('dict-cam2', rebuilt)
+        self.assertEqual(restyle_card('cambridge', cambridge, rebuilt, []), rebuilt)  # Rebuilt once.
 
     def test_results_without_pages_keep_their_card_and_offline_answers_are_built_again(self):
         old = '<div class="gt-container source-container" dir="rtl"><div class="source-content"><p>old</p></div></div>'

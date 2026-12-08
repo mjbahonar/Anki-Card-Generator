@@ -160,7 +160,34 @@ def render_entry(word, soup, limit, headword=None):
                       + f'<div class="dict-def">{cp.esc(_prose(definition))}</div>' + ''.join(lines) + '</div>')
     if not seen:
         raise ValueError('Oxford definitions not found (site may have changed)')
-    return f'<div class="{cp.CARD_MARK} dict-oxford dict-group {cp.pos_class(pos)}">' + ''.join(pieces) + '</div>'
+    pieces.append(_entry_extras(entry, limit))
+    return f'<div class="{cp.CARD_MARK} {MARK} dict-oxford dict-group {cp.pos_class(pos)}">' + ''.join(pieces) + '</div>'
+
+
+MARK = 'dict-ox2'  # Oxford cards with the entry's idioms and phrasal verbs (5.21.0).
+
+
+def _entry_extras(entry, limit):
+    """The entry's idioms (each with its meanings, labels and examples) and the phrasal verbs it links to,
+    as parts after the meanings (card_parts.extra)."""
+    from app import card_parts as cp
+    rows = []
+    for group in entry.select('.idioms .idm-g'):
+        phrase = _text(group.select_one('.idm'))
+        for sense in group.select('.sense'):
+            definition = sense.select_one('.def')
+            if not phrase or not definition:
+                continue
+            items = [(_prose(node), 'label') for node in sense.select(':scope > .labels, :scope > .sensetop > .labels')]
+            examples = sense.find(class_='examples', recursive=False)
+            lines = [cp.example(_prose(item.select_one('.x'))) for item in
+                     (examples.find_all('li', recursive=False) if examples else [])[:min(limit, 2)] if item.select_one('.x')]
+            rows.append('<div class="dict-sense">' + f'<b class="dict-cam-phrase">{cp.esc(phrase)}</b>' + cp.tags(items)
+                        + f'<div class="dict-def">{cp.esc(_prose(definition))}</div>' + ''.join(lines) + '</div>')
+    verbs = list(dict.fromkeys(_text(node) for node in entry.select('.phrasal_verb_links .xh') if _text(node)))
+    chips = ''.join(f'<span class="dict-chip dict-syn">{cp.esc(v)}</span>' for v in verbs)
+    return (cp.extra('idioms', ''.join(rows), 'Idioms')
+            + (cp.extra('phrasal_verbs', f'<div class="dict-chips" dir="ltr">{chips}</div>', 'Phrasal verbs') if chips else ''))
 
 
 def _url(response, fallback):

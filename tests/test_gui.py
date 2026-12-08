@@ -6,6 +6,8 @@ import tempfile
 import threading
 import tomllib
 import unittest
+from unittest.mock import patch
+from urllib.parse import quote
 
 from app.app_config import ConfigError
 from app.gui import config_doc, i18n
@@ -277,6 +279,89 @@ class MediaEndpointTests(ServerTests):
             with self.subTest(bad=bad):
                 self.assertEqual(self.request('GET', bad, token=False)[0], 404)
         self.assertEqual(self.request('GET', '/media/lexin_no_g%C3%A5_1.mp3', host='evil.example:80')[0], 403)
+
+
+class SearchEndpointTests(ServerTests):
+    def test_search_every_database_open_cards_and_their_audio(self):
+        import shutil
+        from unittest.mock import Mock
+        from app import search_index
+        from app.app_config import database_audio_dir
+        from app.dictionary_cache import DictionaryCache
+        settings = tomllib.loads(self.path.read_text(encoding='utf-8'))
+        database = self.path.parent / settings['dictionary_cache']['path']
+        DictionaryCache(database).put('k1', 'fastdic', 'book', '<div class="dict-v2"><div class="dict-hw">book</div>'
+                                      '<div class="dict-group"><div class="dict-sense"><div class="dict-def">کتاب</div>'
+                                      '</div></div></div>', '[sound:book.mp3]', [], [])
+        template = database.with_name('Template.sqlite3')
+        shutil.copy(database, template)
+        DictionaryCache(template).put('k2', 'oxford', 'bil', '<div class="source-content"><p>car</p></div>', '', [], [])
+        audio = database_audio_dir(self.path.parent / settings['audio']['directory'], template)
+        audio.mkdir(parents=True, exist_ok=True)
+        (audio / 'book.mp3').write_bytes(b'ID3 book')
+
+        self.app.job = Mock(running=True)
+        self.app.index_once()  # No index is created during a run.
+        self.assertEqual({s['db']: (s['ready'], s['state']) for s in json.loads(self.request('GET', '/api/search/status')[1])['status']},
+                         {database.stem: (False, 'waiting'), 'Template': (False, 'waiting')})
+        self.app.job = None
+        while self.app.index_once():
+            pass
+        self.assertTrue(search_index.backup_path(database).is_file())
+        found = json.loads(self.request('GET', '/api/search?q=' + quote('کتاب'))[1])
+        self.assertTrue(found['persian'])
+        rows = found['sections'][0]['rows']
+        self.assertEqual([(r['head'], r['db']) for r in rows], [('book', database.stem)])  # Once, not per copy.
+        self.assertEqual([r['db'] for r in json.loads(self.request('GET', '/api/search?q=car')[1])['sections'][0]['rows']],
+                         ['Template'])
+        card = json.loads(self.request('GET', f'/api/search/card?db=Template&ref={quote(rows[0]["ref"])}')[1])
+        self.assertEqual((card['word'], card['audio'], card['db']), ('book', 'book.mp3', 'Template'))
+        self.assertIn('css', card)
+        self.assertEqual(self.request('GET', '/media/book.mp3?db=Template', token=False), (200, b'ID3 book'))
+        self.assertEqual(self.request('GET', '/media/book.mp3', token=False)[0], 404)  # Not the open database's.
+        self.assertEqual(self.request('GET', '/media/book.mp3?db=..%2FTemplate', token=False)[0], 404)
+        self.assertEqual(self.request('GET', f'/api/search/card?db=Other&ref={quote(rows[0]["ref"])}')[0], 400)
+        self.assertEqual(self.request('GET', '/api/search?q=x', token=False)[0], 403)
+        only = json.loads(self.request('GET', '/api/search?q=car&dbs=' + quote(database.stem))[1])
+        self.assertEqual(only['sections'], [])  # car is only in Template.
+        self.assertEqual(json.loads(self.request('GET', '/api/search?q=book&dict=oxford')[1])['sections'], [])
+        self.assertEqual(len(json.loads(self.request('GET', '/api/search?q=book&dict=fastdic')[1])['sections']), 1)
+        self.assertEqual(json.loads(self.request('GET', '/api/search?q=book&dict=lexin%3Apersian')[1])['sections'], [])
+        self.assertEqual(self.request('POST', '/api/dictionary/stop', {})[0], 200)
+        self.assertTrue(self.app.lookup_cancel.is_set())
+
+        # The picker and the card follow the chosen databases; a database that is not open is only read.
+        saved = lambda names: {c['id'] for c in self.app.dictionary_list(names) if c['saved']}
+        self.assertEqual(saved(['Template']), {'fastdic', 'oxford'})
+        self.assertEqual(saved([database.stem]), {'fastdic'})
+        status, body = self.request('POST', '/api/dictionary/choices', {'databases': ['Template']})
+        self.assertEqual(status, 200)
+        self.assertIn('oxford', {c['id'] for c in json.loads(body)['choices'] if c['saved']})
+        with patch('app.gui.tools.lookup_word') as lookup:
+            card = self.app.dictionary('bil', 'oxford', ['Template'])
+            lookup.assert_not_called()  # The open database is not chosen: nothing is looked up.
+        self.assertEqual([(s['name'], s['db'], s['cached']) for s in card['sources']], [('oxford', 'Template', True)])
+        self.assertIn('car', card['sources'][0]['html'])
+        with patch('app.gui.tools.lookup_word') as lookup:
+            book = self.app.dictionary('book', 'all', ['Template'])
+        self.assertEqual([(s['name'], s['db']) for s in book['sources']], [('fastdic', 'Template')])
+        self.assertEqual((book['audio'], book['audio_db']), ('book.mp3', 'Template'))
+        self.assertEqual(self.app.dictionary('book', 'all', [])['sources'], [])
+        # One card per dictionary: the newest saved, from any chosen database.
+        DictionaryCache(template).put('k1', 'fastdic', 'book', '<div class="dict-v2"><div class="dict-hw">book</div>'
+                                      '<div class="dict-def">newer</div></div>', '', [], [])
+        with patch('app.gui.tools.lookup_word'):
+            both = self.app.dictionary('book', 'fastdic', [database.stem, 'Template'])
+        self.assertEqual([(s['name'], s['db']) for s in both['sources']], [('fastdic', 'Template')])
+        self.assertIn('newer', both['sources'][0]['html'])
+        # The headword recording kept in a chosen database's audio folder, though no result names it.
+        from app.lexin_scraper import audio_filename
+        (audio / audio_filename('bil', 'google_tts', 'no')).write_bytes(b'ID3 bil')
+        with patch('app.gui.tools.lookup_word'):
+            bil = self.app.dictionary('bil', 'oxford', ['Template'])
+        self.assertEqual((bil['audio'], bil['audio_db']), (audio_filename('bil', 'google_tts', 'no'), 'Template'))
+        ref = json.loads(self.request('GET', '/api/search?q=car')[1])['sections'][0]['rows'][0]['ref']
+        self.assertEqual(self.app.search_card('Template', ref)['audio'], audio_filename('bil', 'google_tts', 'no'))
 
 
 class StringsTests(unittest.TestCase):

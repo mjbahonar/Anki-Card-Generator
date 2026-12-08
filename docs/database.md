@@ -17,6 +17,12 @@ The easiest and safest way from Python is the library interface (`from app impor
 | `entry_media` | Link: an entry's table pronunciations | `entry_id`, `filename`, `kind`, `digest` |
 | `source_forms` | Fastdic/Oxford: a word form a saved result's page lists (`ran` → result of `run`); an index, rebuilt from the saved pages when `cache_info.form_index_version` changes | `source`, `form`, `key`, `headword` |
 | `cache_info` | Small settings of the file itself, such as `form_index_version` | `name`, `value` |
+| `search_docs` | Full-text search (since 5.21; FTS5): a headword with its main meaning, a meaning, a compound or idiom, or an example, with its translation; `rowid` = `search_refs.id` × 4096 + row | `text`, `meaning`, `head`, `kind` (`main`, `meaning`, `phrase`, `example`) |
+| `search_refs` | A result or Lexin entry in the search index: `r:<results.key>` or `e:<entries.id>` | `id`, `ref`, `source`, `language` |
+| `search_queue` | Results and entries waiting to be (re)indexed; filled by triggers on `results` and `entries` | `ref` |
+| `search_info` | The search index rule version | `name`, `value` |
+
+The `search_*` tables are derived data for the Dictionary page's search: they can be dropped at any time (`app.search_index.drop`) and built again (`python main.py --build-search-index`), and other programs can use them read-only, for example `SELECT r.ref, d.head, d.text, d.meaning FROM search_docs d JOIN search_refs r ON r.id = d.rowid / 4096 WHERE search_docs MATCH '"kom igjen"'`. A program that writes to `results` or `entries` needs nothing more: the triggers queue its changes.
 
 ### `results`
 

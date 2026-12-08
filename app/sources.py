@@ -935,8 +935,13 @@ def _dictionary_content(name, word, number, ctx):
         url, selector = routes[name]
         soup = ctx.browse(url, selector)
         if name == 'cambridge':
-            pieces, seen = [], set()
+            from app.cambridge_card import render_cambridge
             limit = ctx.config.section('sources')[name].get('examples_per_definition', 3)
+            try:
+                return block(name, render_cambridge(BeautifulSoup(str(soup), 'html.parser'), limit))
+            except ValueError:
+                pass  # Not the usual page: the plain list of meanings below.
+            pieces, seen = [], set()
             for definition in soup.select('.entry-body .def-block'):
                 text_node = definition.select_one('.def')
                 if not text_node:
@@ -1080,19 +1085,33 @@ def hidden_fastdic_parts(config):
     return {part for part, _ in FASTDIC_PARTS if settings.get(part, True) is False}
 
 
-RESTYLED_SOURCES = ('fastdic', 'oxford')
+RESTYLED_SOURCES = ('fastdic', 'oxford', 'cambridge')
 LEADING_NOTES = re.compile(r'<div class="lexin-form-note">.*?</div>', re.S)
 
 
 def restyle_card(source, key, content, documents):
-    """A saved Fastdic or Oxford result in today's card design, rebuilt from the pages saved with it
-    (no lookup). content unchanged when it already has the design or is not found; None when it cannot
+    """A saved Fastdic, Oxford or Cambridge result in today's card design, rebuilt from the pages saved with it
+    (no lookup; a Cambridge card saved without its page is restyled from its own meanings). content unchanged when it already has the design or is not found; None when it cannot
     be rebuilt from its pages (the old card is then kept, or a lookup made for an offline answer)."""
     from app.card_parts import CARD_MARK, FASTDIC_MARK
+    if source == 'cambridge':
+        from app.cambridge_card import MARK, render_cambridge, render_saved
+        if not content or MARK in content:
+            return content
+        try:
+            limit = json.loads(key)[3].get('examples_per_definition', 3)
+        except (ValueError, IndexError, TypeError, AttributeError):
+            limit = 3
+        page = next((d['html'] for d in documents or [] if isinstance(d, dict) and 'entry-body' in d.get('html', '')), None)
+        try:
+            card = render_cambridge(BeautifulSoup(page, 'html.parser'), limit) if page else render_saved(content)
+        except Exception:
+            card = None
+        return block(source, card) if card else content
     if (source not in RESTYLED_SOURCES or not content
-            or CARD_MARK in content and not (source == 'oxford' and 'dict-pos-fa' in content)
+            or CARD_MARK in content and not (source == 'oxford' and ('dict-pos-fa' in content or 'dict-ox2' not in content))
             and not (source == 'fastdic' and FASTDIC_MARK not in content)):
-        return content  # Rebuilt: an Oxford card with a Persian label (before 5.18.0), a Fastdic card without
+        return content  # Rebuilt: an Oxford card with a Persian label (before 5.18.0) or without idioms (5.21.0), a Fastdic card without
         # English meanings at the top, collocations, idioms and marked Persian (before 5.20.0).
     if any(isinstance(d, dict) and d.get('offline_forms') for d in documents or []):
         return None  # Built from saved words: built again from their rebuilt results.
