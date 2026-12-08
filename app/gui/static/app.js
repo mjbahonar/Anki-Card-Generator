@@ -674,7 +674,11 @@ function renderSettingsFile() {
     try {
       const result = await api('POST', '/api/settings/import', { text: await file.text() });
       await load(true);
-      banner('ok', t('settings.imported', { backup: result.backup }));
+      const notes = [t('settings.imported', { backup: result.backup })];
+      if ((result.decks || []).length) notes.push(t('settings.import_decks', { names: result.decks.join(', ') }));
+      if ((result.kept || []).length) notes.push(t('settings.import_kept', { names: result.kept.join(', ') }));
+      if ((result.ids || []).length) notes.push(t('settings.import_ids', { names: result.ids.join(', ') }));
+      banner('ok', notes.join(' '));
     } catch (e) { banner('error', e.status === 409 ? t('error.busy') : e.error); }
   });
   const importButton = el('button', { class: 'btn', text: t('settings.import'), disabled: state.job.running, 'data-idle': true,

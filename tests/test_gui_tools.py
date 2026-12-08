@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 import shutil
 import tempfile
+import tomllib
 import unittest
 
 import openpyxl
@@ -38,13 +39,44 @@ class SettingsTests(Folder):
         original = tools.export_settings(self.config)
         self.assertEqual(original, self.config.read_bytes())
         changed = original.decode('utf-8').replace('filename_prefix = "words"', 'filename_prefix = "mine"')
-        backup = tools.import_settings(self.config, changed)
+        backup = tools.import_settings(self.config, changed)['backup']
         self.assertIn('filename_prefix = "mine"', self.config.read_text(encoding='utf-8'))
         self.assertEqual((self.folder / backup).read_bytes(), original)
         for bad in ('', 'not = [toml', '[language]\nsource = 1\n'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 tools.import_settings(self.config, bad)
         self.assertIn('filename_prefix = "mine"', self.config.read_text(encoding='utf-8'))  # Unchanged after a refusal.
+
+
+    def test_import_keeps_this_computers_decks_paths_and_anki_ids(self):
+        import re
+        here = self.config.read_text(encoding='utf-8')
+        (self.folder / 'mine.xlsx').write_bytes(b'x')
+        here = re.sub(r'(?m)^file = .*$', 'file = "mine.xlsx"', here, count=1)
+        here = re.sub(r'(?m)^deck_name = .*$', 'deck_name = "Active"', here, count=1)
+        here = re.sub(r'(?m)^deck_id = .*$', 'deck_id = 777', here, count=1)
+        here = re.sub(r'(?m)^worker_proxies = .*$', 'worker_proxies = ["", "socks5://127.0.0.1:1"]', here, count=1)
+        self.config.write_text(here, encoding='utf-8')
+        from app.gui import config_doc
+        here = config_doc.apply_changes(here, [{'path': ['anki', 'saved_decks'], 'decks': [['504', 504], ['Shared', 9], ['Same', 11]]}])
+        self.config.write_text(here, encoding='utf-8')
+        other = config_doc.apply_changes(here, [{'path': ['anki', 'saved_decks'], 'decks': [['Shared', 9], ['504', 1504]]}])
+        other = re.sub(r'(?m)^file = .*$', 'file = "D:/elsewhere/theirs.xlsx"', other, count=1)
+        other = re.sub(r'(?m)^worker_proxies = .*$', 'worker_proxies = []', other, count=1)
+        other = re.sub(r'(?m)^model_id = .*$', 'model_id = 42', other, count=1)
+        other = other.replace('filename_prefix = "words"', 'filename_prefix = "theirs"')
+        result = tools.import_settings(self.config, other)
+        data = tomllib.loads(self.config.read_text(encoding='utf-8'))
+        self.assertEqual(data['output']['filename_prefix'], 'theirs')  # The rest comes from the file.
+        self.assertEqual(data['anki']['saved_decks'], {'Shared': 9, '504': 1504, '504 (2)': 504, 'Same': 11, 'Active': 777})
+        self.assertEqual(result['decks'], ['504 (2)', 'Same', 'Active'])
+        self.assertEqual(data['input']['file'], 'mine.xlsx')  # Theirs does not exist on this computer.
+        self.assertEqual(data['runtime']['worker_proxies'], ['', 'socks5://127.0.0.1:1'])
+        self.assertNotEqual(data['anki']['model_id'], 42)
+        self.assertEqual(result['ids'], ['anki.model_id'])
+        self.assertEqual(result['kept'], ['input.file', 'runtime.worker_proxies'])
+        again = tools.import_settings(self.config, self.config.read_text(encoding='utf-8'))
+        self.assertEqual((again['decks'], again['kept'], again['ids']), ([], [], []))  # Nothing to merge twice.
 
 
 class TemplateTests(Folder):

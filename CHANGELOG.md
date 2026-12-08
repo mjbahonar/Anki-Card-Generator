@@ -1,5 +1,11 @@
 # Release notes
 
+## v5.21.1 — 2026-12-08
+
+- **Import settings no longer loses saved decks**: Import replaced the whole `config.toml`, so decks saved after the file was exported disappeared from `[anki.saved_decks]` (the decks in Anki were not touched). Import now adds the decks saved on this computer that the file lacks (by deck ID; the active deck too; a name the file uses for another deck gets " (2)"). It also keeps this computer's input workbook, database and Anki media paths when the file's path does not exist here, the worker proxies when the file has none, and `anki.model_id` / `practice.model_id_base` (other IDs would make Anki import every note as new). Everything else comes from the file, and the message after Import says what was kept. The previous file is still saved as `config.backup-<date-time>.toml`.
+- A Dictionary page test could fail when two cards were saved in the same second (the newest is chosen by saved time); the test now saves them apart.
+- Tested: 350 unit tests (new: the merge in `tests/test_gui_tools.py`), run 5 times in a row, `--check`, flash-cards' 58 tests.
+
 ## v5.21.0 — 2026-12-08
 
 - **Search inside everything saved** (Dictionary page): the search box now also finds a word or phrase wherever a saved entry has it, in every database of the database folder (the open one first, then the others such as `Template.sqlite3`):

@@ -20,9 +20,74 @@ def export_settings(config_path):
     return Path(config_path).read_bytes()
 
 
+# Settings that belong to this computer: kept when the imported file's path does not exist here.
+LOCAL_PATHS = (('input', 'file'), ('dictionary_cache', 'path'), ('media', 'anki_directory'))
+# IDs Anki knows the notes by: changing one makes Anki import every note as new, so they are kept.
+FIXED_IDS = (('anki', 'model_id'), ('practice', 'model_id_base'))
+
+
+def _value(data, path):
+    for key in path:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
+
+
+def merge_imported_settings(current_text, text, folder):
+    """The imported settings (text) merged with the current ones: decks saved here and not in the file are
+    added to anki.saved_decks (the active deck too); local paths that do not exist on this computer, the
+    worker proxies when the file has none, and the Anki model IDs keep this computer's values.
+    Returns (merged text, {'decks': added deck names, 'kept': dotted settings kept, 'ids': IDs that differed})."""
+    try:
+        current = tomllib.loads(current_text)
+    except tomllib.TOMLDecodeError:
+        return text, {'decks': [], 'kept': [], 'ids': []}  # A broken file here: nothing to keep.
+    imported = tomllib.loads(text)
+    folder = Path(folder)
+    changes, kept, ids = [], [], []
+
+    def keep(path):
+        value = _value(current, path)
+        if value is not None and _value(imported, path) is not None and value != _value(imported, path):
+            changes.append({'path': list(path), 'value': value})
+            return True
+        return False
+
+    def exists(value):
+        return isinstance(value, str) and value.strip() and (folder / value).exists()
+
+    for path in LOCAL_PATHS:
+        if exists(_value(current, path)) and not exists(_value(imported, path)) and keep(path):
+            kept.append('.'.join(path))
+    if not _value(imported, ('runtime', 'worker_proxies')) and keep(('runtime', 'worker_proxies')):
+        kept.append('runtime.worker_proxies')
+    for path in FIXED_IDS:
+        if keep(path):
+            ids.append('.'.join(path))
+    decks = [[name, deck] for name, deck in (_value(imported, ('anki', 'saved_decks')) or {}).items()]
+    ours = list((_value(current, ('anki', 'saved_decks')) or {}).items())
+    active = (_value(current, ('anki', 'deck_name')), _value(current, ('anki', 'deck_id')))
+    if isinstance(active[0], str) and active[0].strip() and type(active[1]) is int and active[1] >= 1:
+        ours.append(active)
+    added = []
+    for name, deck in ours:
+        if type(deck) is not int or any(deck == d for _, d in decks):
+            continue  # Already in the file (by deck ID, whatever its name there).
+        names, label, number = {n for n, _ in decks}, name.strip(), 2
+        while label in names:  # Another deck has this name in the file.
+            label, number = f'{name.strip()} ({number})', number + 1
+        decks.append([label, deck])
+        added.append(label)
+    if added:
+        changes.append({'path': list(config_doc.DECKS), 'decks': decks})
+    if changes:
+        text = config_doc.apply_changes(text, changes)
+    return text, {'decks': added, 'kept': kept, 'ids': ids}
+
+
 def import_settings(config_path, text):
-    """Replace config.toml with text after the same checks as Save. The old file is kept as
-    config.backup-<date-time>.toml next to it; returns that file's name."""
+    """Replace config.toml with text after the same checks as Save, merged with what belongs to this
+    computer (merge_imported_settings). The old file is kept as config.backup-<date-time>.toml next to it.
+    Returns {'backup': that file's name, 'decks', 'kept', 'ids'}."""
     config_path = Path(config_path).resolve()
     if not isinstance(text, str) or not text.strip():
         raise ValueError('The settings file is empty')
@@ -30,6 +95,11 @@ def import_settings(config_path, text):
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ValueError(f'Not a valid settings file: {exc}') from exc
+    current = config_path.read_bytes() if config_path.is_file() else b''
+    try:
+        text, merged = merge_imported_settings(current.decode('utf-8', errors='replace'), text, config_path.parent)
+    except (config_doc.EditError, ValueError, TypeError) as exc:
+        raise ValueError(f'These settings cannot be used: {exc}') from exc
     check = config_path.with_name('.' + config_path.name + '.import-check.toml')
     try:
         check.write_bytes(text.encode('utf-8'))  # As read: line endings unchanged.
@@ -39,9 +109,9 @@ def import_settings(config_path, text):
     finally:
         check.unlink(missing_ok=True)
     backup = config_path.with_name(f'{config_path.stem}.backup-{datetime.now():%Y-%m-%d_%H-%M-%S}{config_path.suffix}')
-    backup.write_bytes(config_path.read_bytes())
+    backup.write_bytes(current)
     config_doc._write_atomic(config_path, text)
-    return backup.name
+    return dict(merged, backup=backup.name)
 
 
 # Input template --------------------------------------------------------------

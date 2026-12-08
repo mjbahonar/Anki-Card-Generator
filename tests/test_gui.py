@@ -350,6 +350,11 @@ class SearchEndpointTests(ServerTests):
         # One card per dictionary: the newest saved, from any chosen database.
         DictionaryCache(template).put('k1', 'fastdic', 'book', '<div class="dict-v2"><div class="dict-hw">book</div>'
                                       '<div class="dict-def">newer</div></div>', '', [], [])
+        import sqlite3
+        db = sqlite3.connect(template)  # Saved later (saved_at counts whole seconds).
+        with db:
+            db.execute("UPDATE results SET saved_at = '2999-01-01 00:00:00' WHERE key = 'k1'")
+        db.close()
         with patch('app.gui.tools.lookup_word'):
             both = self.app.dictionary('book', 'fastdic', [database.stem, 'Template'])
         self.assertEqual([(s['name'], s['db']) for s in both['sources']], [('fastdic', 'Template')])

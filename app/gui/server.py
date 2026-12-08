@@ -727,7 +727,7 @@ def make_handler(app, port_holder):
                     if app.job and app.job.running:
                         return self._send(HTTPStatus.CONFLICT, {'error': 'busy'})
                     from app.gui.tools import import_settings
-                    return self._send(HTTPStatus.OK, {'backup': import_settings(app.config_path, body.get('text'))})
+                    return self._send(HTTPStatus.OK, import_settings(app.config_path, body.get('text')))
                 if self.path == '/api/template':
                     from app.gui.tools import XLSX, template_bytes
                     return self._send(HTTPStatus.OK, template_bytes(app.launcher.parent), XLSX, 'Template.xlsx')
