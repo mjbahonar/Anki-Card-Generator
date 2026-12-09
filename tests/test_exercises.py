@@ -165,14 +165,14 @@ class ExerciseTests(unittest.TestCase):
     def test_tts_uses_answer_language_and_reuses_cache(self):
         context = SourceContext(self.config)
         self.addCleanup(context.close)
-        with patch('gtts.gTTS') as tts:
-            tts.return_value.write_to_fp.side_effect = lambda b: b.write(b'ID3' + b'x' * 200)
+        with patch('app.google_tts.speak') as tts:
+            tts.return_value = b'ID3' + b'x' * 200
             first = exercise_audio('خانه', 'fa', context)
             self.assertEqual(first, exercise_audio('خانه', 'fa', context))
             tts.assert_called_once()
-            self.assertEqual(tts.call_args.kwargs['lang'], 'fa')
+            self.assertEqual(tts.call_args.args[1], 'fa')
             exercise_audio('hus', 'nn', context)
-            self.assertEqual(tts.call_args.kwargs['lang'], 'no')
+            self.assertEqual(tts.call_args.args[1], 'no')
 
     def test_mixed_package_schema_templates_tags_and_media(self):
         self.config.data['practice']['answer_language'] = 'fa'

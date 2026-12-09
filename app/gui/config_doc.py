@@ -33,7 +33,7 @@ TABS = [
     ('audio', ['audio']),
     ('output', ['output', 'anki', 'media']),
     ('appearance', ['style', 'info']),
-    ('advanced', ['runtime', 'dictionary_cache']),
+    ('advanced', ['runtime', 'dictionary_cache', 'monitor']),
 ]
 
 LANGUAGE_CODES = ['no', 'nb', 'nn', 'en', 'fa', 'de', 'fr', 'es', 'ar', 'ru', 'uk']

@@ -15,7 +15,7 @@ import time
 from app.anki_exporter import display_sources, generate_anki_package, info_html, row_back
 from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
-from app.parallel import word_pause
+from app.parallel import connection_error, word_pause
 from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note, source_label
 from app.exercises import read_records, options, language_settings, exercise_audio, render_exercise, direction, complete_gap
 from app.anki_exporter import write_import_csv
@@ -298,10 +298,21 @@ def run(config, context_factory=SourceContext, database_only=False):
     if config.data.get('dictionary_cache', {}).get('enabled', True) and normal and active:
         def prefetch(helper, number, word):
             fresh = found = False
+            helper.lookup_failed = False  # A dictionary itself failed (not images, a table or a recording).
             for name in active:
                 helper.definitely_absent = False
-                with helper.source_budget():
-                    found = bool(dictionary_content(name, word, number, helper)) or found
+                before = len(helper.errors)
+                try:
+                    with helper.source_budget():
+                        content = dictionary_content(name, word, number, helper)
+                except Exception as exc:  # The run looks it up again; only a connection problem counts here.
+                    if connection_error(exc) and not helper.lookup_failed:
+                        helper.lookup_failed = str(exc) or type(exc).__name__
+                    raise
+                found = bool(content) or found
+                failed = [e for e in helper.errors[before:] if e['source'] == name]
+                if not content and failed and not helper.lookup_failed:
+                    helper.lookup_failed = failed[0]['message'] or 'failed'
                 fresh = fresh or not (getattr(helper, 'last_cache_hit', False) or getattr(helper, 'last_offline', False))
             if found and config.section('audio')['enabled'] and options(config, 'normal')['audio']:
                 # The headword recording too, so the run finds it in the Audio folder and needs no pause.
@@ -631,7 +642,8 @@ def fetch_lexin(config_path, translation):
         return 0
     config.data['sources']['lexin']['translation'] = translation
     print(f'Saving {len(words)} base words in Lexin {translation.title()} (text only) ...', flush=True)
-    from app.parallel import LiveProxies, apply_proxy, requested_workers, shown_proxy, switch_proxy, worker_count
+    from app.parallel import (LiveProxies, WorkerHealth, apply_proxy, requested_workers, shown_proxy, switch_proxy,
+                              worker_count)
     from app.sources import SourceContext
     workers = worker_count(config)
     if workers > 1:
@@ -640,10 +652,13 @@ def fetch_lexin(config_path, translation):
     state = {'next': 0, 'done': 0, 'failed_in_row': 0, 'count': workers, 'unreachable': False}
     halt = threading.Event()
     live_proxies = LiveProxies(config)  # Worker proxies saved in the settings GUI during the run.
+    health = WorkerHealth()  # A worker whose words keep failing rests; the others go on.
+    again, retried = [], set()  # (word, worker) a failing worker dropped: another worker tries it once more.
 
     def work(number):
         proxy = live_proxies.proxy(number)
         factory = lambda c: apply_proxy(SourceContext(c), proxy)
+        word = None  # The word this worker has taken and not counted yet.
         try:
             with api.Lookup(config, context_factory=factory) as lookup:
                 lookup._context.lexin_text_only = True  # No new recordings: the Norwegian ones are shared.
@@ -659,28 +674,60 @@ def fetch_lexin(config_path, translation):
                     if now != getattr(lookup._context, 'proxy', ''):
                         switch_proxy(lookup._context, now)
                         print(f'  Worker {number + 1}: new connection ({shown_proxy(now)})', flush=True)
-                    with lock:
-                        if state['next'] >= len(words):
+                    if health.resting(number):
+                        if state['done'] >= len(words):
                             return
-                        word = words[state['next']]
-                        state['next'] += 1
+                        halt.wait(2)
+                        continue
+                    with lock:
+                        other = next((item for item in again if item[1] != number), None)
+                        alone = health.available(range(state['count'])) == [number]  # Nobody else can take it.
+                        if other is not None or (again and state['next'] >= len(words) and alone):
+                            other = other or again[0]
+                            again.remove(other)
+                            word = other[0]
+                        elif state['next'] < len(words):
+                            word = words[state['next']]
+                            state['next'] += 1
+                        elif state['done'] >= len(words):
+                            return
+                        else:  # Others still have words that may come back here.
+                            word = None
+                    if word is None:
+                        halt.wait(0.5)
+                        continue
                     try:
                         item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
                         status, message, cached = item.status, item.message, item.cached
                     except Exception as exc:
                         status, message, cached = 'fail', str(exc), False
+                    proxy_now = getattr(lookup._context, 'proxy', '')
+                    health.record(number, status != 'fail', concise(message) if status == 'fail' else '',
+                                  proxy_now, range(state['count']))
                     with lock:
-                        counts[status] += 1
-                        state['done'] += 1
+                        if status == 'fail' and word not in retried:  # Once more, by another worker if there is one.
+                            retried.add(word)
+                            again.append((word, number))
+                            print(f'  {word}: tried again later ({concise(message)})', flush=True)
+                        else:
+                            counts[status] += 1
+                            state['done'] += 1
+                            print(f"[{state['done']}/{len(words)}] {status.upper():<5} {word}"
+                                  + (f' | {concise(message)}' if status == 'fail' else ''), flush=True)
                         state['failed_in_row'] = state['failed_in_row'] + 1 if status == 'fail' else 0
-                        print(f"[{state['done']}/{len(words)}] {status.upper():<5} {word}"
-                              + (f' | {concise(message)}' if status == 'fail' else ''), flush=True)
-                        if state['failed_in_row'] >= MAX_FAILS_IN_ROW:
+                        # Only when no connection works: a worker with a dead proxy fails fast while the
+                        # others still save words.
+                        if state['failed_in_row'] >= MAX_FAILS_IN_ROW and health.all_failing(range(state['count'])):
                             state['unreachable'] = True
                             halt.set()
+                    word = None
                     if not cached:
                         halt.wait(word_pause(config))
         except Exception as exc:
+            health.retire(number)  # The others no longer wait for it (nor for words only it could retry).
+            with lock:
+                if word is not None:  # Taken but not finished: another worker does it.
+                    again.append((word, number))
             print(f'  Worker {number + 1} stopped: {concise(exc)}', flush=True)
 
     threads, closed = {}, set()
@@ -705,8 +752,8 @@ def fetch_lexin(config_path, translation):
         print(f"Stopped after {state['done']} of {len(words)} words; start again to go on.", flush=True)
         return 2
     if state['unreachable']:
-        print(f'Stopped: {MAX_FAILS_IN_ROW} words failed in a row, so Lexin cannot be reached (is the '
-              'internet connected?). Failed words are not saved; start again later to go on.', flush=True)
+        print(f'Stopped: {MAX_FAILS_IN_ROW} words failed in a row on every connection, so Lexin cannot be reached '
+              '(is the internet connected?). Failed words are not saved; start again later to go on.', flush=True)
         return 1
     print(f'Done: {counts["ok"]} saved, {counts["empty"]} not in Lexin {translation.title()}, {counts["fail"]} failed.', flush=True)
     return 0 if not counts['fail'] else 1

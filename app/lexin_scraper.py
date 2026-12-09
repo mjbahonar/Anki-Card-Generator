@@ -12,6 +12,8 @@ from urllib.parse import quote
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
+from app.google_tts import SpeechPaused
+
 
 # Lexin's translation languages offered here (the part after "bokmal-" in Lexin's address). The
 # Lexin card field holds one of them: the card structure is the same whichever is chosen.
@@ -200,6 +202,7 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
     """Only the exact entry's desktop inflection controls; repeated forms share media.
     fetch=False: only sounds already saved (text-only lookups such as other Lexin languages)."""
     sounds = {}
+    speech_off = False  # Google refused this connection (429): no more forms of this word are asked.
     native_state = native_state if native_state is not None else {'unavailable': False}
     entry.locator('details').evaluate_all('(nodes) => nodes.forEach(node => node.open = true)')
     buttons = entry.locator('.ordbank-table.desktop td .tts-btn')
@@ -211,6 +214,7 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
             continue
         directory = Path(audio_directory) if audio_directory else Path(__file__).resolve().parents[1] / 'Audio'
         path = directory / audio_filename(form, 'lexin_table', language)
+        asked = False  # The fallback was already asked for this form: its error is not asked again.
         try:
             data = path.read_bytes() if cache and path.is_file() else b''
             valid = len(data) >= 128 and (data.startswith(b'ID3') or (data[0] == 255 and data[1] & 224 == 224))
@@ -223,6 +227,9 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
                 continue  # Text only: no new recordings, only those already saved.
             if not valid:
                 if native_state['unavailable'] and fallback:
+                    if speech_off:
+                        continue
+                    asked = True
                     fallback_sound = fallback(form, language)
                     sounds[key] = fallback_sound[7:-1]
                     continue
@@ -241,14 +248,23 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
                 on_media(path)
             sounds[key] = path.name
         except Exception as exc:
-            try:
-                if not fallback:
-                    raise exc
-                fallback_sound = fallback(form, language)
-                sounds[key] = fallback_sound[7:-1]
-            except Exception as fallback_error:
-                if on_error:
-                    on_error('lexin_table_audio', fallback_error)
+            error = exc
+            if speech_off:
+                continue  # The refusal was reported; Lexin's own sound failing now adds nothing.
+            if fallback and not asked and not isinstance(exc, SpeechPaused):
+                try:
+                    sounds[key] = fallback(form, language)[7:-1]
+                    continue
+                except Exception as fallback_error:
+                    error = fallback_error
+            if isinstance(error, SpeechPaused):
+                # Google refused this connection: the word's other forms are not asked (each would be refused
+                # too), and only the refusal that started the pause is reported.
+                speech_off = True
+                if not error.first:
+                    continue
+            if on_error:
+                on_error('lexin_table_audio', error)
     return sounds
 
 

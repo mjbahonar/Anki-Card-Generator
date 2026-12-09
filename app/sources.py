@@ -1188,11 +1188,9 @@ def select_audio(word, number, ctx, spoken=None):
                 url = f'https://cdn.fastdic.com/c-en-audios/{accent}/mp3/{span["data-src"]}.mp3'
                 return ctx.save_audio(spoken, cache_provider, ctx.fetch(url).content)
             if provider == 'google_tts':
-                from gtts import gTTS
-                buffer = BytesIO()
+                from app.google_tts import speak
                 language = ctx.audio_language('google_tts')
-                gTTS(text=spoken, lang=language, timeout=ctx.timeout).write_to_fp(buffer)
-                return ctx.save_audio(spoken, cache_provider, buffer.getvalue())
+                return ctx.save_audio(spoken, cache_provider, speak(spoken, language, ctx))
         except Exception as exc:
             ctx.issue(word, provider + '_audio', exc)
     return ''

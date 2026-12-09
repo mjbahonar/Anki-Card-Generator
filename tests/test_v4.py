@@ -429,8 +429,8 @@ class V4Tests(unittest.TestCase):
         self.addCleanup(context.close)
         context.lexin_audio_attempted.add('bok')
         context.lexin_results['bok'] = ('entry', '')
-        with patch.object(context, 'lexin') as lexin, patch('gtts.gTTS') as tts:
-            tts.return_value.write_to_fp.side_effect = lambda buffer: buffer.write(b'ID3' + b'x' * 200)
+        with patch.object(context, 'lexin') as lexin, patch('app.google_tts.speak') as tts:
+            tts.return_value = b'ID3' + b'x' * 200
             sound = select_audio('bok', 1, context)
             self.assertIn('google_tts_no', sound)
             lexin.assert_not_called()
@@ -438,8 +438,8 @@ class V4Tests(unittest.TestCase):
         english['language']['source'] = 'en'
         context2 = SourceContext(Config(self.config.path, english))
         self.addCleanup(context2.close)
-        with patch('gtts.gTTS') as tts, patch.object(context2, 'fetch', side_effect=RuntimeError('No Fastdic')):
-            tts.return_value.write_to_fp.side_effect = lambda buffer: buffer.write(b'ID3' + b'y' * 200)
+        with patch('app.google_tts.speak') as tts, patch.object(context2, 'fetch', side_effect=RuntimeError('No Fastdic')):
+            tts.return_value = b'ID3' + b'y' * 200
             self.assertIn('google_tts_en', select_audio('bok', 1, context2))
             tts.assert_called_once()
 
@@ -455,15 +455,15 @@ class V4Tests(unittest.TestCase):
         data['language']['source'] = 'fa'
         context = SourceContext(self.config)
         self.addCleanup(context.close)
-        with patch('gtts.gTTS') as tts:
+        with patch('app.google_tts.speak') as tts:
             self.assertEqual(select_audio('kitab', 1, context), '')
             tts.assert_not_called()
         data['language']['source'] = 'en'
         data['audio']['word']['en'] = ['google_tts']
         english = SourceContext(self.config)
         self.addCleanup(english.close)
-        with patch('gtts.gTTS') as tts, patch.object(english, 'fetch') as fetch:
-            tts.return_value.write_to_fp.side_effect = lambda buffer: buffer.write(b'ID3' + b'z' * 200)
+        with patch('app.google_tts.speak') as tts, patch.object(english, 'fetch') as fetch:
+            tts.return_value = b'ID3' + b'z' * 200
             self.assertIn('google_tts_en', select_audio('book', 1, english))
             fetch.assert_not_called()
 

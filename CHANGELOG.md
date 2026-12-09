@@ -1,5 +1,16 @@
 # Release notes
 
+## v5.22.0 — 2026-12-09
+
+- **Up to 10 workers** (`runtime.parallel_lookups` 1–10, one proxy each in `runtime.worker_proxies`). The workers card shows 5 rows and **Show all 10 workers**; every worker gets its own share of the words.
+- **Worker test shows the address sites see** (IP) next to each dictionary's time, and **Test all** tests every worker at once. While a run (or Lexin in other languages) goes on in the GUI, every worker is **tested automatically** every `monitor.test_every_minutes` (default 10); the results appear in the worker rows and the log.
+- **Telegram reports** (Advanced page → *Worker tests and Telegram reports*): a bot posts to a group when a run starts, every `monitor.report_every_minutes` (default 15), when it ends and at once when a worker test fails or a worker is set aside. A report has progress, speed and time left, the worker test with IPs, the problems since the last report grouped by kind with their words, and the last log lines. The bot token is kept only in `.env` (`TELEGRAM_BOT_TOKEN`), never in `config.toml`; *Find group* reads the group ID. New `[monitor]` section in `config.toml` (optional; added by the card).
+- **A worker whose connection stops working is set aside instead of stopping everything**: after 3 words failed in a row it rests 5 minutes (then 10, 20, 30 if it keeps failing) and tries again; the last working worker never rests. Only a dictionary that gave no answer for a connection reason counts (not images, inflection tables, recordings or "not in this dictionary"). In *Lexin in other languages* its failed words are tried once more by another worker, a worker that cannot start is no longer waited for, and the job stops only when every connection fails.
+- **Google text-to-speech goes through each worker's own proxy** (it used the direct connection for every worker, so Google refused them all with 429). After a 429 that connection is not asked for 10 minutes, and the refusal is reported once instead of once per inflection form.
+- Fixes: the GUI log no longer skips lines in very long jobs (over 20,000 lines); the progress shown during Lexin in other languages is the word only.
+- Known limitation: inflection-table recordings that could not be made while Google speech was paused are not fetched again for words already saved.
+- Tested: 383 unit tests (new: `tests/test_monitor.py`, `tests/test_google_tts.py`, set-aside and dead-worker cases in `tests/test_parallel.py` and `tests/test_lexin_languages.py`), `--check`, flash-cards' tests (56 of 58; the 2 PDF tests need `pypdf`, not installed here). Live: worker tests with IPs through 5 proxies, a Telegram test message to a group, the Lexin Persian fetch with 5 workers.
+
 ## v5.21.3 — 2026-12-08
 
 - **Contents list on the Dictionary page**: each part of a card now shows its headword with a short, coloured part-of-speech tag (*book* `n.`, *book* `v.`, *never* `adv.`), for every dictionary that gives one: Fastdic, Cambridge and Oxford parts of speech, Oxford's other entries, and Lexin's entries (their Norwegian word class: *substantiv* → `n.`, *verb* → `v.`). Nouns, verbs, adjectives and adverbs each have their own colour, also in dark mode; the full name is shown on hover. Parts with no part of speech (Idioms, Phrasal verbs ...) keep their title.

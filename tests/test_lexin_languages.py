@@ -1,3 +1,4 @@
+import threading
 from contextlib import redirect_stdout
 import io
 import tempfile
@@ -243,6 +244,109 @@ class FetchLexinTests(unittest.TestCase):
             self.assertEqual(sorted(asked), sorted(words))
             self.assertIn('Worker 3 closed', out.getvalue())
             self.assertGreaterEqual(len(lookups), 4)  # Worker 2 started again after it was closed.
+
+
+    def test_a_worker_with_a_dead_proxy_is_set_aside_and_its_words_saved_by_the_others(self):
+        import time
+        import tomlkit
+        from unittest import mock
+        import main
+        from app import api
+        from app.api import SourceResult, WordResult
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            doc = tomlkit.parse((root / 'config.toml').read_text(encoding='utf-8'))
+            doc['dictionary_cache']['path'] = str(Path(folder) / 'c.sqlite3')
+            doc['runtime']['word_delay_seconds'] = 0
+            doc['runtime']['parallel_lookups'] = 3
+            doc['runtime']['worker_proxies'] = ['', '', 'socks5://127.0.0.1:9']
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+            loaded = main.load_config(path, check_files=False)
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            words = [f'ord{n}' for n in range(40)]
+            for word in words:
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
+            saved = []
+
+            class Fake:
+                def __init__(self, config, **options):
+                    self._context = options['context_factory'](config)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self._context.close()
+                    return False
+
+                def word(self, word, sources=None, audio=True):
+                    if self._context.proxy:  # The dead proxy fails at once; the others take a moment.
+                        return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'fail', '',
+                                                                          'net::ERR_CONNECTION_CLOSED'),), None, (), ())
+                    time.sleep(0.05)
+                    saved.append(word)
+                    return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, 'ok', '<p>x</p>'),), None, (), ())
+
+            with mock.patch.object(api, 'Lookup', Fake), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main.fetch_lexin(path, 'persian'), 0)
+            log = out.getvalue()
+            self.assertEqual(sorted(saved), sorted(words))  # The dead worker's words too, by the others.
+            self.assertIn('Worker 3 set aside for 5 min: 3 words failed in a row (socks5://127.0.0.1:9)', log)
+            self.assertIn('tried again later', log)
+            self.assertNotIn('Stopped:', log)
+            self.assertIn('Done: 40 saved', log)
+
+
+    def test_a_worker_that_cannot_start_is_not_waited_for(self):
+        import tomlkit
+        from unittest import mock
+        import main
+        from app import api
+        from app.api import SourceResult, WordResult
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            doc = tomlkit.parse((root / 'config.toml').read_text(encoding='utf-8'))
+            doc['dictionary_cache']['path'] = str(Path(folder) / 'c.sqlite3')
+            doc['runtime']['word_delay_seconds'] = 0
+            doc['runtime']['parallel_lookups'] = 2
+            doc['runtime']['worker_proxies'] = ['', 'socks5://127.0.0.1:9']
+            path = Path(folder) / 'config.toml'
+            path.write_text(tomlkit.dumps(doc), encoding='utf-8')
+            loaded = main.load_config(path, check_files=False)
+            store = DictionaryCache(Path(folder) / 'c.sqlite3')
+            words = [f'ord{n}' for n in range(6)]
+            for word in words:
+                store.put(cache_key('lexin', word, loaded), 'lexin', word, render_lexin_entry(entry(word)), '', [], [])
+            tries = {}
+
+            class Fake:
+                def __init__(self, config, **options):
+                    self._context = options['context_factory'](config)
+
+                def __enter__(self):
+                    if self._context.proxy:
+                        raise RuntimeError('browser could not start')
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def word(self, word, sources=None, audio=True):
+                    tries[word] = tries.get(word, 0) + 1
+                    status = 'fail' if word == 'ord2' and tries[word] == 1 else 'ok'  # Fails once, then works.
+                    return WordResult(word, 'no', 'en', (SourceResult('lexin', 'Lexin', False, status, '<p>x</p>',
+                                                                      'closed' if status == 'fail' else ''),), None, (), ())
+
+            result = []
+            with mock.patch.object(api, 'Lookup', Fake), redirect_stdout(io.StringIO()) as out:
+                thread = threading.Thread(target=lambda: result.append(main.fetch_lexin(path, 'persian')), daemon=True)
+                thread.start()
+                thread.join(30)
+            self.assertFalse(thread.is_alive(), 'the fetch hung')
+            self.assertEqual(result, [0])
+            self.assertIn('Worker 2 stopped', out.getvalue())
+            self.assertEqual(tries['ord2'], 2)  # Worker 1 tried its own failed word again itself.
 
 
 if __name__ == '__main__':

@@ -273,11 +273,12 @@ function renderPage() {
   else if (tab.id === 'database') page.replaceChildren(renderDatabase());
   else if (tab.id === 'dictionary') page.replaceChildren(renderDictionary());
   else page.replaceChildren(...tab.groups.map(renderGroup),
-    ...(tab.id === 'input' ? [renderTemplateCard()] : tab.id === 'advanced' ? [renderSettingsFile()] : []));
+    ...(tab.id === 'input' ? [renderTemplateCard()] : tab.id === 'advanced' ? [renderTelegram(), renderSettingsFile()] : []));
 }
 
 function renderGroup(group) {
   if (dotted(group.path) === 'anki') return renderDecks(group);
+  if (dotted(group.path) === 'monitor') return document.createDocumentFragment();  // Shown by renderTelegram.
   if (dotted(group.path) === 'runtime') {
     const count = group.fields.find((f) => f.key === 'parallel_lookups');
     const proxies = group.fields.find((f) => f.key === 'worker_proxies');
@@ -436,7 +437,10 @@ function chips(field) {
 }
 
 // ---------------------------------------------------------------- parallel lookups
-// runtime.parallel_lookups (1-5) and runtime.worker_proxies (one URL per worker, '' = direct) as one card.
+// runtime.parallel_lookups (1-10) and runtime.worker_proxies (one URL per worker, '' = direct) as one card.
+const MAX_WORKERS = 10;  // app.parallel.MAX_WORKERS
+const workerResults = [];  // Each worker row's result line, also filled by the run's automatic tests.
+let shownTests = 0;  // Time of the automatic test last shown.
 const PROXY_DEFAULT_PORT = { http: '10809', socks5: '10808' };  // v2rayN's local ports.
 function parseProxy(url) {
   if (!url) return { kind: 'direct', host: '', port: '' };
@@ -458,7 +462,7 @@ function proxyValid(p) {
 function renderWorkers(countField, proxyField) {
   const countKey = dotted(countField.path), proxyKey = dotted(proxyField.path);
   const card = el('div', { class: 'card workers-card', 'data-key': countKey });
-  const parsed = [0, 1, 2, 3, 4].map((i) => parseProxy((state.values.get(proxyKey) || [])[i] || ''));
+  const parsed = Array.from({ length: MAX_WORKERS }, (_, i) => parseProxy((state.values.get(proxyKey) || [])[i] || ''));
   // Typing only stores the value (no redraw, so the cursor stays); other changes redraw the card.
   const store = () => {
     const urls = parsed.map(proxyUrl);
@@ -474,21 +478,29 @@ function renderWorkers(countField, proxyField) {
   const draw = () => {
     const count = Number(state.values.get(countKey)) || 1;
     const segment = el('div', { class: 'segmented', role: 'radiogroup', 'aria-label': fieldLabel(countField) },
-      [1, 2, 3, 4, 5].map((n) => el('button', {
+      Array.from({ length: MAX_WORKERS }, (_, i) => i + 1).map((n) => el('button', {
         type: 'button', role: 'radio', 'aria-checked': String(n === count), class: n === count ? 'on' : '',
+        title: n === 1 ? t('workers.speed_1') : t('workers.speed_n', { n }),
         onclick: () => { setValue(countField, n); draw(); },
-      }, el('strong', { text: String(n) }), el('span', { text: t('workers.speed_' + n) }))));
-    const rows = parsed.map((p, i) => workerRow(p, i, i < count, { store, redraw: () => { store(); draw(); } }));
+      }, el('strong', { text: String(n) }), el('span', { text: n === 1 ? t('workers.speed_1') : t('workers.speed_short', { n }) }))));
+    // Workers in use first; the others only when asked for (10 rows are long).
+    const shown = Math.max(count, Math.min(MAX_WORKERS, Number(card.dataset.shown) || 0));
+    const rows = parsed.map((p, i) => workerRow(p, i, i < count, { store, redraw: () => { store(); draw(); } }))
+      .filter((_, i) => i < Math.max(shown, count, 5));
+    const testAll = el('button', { type: 'button', class: 'btn small', text: t('workers.test_all'), title: t('workers.test_all_help'),
+      onclick: () => card.querySelectorAll('.worker:not(.idle) .worker-test button').forEach((b) => b.click()) });
+    const more = rows.length < MAX_WORKERS ? el('button', { type: 'button', class: 'btn small ghost', text: t('workers.show_all'),
+      onclick: () => { card.dataset.shown = String(MAX_WORKERS); draw(); } }) : null;
     card.replaceChildren(
       el('div', { class: 'card-head' }, el('h2', { text: t('workers.title') }),
-        el('span', { class: 'hint', text: t('workers.subtitle') })),
+        el('span', { class: 'hint', text: t('workers.subtitle') }), testAll),
       el('div', { class: 'card-body workers-body' },
         el('div', { class: 'workers-top' },
           el('div', {}, el('div', { class: 'workers-label', text: fieldLabel(countField) }),
             el('div', { class: 'field-help', text: t('workers.count_help') })),
           segment),
         count > 1 ? el('div', { class: 'workers-note', text: t('workers.warning') }) : null,
-        el('div', { class: 'workers-list' }, rows),
+        el('div', { class: 'workers-list' }, rows), more,
         el('div', { class: 'field-help workers-foot', text: t('workers.proxy_help') })));
     store();
   };
@@ -506,13 +518,7 @@ function workerRow(p, index, active, on) {
       result.className = 'proxy-result busy';
       result.textContent = t('workers.testing');
       try {
-        const r = await api('POST', '/api/proxy/test', { proxy: proxyUrl(p) });
-        result.className = 'proxy-result ' + (r.ok ? 'ok' : 'bad');
-        // One part per dictionary that is on: "Fastdic 230 ms · Oxford: HTTP 429 (too many requests)".
-        result.textContent = (r.sites || []).map((s) => s.ok ? t('workers.site_ok', { site: s.title, ms: s.ms })
-          : t('workers.site_bad', { site: s.title, error: concise(s.error) })).join(' · ')
-          || (r.ok ? t('workers.reachable', { ms: r.ms }) : t('workers.unreachable', { error: concise(r.error) }));
-        result.title = r.error || '';
+        showTest(result, await api('POST', '/api/proxy/test', { proxy: proxyUrl(p) }));
       } catch (error) {
         result.className = 'proxy-result bad';
         result.textContent = error.error || String(error);
@@ -541,7 +547,31 @@ function workerRow(p, index, active, on) {
       el('strong', { text: t('workers.worker', { n: index + 1 }) }),
       el('span', { text: active ? t(index ? 'workers.helper' : 'workers.main') : t('workers.unused') })),
     kind, address, el('div', { class: 'worker-test' }, test, result));
+  workerResults[index] = result;
   return row;
+}
+
+// A test's result: one part per dictionary that is on, and the address sites see.
+// "Fastdic 230 ms · Oxford: HTTP 429 (too many requests) · IP 104.28.165.67"
+function showTest(result, r, auto = false) {
+  result.className = 'proxy-result ' + (r.ok ? 'ok' : 'bad');
+  const parts = (r.sites || []).map((s) => s.ok ? t('workers.site_ok', { site: s.title, ms: s.ms })
+    : t('workers.site_bad', { site: s.title, error: concise(s.error) }));
+  if (!parts.length) parts.push(r.ok ? t('workers.reachable', { ms: r.ms }) : t('workers.unreachable', { error: concise(r.error) }));
+  if (r.ip) parts.push(t('workers.ip', { ip: r.ip }));
+  if (auto && r.at) parts.push(t('workers.auto_at', { time: new Date(r.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }));
+  result.textContent = parts.join(' · ');
+  result.title = r.error || '';
+}
+
+// The run's automatic worker tests (app.gui.monitor), shown in the worker rows when they are on screen.
+function showAutoTests(tests) {
+  if (!Array.isArray(tests) || !tests.length || tests[0].at === shownTests) return;
+  shownTests = tests[0].at;
+  for (const test of tests) {
+    const result = workerResults[test.worker - 1];
+    if (result && result.isConnected) showTest(result, test, true);
+  }
 }
 
 function rerenderField(field) {
@@ -658,6 +688,62 @@ function renderTemplateCard() {
     el('div', { class: 'card-body' }, el('div', { class: 'field' },
       el('div', { class: 'cache-row' }, button),
       el('div', { class: 'field-help', text: t('template.desc') }))));
+}
+
+// [monitor]: worker tests every few minutes during a run and progress reports to a Telegram group. Saved by
+// its own button (/api/monitor/save): the bot token goes to .env, the rest to config.toml.
+function renderTelegram() {
+  const card = el('div', { class: 'card telegram-card' });
+  const status = el('div', { class: 'proxy-result', 'aria-live': 'polite' });
+  const say = (kind, text) => { status.className = 'proxy-result ' + kind; status.textContent = text; };
+  const number = (value) => el('input', { type: 'number', min: '0', max: '1440', step: '1', value: String(value), class: 'short' });
+  const text = (value, attrs = {}) => el('input', { type: 'text', spellcheck: 'false', dir: 'ltr', value: value || '', ...attrs });
+  const row = (label, help, ...controls) => el('div', { class: 'field' },
+    el('label', { class: 'field-label', text: label }), el('div', { class: 'cache-row' }, ...controls),
+    help ? el('div', { class: 'field-help', text: help }) : null);
+  api('GET', '/api/monitor').then((m) => {
+    const tests = number(m.test_every_minutes), reports = number(m.report_every_minutes);
+    const token = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', dir: 'ltr',
+      placeholder: m.token_saved ? t('telegram.token_saved') : '123456789:AA...' });
+    const chat = text(m.telegram_chat_id, { placeholder: '-1001234567890' });
+    const proxy = text(m.telegram_proxy, { placeholder: t('telegram.proxy_direct') });
+    const chats = el('div', { class: 'telegram-chats' });
+    // An empty box keeps the default (10 / 15), not 0 = off.
+    const minutes = (input, fallback) => input.value.trim() === '' ? fallback : Number(input.value);
+    const body = () => ({ test_every_minutes: minutes(tests, 10), report_every_minutes: minutes(reports, 15),
+      telegram_chat_id: chat.value.trim(), telegram_proxy: proxy.value.trim(), token: token.value.trim() || undefined });
+    const busy = async (button, work) => {
+      button.disabled = true; say('busy', t('workers.testing'));
+      try { await work(); } catch (e) { say('bad', e.error || String(e)); } finally { button.disabled = false; }
+    };
+    const find = el('button', { type: 'button', class: 'btn small', text: t('telegram.find') });
+    find.onclick = () => busy(find, async () => {
+      const r = await api('POST', '/api/monitor/chats', body());
+      chats.replaceChildren(...r.chats.map((c) => el('button', { type: 'button', class: 'btn small ghost',
+        text: `${c.title} (${c.id})`, onclick: () => { chat.value = c.id; chats.replaceChildren(); say('ok', t('telegram.chosen', { name: c.title })); } })));
+      say(r.chats.length ? 'ok' : 'bad', r.chats.length ? t('telegram.pick') : t('telegram.none'));
+    });
+    const message = el('button', { type: 'button', class: 'btn small', text: t('telegram.test') });
+    message.onclick = () => busy(message, async () => { await api('POST', '/api/monitor/message', body()); say('ok', t('telegram.sent')); });
+    const save = el('button', { type: 'button', class: 'btn primary small', text: t('telegram.save') });
+    save.onclick = () => busy(save, async () => {
+      const r = await api('POST', '/api/monitor/save', body());
+      if (state.schema) state.schema.version = r.version;  // The settings file changed: the main Save stays valid.
+      token.value = ''; token.placeholder = r.token_saved ? t('telegram.token_saved') : '123456789:AA...';
+      say('ok', t('telegram.saved'));
+    });
+    card.replaceChildren(
+      el('div', { class: 'card-head' }, el('h2', { text: t('telegram.title') }), el('span', { class: 'hint', text: t('telegram.subtitle') })),
+      el('div', { class: 'card-body' },
+        row(t('telegram.tests'), t('telegram.tests_help'), tests, el('span', { class: 'hint', text: t('telegram.minutes') })),
+        row(t('telegram.reports'), t('telegram.reports_help'), reports, el('span', { class: 'hint', text: t('telegram.minutes') })),
+        row(t('telegram.token'), t('telegram.token_help'), token),
+        row(t('telegram.chat'), t('telegram.chat_help'), chat, find),
+        chats,
+        row(t('telegram.proxy'), t('telegram.proxy_help'), proxy),
+        el('div', { class: 'cache-row' }, save, message), status));
+  }).catch((e) => card.replaceChildren(el('div', { class: 'card-body', text: e.error || String(e) })));
+  return card;
 }
 
 function renderSettingsFile() {
@@ -1852,6 +1938,7 @@ async function poll() {
     appendLog(job.lines);
     state.logNext = job.next;
     state.job = job;
+    showAutoTests(job.worker_tests);
     $('#log-status').textContent = job.running ? '' : finishText(job);
     refreshChrome();
     if (job.running) { state.poller = setTimeout(poll, 500); return; }

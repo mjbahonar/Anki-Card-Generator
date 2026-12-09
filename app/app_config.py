@@ -94,7 +94,21 @@ def load_config(path, check_files=True):
     if (not isinstance(meaning, dict) or set(meaning) - {'enabled', 'html'}
             or type(meaning.get('enabled', True)) is not bool or type(meaning.get('html', False)) is not bool):
         raise ConfigError('meaning.enabled and meaning.html must be true or false')
-    unknown = set(data) - set(required) - {'practice', 'cards', 'media', 'dictionary_cache', 'meaning'}
+    monitor = data.setdefault('monitor', {})  # Worker tests and Telegram reports in the GUI (app.gui.monitor).
+    if not isinstance(monitor, dict) or set(monitor) - {'test_every_minutes', 'report_every_minutes',
+                                                        'telegram_chat_id', 'telegram_proxy'}:
+        raise ConfigError('[monitor] supports test_every_minutes, report_every_minutes, telegram_chat_id and telegram_proxy')
+    for key in ('test_every_minutes', 'report_every_minutes'):
+        value = monitor.get(key, 0)
+        if type(value) is not int or not 0 <= value <= 1440:
+            raise ConfigError(f'monitor.{key} must be a whole number of minutes from 0 to 1440 (0 = off)')
+    for key in ('telegram_chat_id', 'telegram_proxy'):
+        if not isinstance(monitor.get(key, ''), str):
+            raise ConfigError(f'monitor.{key} must be text')
+    proxy = monitor.get('telegram_proxy', '').strip()
+    if proxy and not proxy.lower().startswith(('http://', 'https://', 'socks5://')):
+        raise ConfigError('monitor.telegram_proxy must be "" or http://, https:// or socks5://host:port')
+    unknown = set(data) - set(required) - {'practice', 'cards', 'media', 'dictionary_cache', 'meaning', 'monitor'}
     if unknown:
         raise ConfigError(f'Unknown configuration section: {unknown}')
     from app.exercises import validate_cards
@@ -126,13 +140,14 @@ def load_config(path, check_files=True):
             raise ConfigError(f'{section}.{key} must be an integer >= {minimum}')
         if section == 'anki' and value > 2**63 - 1:
             raise ConfigError(f'anki.{key} exceeds the supported SQLite integer range')
+    from app.parallel import MAX_WORKERS
     parallel = data['runtime'].get('parallel_lookups', 1)
-    if type(parallel) is not int or not 1 <= parallel <= 5:
-        raise ConfigError('runtime.parallel_lookups must be 1 to 5 (1 = one word at a time)')
+    if type(parallel) is not int or not 1 <= parallel <= MAX_WORKERS:
+        raise ConfigError(f'runtime.parallel_lookups must be 1 to {MAX_WORKERS} (1 = one word at a time)')
     proxies = data['runtime'].get('worker_proxies', [])
-    if (not isinstance(proxies, list) or len(proxies) > 5 or not all(isinstance(p, str) for p in proxies)
+    if (not isinstance(proxies, list) or len(proxies) > MAX_WORKERS or not all(isinstance(p, str) for p in proxies)
             or any(p.strip() and not p.strip().lower().startswith(('http://', 'https://', 'socks5://')) for p in proxies)):
-        raise ConfigError('runtime.worker_proxies must be a list of up to 5 proxy URLs, one per worker: "" for a direct '
+        raise ConfigError(f'runtime.worker_proxies must be a list of up to {MAX_WORKERS} proxy URLs, one per worker: "" for a direct '
                           'connection, or http://host:port, https://host:port or socks5://host:port')
     # Optional Excel row range (row numbers as shown in Excel); 0 = no limit on that side.
     first_row, last_row = data['input'].get('first_row', 0), data['input'].get('last_row', 0)

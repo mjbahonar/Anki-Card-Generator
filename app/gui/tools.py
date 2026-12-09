@@ -402,9 +402,28 @@ def active_sites(config_path):
     return sites[:MAX_TESTED_SITES] or [('lexin', 'Lexin', SITE_URLS['lexin'])]
 
 
+IP_SERVICES = ('https://api.ipify.org', 'https://icanhazip.com', 'https://ifconfig.me/ip')
+
+
+def public_ip(proxy='', timeout=8):
+    """The address sites see for this connection ('' = direct), or '' when none of the services answered."""
+    import ipaddress
+    import requests
+    from app.parallel import requests_proxies
+    for url in IP_SERVICES:
+        try:
+            text = requests.get(url, proxies=requests_proxies(proxy), timeout=timeout,
+                                headers={'User-Agent': 'curl/8'}).text.strip()
+            return str(ipaddress.ip_address(text))
+        except Exception:  # Only a hint next to the test result: any failure means "not found".
+            continue
+    return ''
+
+
 def test_proxy(proxy, config_path=None, timeout=12):
     """Can the dictionaries that are on be reached through proxy ('' = direct)? Opens each one's home page;
-    nothing is saved. Returns {'ok', 'ms', 'error', 'sites': [{'name', 'title', 'ok', 'ms', 'error'}]}."""
+    nothing is saved. Returns {'ok', 'ms', 'error', 'ip', 'sites': [{'name', 'title', 'ok', 'ms', 'error'}]};
+    ip is the address the sites see through this connection ('' when it could not be found)."""
     import time
     import requests
     from app.parallel import PROXY_SCHEMES, requests_proxies
@@ -425,7 +444,7 @@ def test_proxy(proxy, config_path=None, timeout=12):
         results.append({'name': name, 'title': title, 'ok': not error,
                         'ms': round(1000 * (time.monotonic() - started)), 'error': error})
     first_error = next((r for r in results if not r['ok']), None)
-    return {'ok': first_error is None, 'ms': results[0]['ms'],
+    return {'ok': first_error is None, 'ms': results[0]['ms'], 'ip': public_ip(proxy),
             'error': f"{first_error['title']}: {first_error['error']}" if first_error else '', 'sites': results}
 
 

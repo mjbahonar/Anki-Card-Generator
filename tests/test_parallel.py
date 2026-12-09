@@ -1,6 +1,7 @@
 import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -59,9 +60,10 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(shown_proxy('http://user:pw@10.0.0.2:8080'), '10.0.0.2:8080')  # Never print a password.
         self.assertEqual(shown_proxy(''), 'direct')
 
-    def test_worker_count_is_one_to_five_and_can_change_during_a_run(self):
+    def test_worker_count_is_one_to_ten_and_can_change_during_a_run(self):
         self.assertEqual(worker_count(config()), 1)
-        self.assertEqual(worker_count(config(parallel_lookups=9)), 5)
+        self.assertEqual(worker_count(config(parallel_lookups=9)), 9)
+        self.assertEqual(worker_count(config(parallel_lookups=12)), 10)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'workers'
             with mock.patch.dict(os.environ, {WORKERS_FILE_ENV: str(path)}):
@@ -69,14 +71,17 @@ class ProxyTests(unittest.TestCase):
                 path.write_text('3', encoding='utf-8')
                 self.assertEqual(requested_workers(1), 3)
                 path.write_text('7', encoding='utf-8')
-                self.assertEqual(requested_workers(1), 5)
+                self.assertEqual(requested_workers(1), 7)
+                path.write_text('15', encoding='utf-8')
+                self.assertEqual(requested_workers(1), 10)
 
     def test_settings_are_checked(self):
         import tomlkit
         with tempfile.TemporaryDirectory() as folder:
             for runtime, ok in (({'parallel_lookups': 5, 'worker_proxies': ['', '', '', '', 'socks5://127.0.0.1:1080']}, True),
-                                ({'parallel_lookups': 6}, False), ({'parallel_lookups': True}, False),
-                                ({'worker_proxies': ['ftp://x:1']}, False), ({'worker_proxies': [''] * 6}, False)):
+                                ({'parallel_lookups': 10, 'worker_proxies': [''] * 9 + ['socks5://127.0.0.1:10817']}, True),
+                                ({'parallel_lookups': 11}, False), ({'parallel_lookups': True}, False),
+                                ({'worker_proxies': ['ftp://x:1']}, False), ({'worker_proxies': [''] * 11}, False)):
                 with self.subTest(runtime=runtime):
                     doc = tomlkit.parse((ROOT / 'config.toml').read_text(encoding='utf-8'))
                     doc['input']['file'] = str(ROOT / 'config.toml')
@@ -158,6 +163,28 @@ class PrefetcherTests(unittest.TestCase):
         self.assertEqual(len(contexts), 2)  # Workers 2 and 3; the run is worker 1.
         self.assertTrue(all(c.closed for c in contexts))
         self.assertEqual(sorted(c.proxy for c in contexts), ['', 'socks5://127.0.0.1:1'])
+
+    def test_a_helper_whose_words_keep_failing_is_set_aside_and_the_run_goes_on(self):
+        items = [(n, f'ord{n}') for n in range(1, 41)]
+        lines, by_helper, lock = [], [], threading.Lock()
+
+        def lookup(context, number, word):
+            with lock:
+                by_helper.append(word)
+            context.errors.append({'source': 'lexin', 'message': 'net::ERR_CONNECTION_CLOSED'})
+            return True
+
+        prefetcher = Prefetcher(config(worker_proxies=['', 'socks5://127.0.0.1:10809']), items, lookup, Context, 2,
+                                log=lambda line, **_: lines.append(line))
+        for index in range(len(items)):
+            pending = prefetcher.claim(index)  # The run looks up whatever the helper did not.
+            if pending is None:
+                time.sleep(0.03)  # The run's own lookup.
+            else:
+                self.assertTrue(pending.wait(5))
+        prefetcher.close(5)
+        self.assertEqual(len(by_helper), 3)  # Then it rested instead of failing every word ahead.
+        self.assertTrue(any('Worker 2 set aside for 5 min' in line and '127.0.0.1:10809' in line for line in lines))
 
     def test_helper_of_names_the_worker_that_asked_a_dictionary(self):
         items = [(1, 'a'), (2, 'b'), (3, 'c')]
@@ -354,6 +381,49 @@ class LanguageMismatchTests(unittest.TestCase):
         self.assertEqual(main.language_mismatch(settings, [{'Words': 'x', 'Kind': 'gap'}]), '')  # Exercises only.
 
 
+class WorkerHealthMoreTests(unittest.TestCase):
+    def test_a_stopped_worker_is_not_waited_for(self):
+        from app.parallel import WorkerHealth
+        health = WorkerHealth(lambda *a, **k: None)
+        health.retire(1)
+        self.assertEqual(health.available(range(2)), [0])
+        self.assertTrue(health.resting(1))
+        health.record(0, False, '', '', range(2))
+        self.assertTrue(health.all_failing(range(2)))  # The stopped one counts as not working.
+
+    def test_a_worker_back_from_its_rest_is_not_failing_until_it_fails(self):
+        from app.parallel import FAILS_TO_REST, WorkerHealth
+        health = WorkerHealth(lambda *a, **k: None)
+        for _ in range(FAILS_TO_REST):
+            health.record(1, False, '', '', range(2))
+        health.until[1] = 0
+        health.resting(1)
+        health.record(0, False, '', '', range(2))
+        self.assertFalse(health.all_failing(range(2)))
+        health.record(1, False, '', '', range(2))
+        self.assertTrue(health.all_failing(range(2)))
+
+    def test_a_helper_is_judged_by_what_its_lookup_says(self):
+        items = [(n, f'ord{n}') for n in range(1, 30)]
+        lines = []
+
+        def lookup(context, number, word):
+            # Images and inflection tables failed, but the dictionary answered: not a failed word.
+            context.errors.append({'source': 'images_google', 'message': 'blocked'})
+            context.lookup_failed = False
+            return True
+
+        prefetcher = Prefetcher(config(), items, lookup, Context, 2, log=lambda line, **_: lines.append(line))
+        for index in range(len(items)):
+            pending = prefetcher.claim(index)
+            if pending is None:
+                time.sleep(0.02)
+            else:
+                self.assertTrue(pending.wait(5))
+        prefetcher.close(5)
+        self.assertFalse(any('set aside' in line for line in lines))
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -370,3 +440,55 @@ class SaveDuringRunTests(unittest.TestCase):
         self.assertFalse(workers_only(run, [count, {'path': ['runtime', 'headless'], 'value': True}], {}))
         self.assertFalse(workers_only(run, [count], {'sources_order': ['lexin']}))
         self.assertFalse(workers_only(run, [], {}))
+
+
+class WorkerHealthTests(unittest.TestCase):
+    def test_a_failing_worker_rests_and_the_last_working_one_never_does(self):
+        from app.parallel import FAILS_TO_REST, WorkerHealth
+        lines = []
+        health = WorkerHealth(lambda line, **_: lines.append(line))
+        for _ in range(FAILS_TO_REST - 1):
+            self.assertFalse(health.record(2, False, 'closed', 'socks5://127.0.0.1:10809', range(3)))
+        self.assertTrue(health.record(2, False, 'closed', 'socks5://127.0.0.1:10809', range(3)))
+        self.assertTrue(health.resting(2))
+        self.assertIn('Worker 3 set aside for 5 min: 3 words failed in a row (socks5://127.0.0.1:10809): closed', lines[-1])
+        self.assertFalse(health.all_failing(range(3)))  # Workers 1 and 2 have not failed.
+        for _ in range(FAILS_TO_REST):  # Worker 2 fails too, but worker 1 still works: it rests.
+            health.record(1, False, 'closed', '', range(3))
+        self.assertTrue(health.resting(1))
+        for _ in range(FAILS_TO_REST + 2):  # Worker 1 is the last one: it goes on.
+            self.assertFalse(health.record(0, False, 'closed', '', range(3)))
+        self.assertFalse(health.resting(0))
+        self.assertTrue(health.all_failing(range(3)))
+
+    def test_back_after_the_rest_and_a_new_failure_rests_longer(self):
+        from app.parallel import FAILS_TO_REST, WorkerHealth
+        lines = []
+        health = WorkerHealth(lambda line, **_: lines.append(line))
+        for _ in range(FAILS_TO_REST):
+            health.record(1, False, '', '', range(2))
+        health.until[1] = 0  # The rest is over.
+        self.assertFalse(health.resting(1))
+        self.assertIn('Worker 2 is back', lines[-1])
+        self.assertTrue(health.record(1, False, '', '', range(2)))  # One more failure: aside again, longer.
+        self.assertIn('set aside for 10 min', lines[-1])
+        health.until[1] = 0
+        health.resting(1)
+        health.record(1, True, '', '', range(2))  # A success: counted from the start again.
+        self.assertEqual((health.fails[1], health.rests[1]), (0, 0))
+
+    def test_word_failed_ignores_missing_recordings(self):
+        from app.parallel import word_failed
+        self.assertFalse(word_failed([{'source': 'lexin_audio'}, {'source': 'google_tts_audio'}]))
+        self.assertTrue(word_failed([{'source': 'lexin', 'message': 'Source time limit exceeded'}]))
+
+
+class ConnectionErrorTests(unittest.TestCase):
+    def test_not_in_the_dictionary_is_not_a_connection_problem(self):
+        import requests
+        from app.parallel import connection_error
+        self.assertFalse(connection_error(ValueError('No exact bokmalsordboka entry')))
+        self.assertTrue(connection_error(requests.ConnectionError('refused')))
+        self.assertTrue(connection_error(TimeoutError()))
+        self.assertTrue(connection_error(RuntimeError('Page.goto: net::ERR_CONNECTION_CLOSED')))
+        self.assertTrue(connection_error(RuntimeError('Source time limit exceeded')))

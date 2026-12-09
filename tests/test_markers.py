@@ -111,10 +111,10 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(main.front_word('å lese', self.ctx.config), 'lese')
         from app.sources import select_audio
         self.data['audio']['word'] = {'no': ['google_tts']}
-        with patch('gtts.gTTS') as tts:
-            tts.return_value.write_to_fp.side_effect = lambda buffer: buffer.write(b'ID3' + b'x' * 300)
+        with patch('app.google_tts.speak') as tts:
+            tts.return_value = b'ID3' + b'x' * 300
             sound = select_audio('en skål!', 1, self.ctx, spoken='skål')
-        self.assertEqual(tts.call_args.kwargs['text'], 'skål')
+        self.assertEqual(tts.call_args.args[0], 'skål')
         self.assertIn('skål', sound)
 
     def test_show_markers_must_be_boolean_and_only_for_normal_cards(self):

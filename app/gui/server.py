@@ -26,12 +26,14 @@ import webbrowser
 
 from app.app_config import ConfigError
 from app.gui import config_doc, i18n
+from app.parallel import MAX_WORKERS
 
 STATIC = Path(__file__).with_name('static')
 STATIC_FILES = {'index.html': 'text/html', 'app.css': 'text/css', 'app.js': 'text/javascript'}
 # Persian interface font (OFL), shared with the cards: fonts/ next to main.py.
 FONT_FILES = {'Vazirmatn.ttf': '_Vazirmatn.ttf', 'Vazirmatn-Bold.ttf': '_Vazirmatn-Bold.ttf'}
 PROGRESS = re.compile(r'^\[(\d+)/(\d+)\] (.*)$')
+FETCH_STATUS = re.compile(r'^(?:OK|EMPTY|FAIL)\s+(.*?)(?: \| .*)?$')  # --fetch-lexin: "[3/9] FAIL  bok | why".
 MAX_LINES = 20000
 
 
@@ -82,17 +84,32 @@ class Job:
         self.workers_file = None  # Parallel lookups asked for during a run (app.parallel.WORKERS_FILE_ENV).
         self.workers = None
         self.started = time.time()
+        self.seen = 0  # Lines added so far (self.lines keeps only the last MAX_LINES).
+        self.ended = threading.Event()
+        self.line_lock = threading.Lock()
+
+    def add_line(self, line):
+        with self.line_lock:
+            self.lines.append(line)
+            self.seen += 1
+            if len(self.lines) > MAX_LINES:
+                del self.lines[:1000]
+
+    def recent(self, count):
+        with self.line_lock:
+            return list(self.lines[-count:]) if count > 0 else []
 
     def read(self):
         for line in self.process.stdout:
             line = line.rstrip('\r\n')
             match = PROGRESS.match(line.strip())
             if match:
-                self.progress = {'current': int(match[1]), 'total': int(match[2]), 'word': match[3]}
-            self.lines.append(line)
-            if len(self.lines) > MAX_LINES:
-                del self.lines[:1000]
+                status = FETCH_STATUS.match(match[3]) if self.kind == 'fetch_lexin' else None
+                self.progress = {'current': int(match[1]), 'total': int(match[2]),
+                                 'word': status[1] if status else match[3]}
+            self.add_line(line)
         self.returncode = self.process.wait()
+        self.ended.set()
         for path in (self.stop_file, self.skip_file, self.workers_file):
             if path is not None:
                 path.unlink(missing_ok=True)
@@ -115,6 +132,7 @@ class GuiApp:
         self.extra_lookup_lock = threading.Lock()  # Saving a new word in the other Lexin languages, one at a time.
         self._dictionaries = {}  # Database path -> (file stamp, dictionaries saved in it).
         self.indexing = {}  # Database name -> what the search indexer is doing there (shown on the Dictionary page).
+        self.worker_tests = []  # The run monitor's last test of each worker (app.gui.monitor).
 
     # Tasks -----------------------------------------------------------------
     def start(self, kind, extra=()):
@@ -140,10 +158,14 @@ class GuiApp:
             self.job.workers_file = workers_file
             if kind in PARALLEL_JOBS:
                 try:
-                    self.job.workers = min(5, max(1, int(self._settings().get('runtime', {}).get('parallel_lookups', 1))))
+                    self.job.workers = min(MAX_WORKERS, max(1, int(self._settings().get('runtime', {}).get('parallel_lookups', 1))))
                 except (OSError, ValueError, TypeError, tomllib.TOMLDecodeError):
                     self.job.workers = 1
             threading.Thread(target=self.job.read, daemon=True).start()
+            if kind in PARALLEL_JOBS:  # Worker tests and Telegram reports while it runs.
+                from app.gui.monitor import RunMonitor
+                self.worker_tests = []
+                RunMonitor(self, self.job).start()
             return self.job
 
     def stop(self):
@@ -175,7 +197,7 @@ class GuiApp:
         job = self.job
         if not job or not job.running or job.kind not in PARALLEL_JOBS or job.workers_file is None:
             return False
-        count = min(5, max(1, int(count)))
+        count = min(MAX_WORKERS, max(1, int(count)))
         job.workers_file.write_text(str(count), encoding='utf-8')
         job.workers = count
         return True
@@ -184,11 +206,13 @@ class GuiApp:
         job = self.job
         if not job:
             return {'kind': None, 'running': False, 'lines': [], 'next': 0}
-        lines = job.lines
-        since = max(0, min(since, len(lines)))
+        with job.line_lock:  # Positions count every line added (job.seen): the oldest are dropped after MAX_LINES.
+            first = job.seen - len(job.lines)
+            lines = job.lines[max(0, since - first):] if since <= job.seen else list(job.lines)
+            seen = job.seen
         return {'kind': job.kind, 'running': job.running, 'returncode': job.returncode,
                 'stopping': job.stopping, 'progress': job.progress, 'workers': job.workers,
-                'lines': lines[since:], 'next': len(lines)}
+                'worker_tests': self.worker_tests, 'lines': lines, 'next': seen}
 
     # Settings --------------------------------------------------------------
     def _settings(self):
@@ -629,6 +653,9 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK if found else HTTPStatus.NOT_FOUND, found or {'error': 'Not found'})
                 if route == '/api/job':
                     return self._send(HTTPStatus.OK, app.job_state(int(params.get('since', 0))))
+                if route == '/api/monitor':
+                    from app.gui import monitor
+                    return self._send(HTTPStatus.OK, monitor.card_state(app))
             except (OSError, ValueError, ConfigError, sqlite3.Error) as exc:
                 return self._send(HTTPStatus.BAD_REQUEST, {'error': str(exc)})
             return self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found'})
@@ -752,6 +779,25 @@ def make_handler(app, port_holder):
                 if self.path == '/api/proxy/test':
                     from app.gui.tools import test_proxy
                     return self._send(HTTPStatus.OK, test_proxy(body.get('proxy', ''), app.config_path))
+                if self.path.startswith('/api/monitor/'):  # The Telegram card (app.gui.monitor).
+                    from app.gui import monitor
+                    from app import telegram
+                    config = monitor.settings(app)
+                    token = str(body.get('token') or '').strip() or telegram.read_token(app.config_path)
+                    proxy = str(body.get('telegram_proxy', config['telegram_proxy']) or '').strip()
+                    try:
+                        if self.path == '/api/monitor/save':
+                            version = monitor.save_card(app, body)
+                            return self._send(HTTPStatus.OK, {'version': version, **monitor.card_state(app)})
+                        if self.path == '/api/monitor/chats':
+                            return self._send(HTTPStatus.OK, {'chats': telegram.find_chats(token, proxy)})
+                        if self.path == '/api/monitor/message':
+                            chat = str(body.get('telegram_chat_id', config['telegram_chat_id']) or '').strip()
+                            telegram.send(token, chat, '✅ Anki Card Generator: test message. Reports of runs '
+                                                       'will come here.', proxy)
+                            return self._send(HTTPStatus.OK, {'sent': True})
+                    except telegram.TelegramError as exc:
+                        return self._send(HTTPStatus.BAD_REQUEST, {'error': str(exc)})
                 if self.path == '/api/dictionary/stop':
                     app.lookup_cancel.set()
                     return self._send(HTTPStatus.OK, {})

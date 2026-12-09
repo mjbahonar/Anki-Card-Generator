@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-MAX_WORKERS = 5
+MAX_WORKERS = 10  # Each has its own browser (about 200-300 MB) and, best, its own proxy.
 WORKERS_FILE_ENV = 'ANKI_CARD_GENERATOR_WORKERS_FILE'
 LOOKAHEAD = 30  # Words a helper may run ahead of the run.
 PROXY_SCHEMES = ('http://', 'https://', 'socks5://')
@@ -113,6 +113,94 @@ def word_pause(config):
     return runtime['word_delay_seconds'] + (random.uniform(0, 1) if runtime.get('random_delay', False) else 0)
 
 
+FAILS_TO_REST = 3  # Words in a row a worker may fail before it is set aside.
+REST_SECONDS = (300, 600, 1200, 1800)  # Set aside again soon after it came back: a longer rest.
+
+
+class WorkerHealth:
+    """Sets a worker aside for a while when its words keep failing (a proxy that stopped working, for
+    example), so the others go on instead of the whole run stopping. The last worker that can still work is
+    never set aside: when every connection fails, the run's own rule (words failed in a row) decides."""
+
+    def __init__(self, log=print):
+        self.lock = threading.Lock()
+        self.fails, self.until, self.rests = {}, {}, {}
+        self.last = {}  # Worker -> its last word's outcome (True / False); unknown after a rest.
+        self.log = log
+
+    def resting(self, number):
+        """True while worker number is set aside; when its rest is over it tries again (a first failure
+        then sets it aside at once, for longer)."""
+        with self.lock:
+            until = self.until.get(number)
+            if until is None:
+                return False
+            if time.monotonic() < until:
+                return True
+            if until == float('inf'):
+                return True  # Stopped for good (retire).
+            del self.until[number]
+            self.fails[number] = FAILS_TO_REST - 1
+            self.last.pop(number, None)  # Not "failing" until it has tried again.
+        self.log(f'  Worker {number + 1} is back: trying again', flush=True)
+        return False
+
+    def record(self, number, ok, error='', proxy='', active=()):
+        """One word's outcome for worker number. active: the workers in use now."""
+        with self.lock:
+            self.last[number] = bool(ok)
+            if ok:
+                self.fails[number] = self.rests[number] = 0
+                return False
+            self.fails[number] = self.fails.get(number, 0) + 1
+            if self.fails[number] < FAILS_TO_REST:
+                return False
+            if not any(n != number and n not in self.until for n in active):
+                return False  # The last worker that can still work goes on.
+            level = self.rests.get(number, 0)
+            seconds = REST_SECONDS[min(level, len(REST_SECONDS) - 1)]
+            self.rests[number], self.fails[number] = level + 1, 0
+            self.until[number] = time.monotonic() + seconds
+        self.log(f'  Worker {number + 1} set aside for {seconds // 60} min: {FAILS_TO_REST} words failed in a row '
+                 f'({shown_proxy(proxy)}){": " + error if error else ""}', flush=True)
+        return True
+
+    def retire(self, number):
+        """Worker number stopped (its browser could not start, for example): the others no longer wait for it."""
+        with self.lock:
+            self.until[number] = float('inf')
+
+    def available(self, active):
+        """The workers in active that are not set aside."""
+        with self.lock:
+            return [n for n in active if n not in self.until]
+
+    def all_failing(self, active):
+        """Every worker in use is set aside or stopped, or its last word failed: no connection works."""
+        with self.lock:
+            return all(n in self.until or self.last.get(n) is False for n in active)
+
+
+def connection_error(exc):
+    """exc looks like a connection problem (refused, reset, timeout, HTTP error, time limit), not like
+    "this word is not in the dictionary" (Ordbøkene and Dict.com raise ValueError for that)."""
+    try:
+        import requests
+        if isinstance(exc, requests.RequestException):
+            return True
+    except ImportError:
+        pass
+    text = f'{type(exc).__name__}: {exc}'
+    return isinstance(exc, (TimeoutError, ConnectionError, OSError)) or any(
+        mark in text for mark in ('Timeout', 'net::ERR', 'time limit', 'HTTP 4', 'HTTP 5', 'SSL', 'Connection'))
+
+
+def word_failed(errors):
+    """A word's lookup failed when a dictionary itself reported an error (not only a missing recording).
+    Used only when the lookup does not say itself (context.lookup_failed)."""
+    return any('audio' not in str(e.get('source', '')) for e in errors)
+
+
 class Prefetcher:
     """Helper workers 1..count-1 look words up ahead of the run (worker 0). items: [(number, word)] in run
     order; lookup(context, number, word) does one word's lookups with that worker's context and returns
@@ -128,6 +216,7 @@ class Prefetcher:
         self.stopping = threading.Event()
         self.threads = {}
         self.live = LiveProxies(config)  # Proxies saved in the settings GUI during the run.
+        self.health = WorkerHealth(log)  # A helper whose words keep failing rests; the run itself never does.
         self.resize(count)
 
     def resize(self, count):
@@ -180,22 +269,34 @@ class Prefetcher:
                 if proxy != context.proxy:  # Saved in the settings GUI during the run.
                     switch_proxy(context, proxy)
                     self.log(f'  Worker {number + 1}: new connection ({shown_proxy(proxy)})', flush=True)
+                if self.health.resting(number):
+                    self.stopping.wait(2)
+                    continue
                 index, done = self._next()
                 if index is None:
                     if self.position + 1 >= len(self.items):
                         break
                     self.stopping.wait(0.3)
                     continue
-                fresh = True
+                fresh, error = True, ''
+                context.lookup_failed = None  # The lookup sets it: a dictionary itself failed for this word.
                 try:
                     fresh = self.lookup(context, *self.items[index]) is not False
                     if fresh:
                         self.fetched_by[index] = (number, context.proxy)  # The proxy it really used.
-                except BaseException:  # The run looks the word up again and reports what went wrong.
-                    pass
+                    said = getattr(context, 'lookup_failed', None)
+                    errors = [e for e in context.errors if word_failed([e])]
+                    failed = bool(errors) if said is None else bool(said)
+                    error = (str(said) if isinstance(said, str) else
+                             str(errors[0].get('message', '')) if errors else '') if failed else ''
+                except BaseException as exc:  # The run looks the word up again and reports what went wrong.
+                    said = getattr(context, 'lookup_failed', None)
+                    failed = True if said is None else bool(said)  # "Not in this dictionary" is no failure.
+                    error = str(said) if isinstance(said, str) else str(exc)
                 finally:
                     done.set()
                     del context.errors[:]
+                self.health.record(number, not failed, error[:160], context.proxy, range(self.count))
                 if fresh:  # Saved results need no pause: no site was asked.
                     self.stopping.wait(word_pause(self.config))
         except Exception as exc:

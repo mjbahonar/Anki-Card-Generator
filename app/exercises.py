@@ -2,7 +2,6 @@
 import hashlib
 import html
 import re
-from io import BytesIO
 from string import Formatter
 
 from app.lexin_scraper import audio_filename, normalize_headword
@@ -229,12 +228,10 @@ def exercise_audio(text, language, ctx):
     cached = cached_exercise_audio(text, language, ctx)
     if cached:
         return cached
-    from gtts import gTTS
+    from app.google_tts import speak
     spoken = 'no' if language in ('nb', 'nn') else language
     path = ctx.audio_dir / audio_filename(text, 'google_tts', spoken)
-    buffer = BytesIO()
-    gTTS(text=text, lang=spoken, timeout=ctx.timeout).write_to_fp(buffer)
-    data = buffer.getvalue()
+    data = speak(text, spoken, ctx)  # Through the worker's proxy; paused there after a 429.
     if len(data) < 128 or not (data.startswith(b'ID3') or (data[0] == 255 and data[1] & 224 == 224)):
         raise ValueError('TTS response is not an MP3')
     path.parent.mkdir(parents=True, exist_ok=True)
