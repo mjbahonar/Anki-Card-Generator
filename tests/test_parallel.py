@@ -40,6 +40,19 @@ class ProxyTests(unittest.TestCase):
             os.utime(path, ns=(2, 2))
             self.assertEqual(live.proxy(0), 'http://127.0.0.1:10809')
 
+    def test_lookahead_defaults_to_200_and_is_read_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.toml'
+            path.write_text('[runtime]\n', encoding='utf-8')
+            live = LiveProxies(Config(path, {'runtime': {}}))
+            self.assertEqual(live.lookahead(), 200)
+            path.write_text('[runtime]\nlookahead = 50\n', encoding='utf-8')
+            os.utime(path, ns=(1, 1))
+            self.assertEqual(live.lookahead(), 50)
+            path.write_text('[runtime]\nlookahead = 0\n', encoding='utf-8')  # Wrong: kept.
+            os.utime(path, ns=(2, 2))
+            self.assertEqual(live.lookahead(), 50)
+
     def test_switch_proxy_changes_downloads_and_restarts_the_browser(self):
         context = apply_proxy(Context(), 'socks5://127.0.0.1:10808')
         context.browser, context.playwright = mock.Mock(), mock.Mock()

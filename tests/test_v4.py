@@ -528,6 +528,8 @@ class V4Tests(unittest.TestCase):
         self.assertIn('example one', result)
         self.assertNotIn('example two', result)
         self.assertNotIn('Advert', result)
+        import requests
+        context.fetch = Mock(side_effect=requests.ConnectionError())  # Download refused: Cambridge's browser fallback.
         context.browse = Mock(return_value=BeautifulSoup('''<div class="entry-body"><div class="def-block">
             <div class="def">a building</div><div class="examp">an example</div></div>
             <div class="smartt">SMART Vocabulary: unrelated links</div></div>''', 'html.parser'))

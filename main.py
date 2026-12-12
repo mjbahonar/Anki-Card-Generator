@@ -377,13 +377,14 @@ def run(config, context_factory=SourceContext, database_only=False):
                             time.sleep(word_pause(config))
                         continue
                     rows.append(row)
+                    worker_one = f'worker 1 ({shown_proxy(context.proxy)})'
+                    context.worker_label = worker_one if prefetcher is not None and prefetcher.count > 1 else ''
                     pending = prefetcher.claim(position[number]) if prefetcher is not None else None
                     while pending is not None and not pending.is_set():  # A helper is looking it up now:
                         stop.check(skip=True)  # meanwhile the run looks the next free word up itself.
                         if not prefetcher.help_once(context):
                             pending.wait(0.25)
                     helper = prefetcher.helper_of(position[number]) if prefetcher is not None else ''
-                    worker_one = f'worker 1 ({shown_proxy(context.proxy)})'
                     fresh = False  # A dictionary was asked for this word (else: no pause before the next one).
                     for name in active:
                         stop.check(skip=True)

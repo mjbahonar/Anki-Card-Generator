@@ -24,6 +24,8 @@ def export_settings(config_path):
 LOCAL_PATHS = (('input', 'file'), ('dictionary_cache', 'path'), ('media', 'anki_directory'))
 # IDs Anki knows the notes by: changing one makes Anki import every note as new, so they are kept.
 FIXED_IDS = (('anki', 'model_id'), ('practice', 'model_id_base'))
+# Sections kept from this computer when the imported file has none (made by a version without them).
+LOCAL_SECTIONS = ('monitor',)
 
 
 def _value(data, path):
@@ -81,7 +83,20 @@ def merge_imported_settings(current_text, text, folder):
         changes.append({'path': list(config_doc.DECKS), 'decks': decks})
     if changes:
         text = config_doc.apply_changes(text, changes)
+    for section in LOCAL_SECTIONS:  # Older files have no Telegram settings: keep this computer's.
+        if isinstance(current.get(section), dict) and section not in imported:
+            text = _add_section(current_text, text, section)
+            kept.append(section)
     return text, {'decks': added, 'kept': kept, 'ids': ids}
+
+
+def _add_section(source_text, text, section):
+    """text with [section] copied from source_text, comments included."""
+    import tomlkit
+    source, doc = tomlkit.parse(source_text), tomlkit.parse(text)
+    doc.add(tomlkit.nl())
+    doc[section] = source[section]
+    return tomlkit.dumps(doc)
 
 
 def import_settings(config_path, text):
@@ -345,7 +360,7 @@ def save_other_lexins(config_path, word, translations, lookup_factory=None):
     return statuses
 
 
-AUDIO_PROVIDERS = ('fastdic', 'lexin', 'google_tts', 'google')  # File name prefixes, longest match first below.
+AUDIO_PROVIDERS = ('fastdic', 'oxford', 'cambridge', 'lexin', 'google_tts', 'google')  # File name prefixes, longest match first below.
 
 
 def audio_folder(folder):
@@ -484,7 +499,9 @@ def not_found_recordings(config_path, delete=False):
     files = {}
     for word in missing:
         for spoken in {word, split_lookup(word, language)[0]}:
-            for provider, lang in (('google_tts', tts_language), ('fastdic_' + accent, language)):
+            for provider, lang in (('google_tts', tts_language), ('fastdic_' + accent, language),
+                                   ('oxford_us', language), ('oxford_uk', language),
+                                   ('cambridge_us', language), ('cambridge_uk', language)):
                 filename = audio_filename(spoken, provider, lang)
                 path = audio_dir / filename
                 if filename not in referenced and path.is_file():

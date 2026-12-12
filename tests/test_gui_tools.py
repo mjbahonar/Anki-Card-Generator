@@ -79,6 +79,23 @@ class SettingsTests(Folder):
         self.assertEqual((again['decks'], again['kept'], again['ids']), ([], [], []))  # Nothing to merge twice.
 
 
+    def test_import_of_an_older_file_keeps_the_telegram_settings(self):
+        import re
+        here = re.sub(r'(?ms)^\[monitor\].*?(?=^\[|\Z)', '', self.config.read_text(encoding='utf-8'))
+        older = here
+        here += '\n[monitor]\ntest_every_minutes = 5 # Tests\nreport_every_minutes = 5\ntelegram_chat_id = "-100"\ntelegram_proxy = ""\n'
+        self.config.write_text(here, encoding='utf-8')
+        result = tools.import_settings(self.config, older.replace('filename_prefix = "words"', 'filename_prefix = "old"'))
+        text = self.config.read_text(encoding='utf-8')
+        data = tomllib.loads(text)
+        self.assertEqual(data['monitor']['telegram_chat_id'], '-100')
+        self.assertEqual(data['output']['filename_prefix'], 'old')
+        self.assertIn('# Tests', text)
+        self.assertIn('monitor', result['kept'])
+        newer = text.replace('telegram_chat_id = "-100"', 'telegram_chat_id = "-200"')
+        tools.import_settings(self.config, newer)  # A file with its own [monitor]: that one is used.
+        self.assertEqual(tomllib.loads(self.config.read_text(encoding='utf-8'))['monitor']['telegram_chat_id'], '-200')
+
 class TemplateTests(Folder):
     def test_template_has_the_five_columns_even_without_template_xlsx(self):
         book = openpyxl.load_workbook(io.BytesIO(tools.template_bytes(self.folder)))

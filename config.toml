@@ -187,11 +187,11 @@ enabled = true
 priority = ["google_tts"]       # Languages not listed in [audio.word]
 directory = "Audio"             # Each database uses Audio/<database file name>
 cache = true
-english_accent = "us"          # Fastdic accent: us or uk
+english_accent = "us"          # Fastdic, Oxford and Cambridge accent: us or uk
 
 [audio.word]                   # Headword audio source per input language
 no = ["lexin", "google_tts"]   # Also used for nb and nn
-en = ["fastdic", "google_tts"] # Example: ["google_tts"] or [] to disable
+en = ["fastdic", "google_tts"] # Also oxford, cambridge; ["google_tts"] or [] disables
 fa = ["google_tts"]
 
 # ======================================================================
@@ -244,3 +244,4 @@ worker_proxies = []             # One proxy per worker, "" = direct; e.g. ["", "
 random_delay = false            # Add a random 0-1 s to word_delay_seconds (a less even rhythm)
 rate_limit_wait_minutes = 0.5   # After HTTP 429 (too many requests): wait, doubled each try (0.5, 1, 2 min; at most 30); 0 = no retry
 rate_limit_retries = 3          # Tries after HTTP 429 (0-10); a word still refused keeps its card and is tried again at the end
+lookahead = 200                # Words helper workers may look up ahead of the run (1-5000); saved as they go

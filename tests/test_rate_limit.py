@@ -113,6 +113,13 @@ class FetchTests(Base):
         self.assertIn('HTTP 429 (too many requests) · waiting 0.05 s, then trying again (1 of 3)', out.getvalue())
         self.assertIn('waiting 0.1 s, then trying again (2 of 3)', out.getvalue())
 
+    def test_the_429_line_names_the_worker(self):
+        ctx = self.context(response(429), response(200))
+        ctx.worker_label = 'worker 3 (socks5://127.0.0.1:10822)'
+        with redirect_stdout(io.StringIO()) as out:
+            ctx.fetch('https://fastdic.com/word/x')
+        self.assertIn('HTTP 429 (too many requests) · worker 3 (socks5://127.0.0.1:10822) · waiting', out.getvalue())
+
     def test_gives_up_after_the_last_try(self):
         ctx = self.context(*[response(429)] * 3, rate_limit_retries=2)
         with redirect_stdout(io.StringIO()), self.assertRaises(requests.HTTPError) as caught:

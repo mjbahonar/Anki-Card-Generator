@@ -10,6 +10,14 @@ def concise(message):
         return 'Source time limit exceeded; skipped'
     if 'ERR_NAME_NOT_RESOLVED' in text:
         return 'DNS lookup failed; source address unavailable'
+    if 'wait_for' in text or 'waiting for locator' in text:
+        return 'Page opened in the browser, but no meaning appeared on it in time (a page layout the program does not know?)'
+    if 'Page.goto' in text:
+        return 'Page did not load in the browser in time'
+    if 'Read timed out' in text or 'ReadTimeout' in text:
+        return 'The site did not answer in time (slow site, connection or proxy)'
+    if 'ConnectTimeout' in text or 'connect timeout' in text:
+        return 'Could not connect in time (connection or proxy down?)'
     if 'Timeout' in text or 'timed out' in text:
         return 'Request timed out'
     return (text.splitlines() or ['Unknown error'])[0][:180]
@@ -44,7 +52,9 @@ def audio_line(sound, warnings=(), enabled=True):
     replaced = [w for w in warnings if w['source'].endswith('_audio')] if name else []
     if name:
         kind = ('Lexin recording' if name.startswith('lexin_') else 'Google text-to-speech'
-                if name.startswith('google_tts_') else 'Fastdic recording' if name.startswith('fastdic_') else 'Recording')
+                if name.startswith('google_tts_') else 'Fastdic recording' if name.startswith('fastdic_')
+                else 'Oxford recording' if name.startswith('oxford_')
+                else 'Cambridge recording' if name.startswith('cambridge_') else 'Recording')
         note = ' (Lexin has no recording)' if any(w['source'] == 'lexin_audio' for w in replaced) else ''
         line('♪', 'Audio', f'{kind}{note} · {name}')
     else:

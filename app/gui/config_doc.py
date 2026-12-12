@@ -37,7 +37,7 @@ TABS = [
 ]
 
 LANGUAGE_CODES = ['no', 'nb', 'nn', 'en', 'fa', 'de', 'fr', 'es', 'ar', 'ru', 'uk']
-AUDIO_PROVIDERS = ['lexin', 'fastdic', 'google_tts']
+AUDIO_PROVIDERS = ['lexin', 'fastdic', 'oxford', 'cambridge', 'google_tts']
 
 # Known choices. "select": one of the options; "suggest": free text with suggestions;
 # "ordered": a list whose items come from the options and whose order matters.

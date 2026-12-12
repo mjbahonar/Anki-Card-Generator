@@ -77,7 +77,7 @@ def load_config(path, check_files=True):
             if key not in data[section]:
                 raise ConfigError(f'Missing {section}.{key}')
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
-                     'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries'} if section == 'runtime' else
+                     'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
                     {'saved_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
@@ -177,6 +177,10 @@ def load_config(path, check_files=True):
         wait = runtime.get(key, 0)
         if type(wait) not in (int, float) or not math.isfinite(wait) or not 0 <= wait <= most:
             raise ConfigError(f'runtime.{key} must be a number from 0 to {most} (0: no wait after HTTP 429)')
+    from app.parallel import LOOKAHEAD, MAX_LOOKAHEAD
+    lookahead = runtime.get('lookahead', LOOKAHEAD)
+    if type(lookahead) is not int or not 1 <= lookahead <= MAX_LOOKAHEAD:
+        raise ConfigError(f'runtime.lookahead must be a whole number from 1 to {MAX_LOOKAHEAD}')
     retries = runtime.get('rate_limit_retries', 3)
     if type(retries) is not int or not 0 <= retries <= 10:
         raise ConfigError('runtime.rate_limit_retries must be a whole number from 0 to 10')
@@ -200,16 +204,16 @@ def load_config(path, check_files=True):
     if data['anki']['model_id'] in [1559328410, 1559328412, 1559328440, 1559328450]:
         raise ConfigError('The final V5 schema needs a new model_id (1559328451); do not reuse V3/V4/draft V5 IDs.')
     priority = data['audio']['priority']
-    if not isinstance(priority, list) or any(item not in ['lexin', 'fastdic', 'google_tts'] for item in priority):
-        raise ConfigError('audio.priority supports lexin, fastdic and google_tts')
+    if not isinstance(priority, list) or any(item not in ['lexin', 'fastdic', 'oxford', 'cambridge', 'google_tts'] for item in priority):
+        raise ConfigError('audio.priority supports lexin, fastdic, oxford, cambridge and google_tts')
     word = data['audio'].get('word', {})
     if not isinstance(word, dict):
         raise ConfigError('[audio.word] must map language codes to provider lists')
     for code, providers in word.items():
         if not re.fullmatch(r'[a-z]{2,3}(?:-[A-Za-z]{2,4})?', code):
             raise ConfigError(f'audio.word.{code} must be a lowercase language code such as no or en')
-        if not isinstance(providers, list) or any(item not in ['lexin', 'fastdic', 'google_tts'] for item in providers):
-            raise ConfigError(f'audio.word.{code} supports lexin, fastdic and google_tts; [] disables')
+        if not isinstance(providers, list) or any(item not in ['lexin', 'fastdic', 'oxford', 'cambridge', 'google_tts'] for item in providers):
+            raise ConfigError(f'audio.word.{code} supports lexin, fastdic, oxford, cambridge and google_tts; [] disables')
     if data['audio']['enabled'] and not priority and not word:
         raise ConfigError('audio.priority must not be empty when audio is enabled')
     if not data['info']['url'].startswith(('https://', 'http://')):

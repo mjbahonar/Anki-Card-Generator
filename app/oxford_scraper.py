@@ -114,7 +114,7 @@ def render_entry(word, soup, limit, headword=None):
     from app import card_parts as cp
     entry = soup.select_one('.entry')
     title = entry.select_one('.headword') if entry else None
-    if not title or normalize_headword(title.get_text(' ', strip=True)) != normalize_headword(headword or word):
+    if not title or not _same(title.get_text(' ', strip=True), headword or word):
         raise ValueError('No exact Oxford headword')
     top = entry.select_one('.webtop') or entry
     pos = _text(top.select_one('.pos'))
@@ -122,8 +122,11 @@ def render_entry(word, soup, limit, headword=None):
               for accent, name in (('UK', 'phons_br'), ('US', 'phons_n_am'))]
     level = _level(top.select_one(':scope > .symbols'))
     head_tags = [(level, 'cefr')] + [(_text(x), 'label') for x in top.select(':scope > .labels, :scope > .grammar')]
+    shown = BeautifulSoup(str(title), 'html.parser')
+    for number in shown.select('.hm'):
+        number.decompose()  # bid1: Oxford's homograph number is not part of the word.
     pieces = ['<div class="dict-head"><div class="dict-hw-line">'
-              f'<span class="dict-hw" dir="ltr">{cp.esc(title.get_text(" ", strip=True))}</span>'
+              f'<span class="dict-hw" dir="ltr">{cp.esc(shown.get_text(" ", strip=True))}</span>'
               + (cp.pos_pill(pos, with_persian=False) if pos else '') + cp.tags(head_tags) + '</div>'
               + cp.phonetics(sounds) + cp.forms(_forms(top), label_dir='ltr') + '</div>']
     seen, heading, number = set(), None, 0
@@ -158,9 +161,10 @@ def render_entry(word, soup, limit, headword=None):
                 lines.append(cp.example(_prose(sentence), pattern=pattern))
         pieces.append(f'<div class="dict-sense"><span class="dict-num">{number}</span>' + cp.tags(items)
                       + f'<div class="dict-def">{cp.esc(_prose(definition))}</div>' + ''.join(lines) + '</div>')
-    if not seen:
+    extras = _entry_extras(entry, limit)
+    if not seen and not extras:
         raise ValueError('Oxford definitions not found (site may have changed)')
-    pieces.append(_entry_extras(entry, limit))
+    pieces.append(extras)  # aback: only "be taken aback"; allude: only "allude to".
     return f'<div class="{cp.CARD_MARK} {MARK} dict-oxford dict-group {cp.pos_class(pos)}">' + ''.join(pieces) + '</div>'
 
 
@@ -210,6 +214,25 @@ def _search(word, ctx, missing):
     return response, _url(response, url)
 
 
+# Raised when Oxford's headword matching changes, so words saved as "not in Oxford" are looked up again.
+MATCH_RULES = 2
+
+
+def _loose(text):
+    """A headword without accents, spaces and punctuation (™ is TM): the same for Oxford's "bird's nest soup",
+    "blasé", "AS (level)", "bid 1", "BlackBerry™" and a word list's bird-s-nest-soup, blase, as-level, bid1,
+    blackberrytm."""
+    import unicodedata
+    text = unicodedata.normalize('NFKD', normalize_headword(str(text))).casefold()  # ™ -> TM -> tm.
+    return re.sub(r'[\W_]+', '', ''.join(c for c in text if not unicodedata.combining(c)))
+
+
+def _same(headword, word):
+    """Oxford writes some headwords otherwise than a word list: address bar / address-bar, blasé / blase."""
+    a, b = _loose(headword), _loose(word)
+    return a == b if a and b else normalize_headword(headword) == normalize_headword(word)
+
+
 def oxford_content(word, ctx):
     url = ROOT + DEFINITION + quote(word.strip().lower(), safe='')
     limit = ctx.config.section('sources')['oxford'].get('examples_per_definition', 3)
@@ -223,7 +246,8 @@ def oxford_content(word, ctx):
     soup = BeautifulSoup(response.text, 'html.parser')
     headword, forms = entry_forms(soup.select_one('.entry'))
     target = pointer_target(soup.select_one('.entry')) if soup.select_one('.entry') else None
-    if target and normalize_headword(headword) == normalize_headword(word):
+    exact = _same(headword, word)
+    if target and exact:
         # went: "past tense of go"; the card shows go's entry under a "went → go" line.
         if hasattr(ctx, 'capture_entry'):
             ctx.capture_entry(str(soup.select_one('.entry')), url)
@@ -233,9 +257,9 @@ def oxford_content(word, ctx):
         headword, forms = entry_forms(soup.select_one('.entry'))
         if not headword:
             raise ValueError('Oxford definitions not found (site may have changed)')
-    elif normalize_headword(headword) != normalize_headword(word) and normalize_headword(word) not in forms:
+    elif not exact and normalize_headword(word) not in forms:
         raise NotInOxford('No exact Oxford headword')
-    is_form = normalize_headword(headword) != normalize_headword(word)
+    is_form = not _same(headword, word)
     base = re.sub(r'_\d+$', '', urlsplit(url).path)
     accepted = {urlsplit(url).path}  # The page asked for, found or pointed to: errors here are reported.
     pending, visited, rendered, pieces = [(url, response, soup)], set(), set(), []

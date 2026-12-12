@@ -129,8 +129,10 @@ class SourceContext:
         self.last_cache_hit = False
         self.definitely_absent = False  # Set by a dictionary that answered "not in it"; reset before each lookup.
         self.proxy = ''  # runtime.worker_proxies (app.parallel.apply_proxy).
+        self.worker_label = ''  # Names the worker in the HTTP 429 line when several look words up.
         self.audio_downloads = 0  # Recordings fetched from a site (not reused from the Audio folder).
         self.fastdic_pages = {}  # word -> the Fastdic page just looked up or read from the database (headword audio).
+        self.dictionary_pages = {}  # (oxford|cambridge, word) -> the saved pages of the word (headword audio).
 
     def archive_image(self, remote, data, image_format, caption):
         if self.cache_capture is None:
@@ -242,6 +244,8 @@ class SourceContext:
             cached = None
         if cached is not None and not cached[0] and name == 'lexin' and not lexin_absence_current(cached[2], self.config):
             cached = None  # Saved before inflected forms were checked (or with another form_entries): check again.
+        if cached is not None and not cached[0] and name == 'oxford' and not oxford_absence_current(cached[2]):
+            cached = None  # "Not in Oxford" decided with older headword matching: ask Oxford again.
         if cached is not None:
             content, sound, documents = cached
             self.last_not_found = not content
@@ -261,11 +265,16 @@ class SourceContext:
         try:
             content = loader()
             self.check_budget()
+            self.remember_page(name, word, capture['documents'])  # Also when not saved: its recordings.
             if (not content and self.definitely_absent
                     and not any(e['source'] not in ('media_copy', 'dictionary_media') for e in self.errors[errors:])):
                 # The dictionary answered and the word is not in it: remember that, so later runs skip it.
                 try:
-                    self.dictionary_cache.put(key, name, word, '', '', [dict(not_found=True, **self.absent_details)], [])
+                    details = dict(self.absent_details)
+                    if name == 'oxford':  # Decided with this headword matching (oxford_absence_current).
+                        from app.oxford_scraper import MATCH_RULES
+                        details.setdefault('match_rules', MATCH_RULES)
+                    self.dictionary_cache.put(key, name, word, '', '', [dict(not_found=True, **details)], [])
                 except (OSError, sqlite3.Error) as exc:
                     self.issue(word, 'dictionary_cache', exc)
                 return content
@@ -280,19 +289,40 @@ class SourceContext:
                     self.dictionary_cache.put(key, name, word, content, sound, capture['documents'], media)
                 except (OSError, sqlite3.Error) as exc:
                     self.issue(word, 'dictionary_cache', exc)
-                self.remember_page(name, word, capture['documents'])
             return content
         finally:
             self.cache_capture = previous
 
     def remember_page(self, name, word, documents):
-        """Keep the Fastdic page of the word being looked up, so its headword recording is found without
-        asking Fastdic for the same page again."""
+        """Keep the Fastdic, Oxford or Cambridge page of the word being looked up, so its headword recording
+        is found without asking the site for the same page again."""
+        if name in ('oxford', 'cambridge') and isinstance(documents, list):
+            if len(self.dictionary_pages) >= 40:
+                self.dictionary_pages.pop(next(iter(self.dictionary_pages)))
+            from app.dictionary_audio import _key
+            self.dictionary_pages[(name, _key(word))] = documents
+            return
         if name != 'fastdic' or not documents or not isinstance(documents[0], dict) or not documents[0].get('html'):
             return
         if len(self.fastdic_pages) >= 20:
             self.fastdic_pages.pop(next(iter(self.fastdic_pages)))
         self.fastdic_pages[word] = documents[0]['html']
+
+    def pronunciation_buttons(self, name, word, content):
+        """The Oxford, Cambridge or Fastdic card with a play button by each UK / US pronunciation (dictionary_audio),
+        when audio is on. The saved result keeps the card without them."""
+        audio = self.config.section('audio')
+        if not audio['enabled'] or not self.config.data.get('cards', {}).get('normal', {}).get('audio', True):
+            return content
+        from app.dictionary_audio import add_play_buttons
+        from app.dictionary_audio import _key
+        documents = self.dictionary_pages.get((name, _key(word)))
+        if name == 'fastdic':
+            page = self.fastdic_pages.get(word)
+            documents = [{'url': 'https://fastdic.com/', 'html': page}] if page else None
+        archive = self.dictionary_cache.path.parent / 'media' if self.dictionary_cache is not None else None
+        return add_play_buttons(name, content, documents, self.audio_dir, archive,
+                                fetch=lambda url: self.fetch(url).content, register=self.register_media, word=word)
 
     def check_budget(self):
         if getattr(self, 'skip_check', None) is not None:
@@ -345,8 +375,9 @@ class SourceContext:
         seconds = min(seconds, self.MAX_RATE_LIMIT_WAIT)
         from app.console_report import line, source_label
         source = (self.cache_capture or {}).get('source')
+        who = getattr(self, 'worker_label', '')  # 'worker 3 (socks5://…)' when several workers run.
         line('!', source_label(source) if source else urlparse(url).hostname or 'site',
-             f'HTTP 429 (too many requests) · waiting {wait_text(seconds)}, then trying again '
+             f'HTTP 429 (too many requests){" · " + who if who else ""} · waiting {wait_text(seconds)}, then trying again '
              f'({attempt} of {runtime.get("rate_limit_retries", 3)})')
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
@@ -373,7 +404,7 @@ class SourceContext:
         self.check_budget()
         # Oxford captures its entry itself; images archive only the chosen files,
         # never every thumbnail on a search results page.
-        if (self.cache_capture is not None and self.cache_capture['source'] not in ('oxford', 'images')
+        if (self.cache_capture is not None and self.cache_capture['source'] not in ('oxford', 'cambridge', 'images')
                 and 'html' in response.headers.get('Content-Type', '')):
             soup = BeautifulSoup(response.text, 'html.parser')
             entries = soup.select('.entry, section.results__container, .container.mt-2, #id-sec-entry-group-dcom, section.synonym-antonym-panel')
@@ -768,20 +799,104 @@ def lexin_form_entries(config):
     return config.section('sources').get('lexin', {}).get('form_entries', 3)
 
 
+def oxford_absence_current(documents):
+    """A saved "not in Oxford" still holds if it was decided with today's headword matching (blackberrytm,
+    bird-s-nest-soup and a-cappella were missed before)."""
+    from app.oxford_scraper import MATCH_RULES
+    marker = next((d for d in documents if isinstance(d, dict) and d.get('not_found')), None)
+    return bool(marker) and marker.get('match_rules') == MATCH_RULES
+
+
 def lexin_absence_current(documents, config):
     """A saved Lexin "not found" still holds if it was decided with today's form_entries setting."""
     marker = next((d for d in documents if isinstance(d, dict) and d.get('not_found')), None)
     return bool(marker) and marker.get('form_entries') == lexin_form_entries(config)
 
 
+def hyphen_variants(word):
+    """"address-bar" -> ["address bar", "addressbar"]: the spellings tried when a dictionary does not have a
+    word written with a hyphen. [] for a word without one."""
+    text = str(word)
+    if '-' not in text.strip('-'):
+        return []
+    spaced, joined = ' '.join(text.replace('-', ' ').split()), text.replace('-', '')
+    return [v for v in dict.fromkeys((spaced, joined)) if v.strip() and v != text]
+
+
+NO_SPELLING_RETRY = ('images', 'google_translate')  # Never "not found": nothing to try again.
+
+
+def cambridge_page(url, selector, ctx):
+    """Cambridge's page of a word, downloaded like Oxford's (several times faster than the browser); the
+    browser only when the download is refused or the page is not the usual one. None: not in Cambridge."""
+    def in_browser(reason):
+        try:
+            return ctx.browse(url, selector)
+        except Exception as exc:
+            if 'wait_for' not in str(exc):
+                raise
+            raise ValueError(f'Cambridge: {reason}; the browser showed no meaning either '
+                             f'(waited {ctx.timeout:g} s): {url}') from exc
+
+    try:
+        response = ctx.fetch(url)
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        if status == 429:
+            raise  # Already waited for; the browser would be refused too.
+        return in_browser(f'download refused (HTTP {status})')
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        return in_browser(f'download failed ({type(exc).__name__})')
+    soup = BeautifulSoup(response.text, 'html.parser')
+    entries = soup.select(selector)
+    if entries:
+        ctx.capture_entry(''.join(str(el) for el in entries), response.url)
+        return soup
+    if response.history and urlparse(response.url).path.rstrip('/') == '/dictionary/english':
+        return None  # An unknown word is sent to the dictionary's start page.
+    collocation = soup.select_one('.superentry')
+    if collocation is not None and collocation.select_one('.c_hh'):  # abrasion-resistance: two words used together.
+        phrase = re.sub(r'\s+collocation\s*\|.*$', '', soup.title.get_text(' ', strip=True) if soup.title else '')
+        if phrase:  # Kept with the page: Cambridge may explain only one of the words (abscisic acid).
+            title = soup.new_tag('div', attrs={'class': 'cam-colloc-title'})
+            title.string = phrase
+            collocation.insert(0, title)
+        ctx.capture_entry(str(collocation), response.url)
+        return soup
+    examples = soup.select_one('.cpexamps')
+    if examples is not None and examples.select_one('.dexamp'):  # abaxial: "isn't in the Cambridge Dictionary yet".
+        ctx.capture_entry(str(examples), response.url)
+        return soup
+    if soup.title and re.search(r'Error\s*-\s*\d{3}', soup.title.get_text()):
+        return soup  # Refused below as an error page.
+    title = soup.title.get_text(' ', strip=True)[:80] if soup.title else 'no title'
+    if soup.select_one('link[rel="canonical"][href*="dictionary.cambridge.org"]'):
+        # Cambridge's own page, only laid out unlike any known one: the browser would show the same.
+        raise ValueError(f'Cambridge: the page has a layout the program does not know ("{title}"): {url}')
+    return in_browser(f'the page has a layout the program does not know ("{title}")')
+
+
 def dictionary_content(name, word, number, ctx):
     if name == 'lexin':
-        return _dictionary_content(name, word, number, ctx)
+        content = _dictionary_content(name, word, number, ctx)
+        for variant in hyphen_variants(word) if not content else ():
+            content = _dictionary_content(name, variant, number, ctx)  # e-post: also "e post", "epost".
+            if content:
+                break
+        return content
     from app.lexin_scraper import split_lookup
     word = split_lookup(word, getattr(ctx, 'language', None))[0]  # "en skål!" -> "skål" for every dictionary.
     if isinstance(ctx, SourceContext):
         content = ctx.cache_result(name, word, lambda: _dictionary_content(name, word, number, ctx))
+        for variant in hyphen_variants(word) if not content and name not in NO_SPELLING_RETRY else ():
+            # Not found as written: address-bar is "address bar" in Oxford, e-mail may be "email".
+            content = ctx.cache_result(name, variant, lambda v=variant: _dictionary_content(name, v, number, ctx))
+            if content:
+                word = variant
+                break
         content += ctx.base_cards(name, word, content)
+        if name in ('oxford', 'cambridge', 'fastdic') and content:
+            content = ctx.pronunciation_buttons(name, word, content)
         if name == 'fastdic':  # Parts turned off are left out of the card; the saved result keeps them.
             from app.card_parts import without_parts
             content = without_parts(content, hidden_fastdic_parts(ctx.config))
@@ -929,12 +1044,17 @@ def _dictionary_content(name, word, number, ctx):
     if name in ['faraazin', 'cambridge', 'google_dictionary']:
         routes = {
             'faraazin': (f'https://www.faraazin.ir/?q={encoded}', '.translate-details'),
-            'cambridge': (f'https://dictionary.cambridge.org/dictionary/english/{encoded}', '.entry-body'),
+            'cambridge': (f'https://dictionary.cambridge.org/dictionary/english/{encoded}', '.entry-body, .pr.idiom-block'),
             'google_dictionary': (f'https://www.google.com/search?hl=en&q=define+{encoded}', '.lr_container'),
         }
         url, selector = routes[name]
-        soup = ctx.browse(url, selector)
+        soup = cambridge_page(url, selector, ctx) if name == 'cambridge' else ctx.browse(url, selector)
+        if soup is None:
+            ctx.definitely_absent = True  # Cambridge answered: not in it (its search page instead of an entry).
+            return ''
         if name == 'cambridge':
+            if soup.title and re.search(r'Error\s*-\s*\d{3}', soup.title.get_text()):
+                raise RuntimeError('Cambridge answered with an error page; try again later')  # Not saved.
             from app.cambridge_card import render_cambridge
             limit = ctx.config.section('sources')[name].get('examples_per_definition', 3)
             try:
@@ -1159,14 +1279,20 @@ def select_audio(word, number, ctx, spoken=None):
     for provider in word_audio_priority(ctx.config):
         if provider == 'lexin' and ctx.language not in ['no', 'nb', 'nn']:
             continue
-        if provider == 'fastdic' and ctx.language != 'en':
+        if provider in ('fastdic', 'oxford', 'cambridge') and ctx.language != 'en':
             continue
-        cache_provider = ('fastdic_' + ctx.config.section('audio')['english_accent'] if provider == 'fastdic'
-                          else provider)
+        accent = ctx.config.section('audio')['english_accent']
+        cache_provider = provider + '_' + accent if provider in ('fastdic', 'oxford', 'cambridge') else provider
         try:
             cached = ctx.cached_audio(word if provider == 'lexin' else spoken, cache_provider)
+            if not cached and provider in ('oxford', 'cambridge'):  # Saved in the other accent when the
+                cached = ctx.cached_audio(spoken, provider + '_' + ('uk' if accent == 'us' else 'us'))  # page had only that one.
             if cached:
                 return cached
+            if provider in ('oxford', 'cambridge'):
+                from app.dictionary_audio import recording
+                data, found_accent = recording(provider, spoken, ctx)
+                return ctx.save_audio(spoken, provider + '_' + found_accent, data)
             if provider == 'lexin':
                 if word not in ctx.lexin_audio_attempted:
                     ctx.lexin(word, number, audio=True)

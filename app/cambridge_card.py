@@ -57,7 +57,8 @@ def _head(entry):
         label = _text(group.select_one('.lab'))
         forms += [(label, _text(form)) for form in group.select('.inf')]
     return ('<div class="dict-head"><div class="dict-hw-line">'
-            f'<span class="dict-hw" dir="ltr">{cp.esc(_text(top.select_one(".hw")))}</span></div>'
+            f'<span class="dict-hw" dir="ltr">{cp.esc(_text(entry.select_one(".pv-block .di-title .headword") or top.select_one(".hw")
+                         or entry.select_one(".di-title .headword")))}</span></div>'
             + cp.phonetics(sounds) + cp.forms(forms, label_dir='ltr') + '</div>')
 
 
@@ -66,8 +67,11 @@ def _group(entry, limit, seen, number):
     top = entry.select_one('.pos-header') or entry
     pos = _text(top.select_one('.pos'))
     head_tags = [(_text(node), 'sub') for node in top.select('.posgram .gram')]
+    head_tags += [(_text(node), 'label') for node in entry.select('.di-info .lab .usage')]  # An idiom page's labels.
     pieces = []
-    for sense in entry.select('.pos-body > .dsense, .pos-body > .pr.dsense'):
+    # Senses of a word, a phrasal verb or an idiom; a phrase page (Yours faithfully) holds its meanings at once.
+    for sense in entry.select('.pos-body > .dsense, .pos-body > .pr.dsense, .pv-body > .dsense, .pv-body > .pr.dsense,'
+                              ' .idiom-body > .dsense, .idiom-body > .pr.dsense, .phrase-di-body'):
         guide = _text(sense.select_one('.dsense_h .guideword'))
         heading = guide.strip('() ') if guide else ''
         senses = []
@@ -122,11 +126,57 @@ def _other(entries, seen):
     return ''.join(rows)
 
 
+def _examples_only(page, limit):
+    """A word Cambridge has only example sentences for (abaxial: "isn't in the Cambridge Dictionary yet")."""
+    word = _text(page.select_one('h1 .tb'))
+    examples = [_text(node) for node in page.select('.dexamp')][:max(limit, 3)]
+    if not word or not examples:
+        raise ValueError('Cambridge definitions not found')
+    return (f'<div class="{cp.CARD_MARK} {MARK} dict-cambridge"><div class="dict-head"><div class="dict-hw-line">'
+            f'<span class="dict-hw" dir="ltr">{cp.esc(word)}</span></div></div>'
+            '<div class="dict-group pos-other"><div class="dict-sense"><div class="dict-def">'
+            'Not in the Cambridge Dictionary yet: examples of use only.</div>'
+            + ''.join(cp.example(line) for line in examples) + '</div></div></div>')
+
+
+def _collocation(page, limit):
+    """A collocation page (abrasion-resistance: "these words are often used together") as a card: the two
+    words as the headword, each word's short meaning from Cambridge, then the page's examples."""
+    parts = page.select('.dpos-h')
+    words = [_text(part.select_one('.dhw-l')) for part in parts]
+    groups = []
+    for number, (part, word) in enumerate(zip(parts, words), 1):
+        pos = _text(part.select_one('.pos'))
+        definition = _text(part.select_one('.ddef_d')).rstrip('. ').strip()
+        if not definition:
+            continue
+        labels = _text(part.select_one('.dsense')).replace(_text(part.select_one('.ddef_d')), '').strip()
+        groups.append(f'<div class="dict-group {cp.pos_class(pos)}"><div class="dict-pos">'
+                      + cp.pos_pill(pos or 'other', with_persian=False) + '</div>'
+                      + f'<div class="dict-sense"><span class="dict-num">{number}</span>'
+                      + cp.tags([(labels, 'label')] if labels else [])
+                      + f'<div class="dict-def"><b class="dict-cam-phrase">{cp.esc(word)}</b> {cp.esc(definition)} …</div>'
+                      + '</div></div>')
+    if not groups:
+        raise ValueError('Cambridge definitions not found')
+    examples = [_text(node) for node in page.select('.deg')][:max(limit, 1)]
+    pieces = ['<div class="dict-head"><div class="dict-hw-line">'
+              f'<span class="dict-hw" dir="ltr">{cp.esc(_text(page.select_one(".cam-colloc-title")) or " ".join(w for w in words if w))}'
+              '</span></div></div>'] + groups
+    if examples:
+        pieces.append(cp.extra('examples', ''.join(cp.example(line) for line in examples), 'Examples'))
+    return f'<div class="{cp.CARD_MARK} {MARK} dict-cambridge">' + ''.join(pieces) + '</div>'
+
+
 def render_cambridge(soup, limit):
     """A saved Cambridge page (BeautifulSoup) as a card; ValueError when it has no meaning."""
     for node in soup.select('audio, script, style, amp-accordion, .daccord, .smartt, .dwla, .dwl'):
         node.decompose()
-    entries = soup.select('.entry-body__el')
+    entries = soup.select('.entry-body__el') or soup.select('.pr.idiom-block')  # An idiom's own page has no entry-body.
+    if not entries and soup.select_one('.superentry .c_hh'):
+        return _collocation(soup.select_one('.superentry'), limit)
+    if not entries and soup.select_one('.cpexamps .dexamp'):
+        return _examples_only(soup.select_one('.cpexamps'), limit)
     if not entries:
         raise ValueError('Cambridge definitions not found')
     first = _dictionary(entries[0])

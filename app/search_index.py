@@ -548,7 +548,8 @@ def restyled(source, key, content, documents):
 
 
 # Headword recordings are named by audio_filename(word, provider, language); the first found is played.
-SOUND_PROVIDERS = ('lexin', 'fastdic_{accent}', 'fastdic_us', 'fastdic_uk', 'google_tts', 'google')
+SOUND_PROVIDERS = ('lexin', 'fastdic_{accent}', 'fastdic_us', 'fastdic_uk', 'oxford_{accent}', 'oxford_us', 'oxford_uk',
+                   'cambridge_{accent}', 'cambridge_us', 'cambridge_uk', 'google_tts', 'google')
 SOUND_LANGUAGES = ('no', 'en', 'nb', 'nn')
 
 
@@ -566,6 +567,17 @@ def find_sound(audio_dir, word, accent='us'):
                 if (folder / name).is_file():
                     return name
     return ''
+
+
+def _with_play_buttons(source, html, documents, audio_dir, archive_dir, word=''):
+    """A saved Oxford, Cambridge or Fastdic card with its UK / US play buttons, from the recordings the database
+    archived (nothing is downloaded)."""
+    try:
+        from app.dictionary_audio import add_play_buttons
+        pages = json.loads(documents) if isinstance(documents, str) else documents
+        return add_play_buttons(source, html, pages, audio_dir, archive_dir, word=word)
+    except Exception:
+        return html
 
 
 def _wants(wanted, source, translation=''):
@@ -629,7 +641,10 @@ def saved_cards(path, word, wanted=None, audio_dir=None):
                 if saved_word.lower() in seen or (not form and seen):
                     continue  # One card per word: the newest version.
                 seen.add(saved_word.lower())
-                found.append({'source': source, 'translation': '', 'html': restyled(source, key, content, documents),
+                html = restyled(source, key, content, documents)
+                if source in ('oxford', 'cambridge', 'fastdic') and audio_dir is not None:
+                    html = _with_play_buttons(source, html, documents, audio_dir, path.parent / 'media', saved_word)
+                found.append({'source': source, 'translation': '', 'html': html,
                               'sound': sound[7:-1] if sound else '', 'saved_at': saved_at or ''})
                 if len(seen) >= 3:
                     break

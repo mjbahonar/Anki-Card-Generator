@@ -103,6 +103,7 @@
 .lexin-content dd em::before { content: " "; }
 .lexin-content .dictionary-ordbank { overflow-x: auto; margin: 12px 0; }
 .lexin-form-audio { display: none; }
+.dict-phon .lexin-form-play { width: 26px; min-height: 26px; height: 26px; margin: 0 0 0 6px; font-size: 11px; }
 .lexin-form-play { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-height: 36px; padding: 0; margin: 4px 6px; border: 1px solid #8a8a8a; border-radius: 50%; background: transparent; color: #404040; font-size: 18px; vertical-align: middle; }
 .nightMode .lexin-form-play, .night_mode .lexin-form-play,
 :root[data-theme='dark'] .lexin-form-play { color: #e8eaed; border-color: #bbbbbb; }

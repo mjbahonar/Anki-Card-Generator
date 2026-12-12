@@ -21,7 +21,7 @@ from pathlib import Path
 
 from app.app_config import database_audio_dir
 
-NAMED = re.compile(r'^(?:google_tts|google|lexin_table|lexin|fastdic_us|fastdic_uk)_([a-z]{2,3})_', re.IGNORECASE)
+NAMED = re.compile(r'^(?:google_tts|google|lexin_table|lexin|fastdic_us|fastdic_uk|oxford_us|oxford_uk|cambridge_us|cambridge_uk)_([a-z]{2,3})_', re.IGNORECASE)
 MP3 = re.compile(r'''[^\s"'<>/\\:\[\]=]+\.mp3''', re.IGNORECASE)
 
 

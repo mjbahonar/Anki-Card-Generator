@@ -10,7 +10,8 @@ from pathlib import Path
 
 MAX_WORKERS = 10  # Each has its own browser (about 200-300 MB) and, best, its own proxy.
 WORKERS_FILE_ENV = 'ANKI_CARD_GENERATOR_WORKERS_FILE'
-LOOKAHEAD = 30  # Words a helper may run ahead of the run.
+LOOKAHEAD = 200  # Words helpers may run ahead of the run (runtime.lookahead); they are saved as they go.
+MAX_LOOKAHEAD = 5000
 PROXY_SCHEMES = ('http://', 'https://', 'socks5://')
 
 
@@ -55,14 +56,15 @@ def switch_proxy(context, proxy):
 
 
 class LiveProxies:
-    """runtime.worker_proxies as config.toml has it now: the settings GUI may save new ones during a run. The
-    file is read again only when it changed; a file that cannot be read or has wrong proxies keeps the
-    previous ones."""
+    """runtime.worker_proxies and runtime.lookahead as config.toml has them now: the settings GUI may save new
+    ones during a run. The file is read again only when it changed; a file that cannot be read or has wrong
+    values keeps the previous ones."""
 
     def __init__(self, config):
         self.path = Path(config.path)
         self.stamp = self._stamp()
         self.proxies = list(config.section('runtime').get('worker_proxies', []))
+        self.ahead = config.section('runtime').get('lookahead', LOOKAHEAD)
         self.lock = threading.Lock()
 
     def _stamp(self):
@@ -71,22 +73,36 @@ class LiveProxies:
         except OSError:
             return None
 
+    def _refresh(self):
+        stamp = self._stamp()
+        if stamp == self.stamp:
+            return
+        self.stamp = stamp
+        try:
+            import tomllib
+            runtime = tomllib.loads(self.path.read_text(encoding='utf-8')).get('runtime', {})
+        except (OSError, ValueError):
+            return
+        proxies = runtime.get('worker_proxies', [])
+        if (isinstance(proxies, list) and len(proxies) <= MAX_WORKERS
+                and all(isinstance(p, str) and (not p.strip() or p.strip().lower().startswith(PROXY_SCHEMES))
+                        for p in proxies)):
+            self.proxies = proxies
+        ahead = runtime.get('lookahead', LOOKAHEAD)
+        if type(ahead) is int and 1 <= ahead <= MAX_LOOKAHEAD:
+            self.ahead = ahead
+
     def proxy(self, number):
         """Proxy URL of worker number (0 = the run itself), '' for a direct connection."""
         with self.lock:
-            stamp = self._stamp()
-            if stamp != self.stamp:
-                self.stamp = stamp
-                try:
-                    import tomllib
-                    proxies = tomllib.loads(self.path.read_text(encoding='utf-8')).get('runtime', {}).get('worker_proxies', [])
-                except (OSError, ValueError):
-                    proxies = None
-                if (isinstance(proxies, list) and len(proxies) <= MAX_WORKERS
-                        and all(isinstance(p, str) and (not p.strip() or p.strip().lower().startswith(PROXY_SCHEMES))
-                                for p in proxies)):
-                    self.proxies = proxies
+            self._refresh()
             return self.proxies[number].strip() if number < len(self.proxies) else ''
+
+    def lookahead(self):
+        """How many words helpers may look up ahead of the run."""
+        with self.lock:
+            self._refresh()
+            return self.ahead
 
 
 def requested_workers(default):
@@ -245,8 +261,9 @@ class Prefetcher:
             return event
 
     def _next(self):
+        ahead = self.live.lookahead()
         with self.lock:
-            for index in range(self.position + 1, min(len(self.items), self.position + 1 + LOOKAHEAD)):
+            for index in range(self.position + 1, min(len(self.items), self.position + 1 + ahead)):
                 if index not in self.claimed:
                     self.claimed[index] = threading.Event()
                     return index, self.claimed[index]
@@ -258,6 +275,7 @@ class Prefetcher:
         try:
             context = apply_proxy(self.factory(self.config), proxy)
             context.stop_event = self.stopping  # A wait after HTTP 429 ends when the run does.
+            context.worker_label = f'worker {number + 1} ({shown_proxy(proxy)})'
             self.log(f'  Worker {number + 1} started ({shown_proxy(proxy)})', flush=True)
             while not self.stopping.is_set():
                 with self.lock:
@@ -268,6 +286,7 @@ class Prefetcher:
                 proxy = self.live.proxy(number)
                 if proxy != context.proxy:  # Saved in the settings GUI during the run.
                     switch_proxy(context, proxy)
+                    context.worker_label = f'worker {number + 1} ({shown_proxy(proxy)})'
                     self.log(f'  Worker {number + 1}: new connection ({shown_proxy(proxy)})', flush=True)
                 if self.health.resting(number):
                     self.stopping.wait(2)
