@@ -154,6 +154,7 @@ class ServerTests(unittest.TestCase):
         self.path = Path(self.temp.name) / 'config.toml'
         self.path.write_bytes((ROOT / 'config.toml').read_bytes())
         self.server, self.app = create_server(self.path, ROOT / 'main.py')
+        self.app.look_file = Path(self.temp.name) / 'Cache' / 'gui.json'
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -174,6 +175,36 @@ class ServerTests(unittest.TestCase):
         data = response.read()
         connection.close()
         return response.status, data
+
+    def test_the_look_is_kept_for_the_next_start(self):
+        self.assertNotIn(b'data-saved', self.request('GET', '/')[1])
+        self.assertEqual(self.request('POST', '/api/look', {'theme': 'classic'})[0], 200)
+        self.assertEqual(self.request('POST', '/api/look', {'mode': 'dark', 'lang': 'fa'})[0], 200)
+        server, app = create_server(self.path, ROOT / 'main.py')  # A new start: another port, another token.
+        server.server_close()
+        app.look_file = self.app.look_file
+        self.assertEqual(app.look(), {'theme': 'classic', 'mode': 'dark', 'lang': 'fa'})
+        self.assertIn(b'<html data-saved-theme="classic" data-saved-mode="dark" data-saved-lang="fa" ',
+                      self.request('GET', '/')[1])
+
+    def test_quick_look_changes_are_all_kept(self):
+        wanted = {'theme': 'classic', 'mode': 'light', 'log': 'open', 'lang': 'fa'}
+        for _ in range(10):
+            self.app.save_look({'theme': 'calm', 'mode': 'dark', 'log': 'closed', 'lang': 'en'})
+            threads = [threading.Thread(target=self.app.save_look, args=({key: value},)) for key, value in wanted.items()]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(self.app.look(), wanted)
+
+    def test_the_look_takes_known_values_only(self):
+        for body in ({'theme': '"><script>'}, {'other': 'x'}, {'mode': 'dark\n'}):
+            self.assertEqual(self.request('POST', '/api/look', body)[0], 400)
+        self.assertEqual(self.request('POST', '/api/look', {'theme': 'calm'}, token=False)[0], 403)
+        self.app.look_file.parent.mkdir(exist_ok=True)
+        self.app.look_file.write_text('{"theme": "<b>", "mode": "light"}', encoding='utf-8')
+        self.assertEqual(self.app.look(), {'mode': 'light'})
 
     def test_persian_font_is_served_from_the_fonts_folder_only(self):
         status, data = self.request('GET', '/fonts/Vazirmatn.ttf', token=False)

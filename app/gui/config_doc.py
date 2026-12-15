@@ -55,7 +55,7 @@ CHOICES = {
     'audio.english_accent': ('select', ['us', 'uk']),
     'output.formats': ('ordered', ['xlsx', 'csv', 'apkg', 'html', 'json', 'report']),
 }
-FILE_FIELDS = {'input.file': ('.xlsx', '.xlsm', '.xls'), 'style.file': ('.css',)}
+FILE_FIELDS = {'input.file': ('.xlsx', '.xlsm', '.xls', '.txt'), 'style.file': ('.css',)}
 LONG_TEXT = {'info.text'}
 # Settings that take a name or a zero-based number (sheet name or index, column header or index).
 NAME_OR_INDEX = {'input.sheet', 'input.word_column'}
@@ -148,9 +148,25 @@ def _groups(table, path):
 ADDED_SETTINGS = (
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
 )
+# Whole sections newer than some config.toml files, added after the named one: (section, key, after, lines).
+ADDED_TABLES = (
+    ('cards', 'reverse', 'listen', '''[cards.reverse]                # Word = the meaning ("to read"), Answer = the word ("lese"), looked up like a normal word
+title = "Recall practice"
+instruction = "What is this in {answer_language}?"
+tag = "reverse"
+audio = true                   # Pronunciation on the back only
+'''),
+)
 
 
 def _with_added(doc):
+    for section, key, after, lines in ADDED_TABLES:
+        tables = doc.get(section)
+        if isinstance(tables, Table) and key not in tables and isinstance(tables.get(after), Table):
+            tail = _detach_tail(tables[after])
+            tables[after].value.body.append((None, tomlkit.nl()))
+            tables.add(key, tomlkit.parse(lines)[section][key])
+            tables[key].value.body.extend(tail or [(None, tomlkit.nl())])
     for section, key, default, comment in ADDED_SETTINGS:
         table = doc.get(section)
         if isinstance(table, Table) and key not in table:

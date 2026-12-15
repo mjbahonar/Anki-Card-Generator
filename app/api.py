@@ -118,7 +118,7 @@ def enabled_sources(config):
 
 
 def read_input_words(config):
-    """Vocabulary words (blank/normal type) from the configured Excel workbook."""
+    """Vocabulary words (blank/normal type) from the configured Excel workbook or text file."""
     from app.exercises import read_records
     return [record['Words'] for record in read_records(config)[0] if record['Kind'] == 'normal']
 

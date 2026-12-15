@@ -630,7 +630,7 @@ class ExerciseTests(unittest.TestCase):
         self.assertEqual([worksheet.cell(1, i).value for i in range(1, 6)], ['Word', 'Type', 'Tag', 'Answer', 'Meaning'])
         self.assertFalse(any(worksheet.cell(row, column).value is not None
                              for row in range(2, worksheet.max_row + 1) for column in range(1, 6)))
-        for i, kind in enumerate(('normal', 'type', 'sentence', 'gap', 'listen'), 2):
+        for i, kind in enumerate(('normal', 'type', 'sentence', 'gap', 'listen', 'reverse'), 2):
             for column, value in enumerate(('Jeg [...] her.' if kind == 'gap' else 'word', kind, 'sample',
                                             'bor' if kind == 'gap' else 'answer', 'personal meaning'), 1):
                 worksheet.cell(i, column).value = value
@@ -640,7 +640,7 @@ class ExerciseTests(unittest.TestCase):
         self.config.section('input').update(file=str(sample), header=True, sheet=0, word_column=0)
         records, skipped = read_records(self.config)
         self.assertFalse(skipped)
-        self.assertEqual([r['Kind'] for r in records], ['normal', 'type', 'sentence', 'gap', 'listen'])
+        self.assertEqual([r['Kind'] for r in records], ['normal', 'type', 'sentence', 'gap', 'listen', 'reverse'])
         self.assertTrue(all(r['Meaning'] == 'personal meaning' for r in records))
         with ZipFile(template) as archive:
             self.assertIn(b'Sheet2!$A$1:$A$8', archive.read('xl/worksheets/sheet1.xml'))

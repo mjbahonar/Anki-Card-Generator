@@ -3,7 +3,7 @@
 
 const $ = (selector) => document.querySelector(selector);
 const state = {
-  token: '', lang: localStorage.getItem('gui.lang') || 'en', strings: {}, info: null,
+  token: '', lang: document.documentElement.dataset.savedLang || localStorage.getItem('gui.lang') || 'en', strings: {}, info: null,
   schema: null, fields: new Map(), baseline: new Map(), values: new Map(), invalid: new Set(),
   order: [], baseOrder: [], decks: [], baseDecks: [], tab: localStorage.getItem('gui.tab') || 'languages', open: new Set(),
   job: { running: false }, logNext: 0, poller: null, busy: false,
@@ -188,6 +188,9 @@ async function load(keepBanner = false) {
   $('#config-path').textContent = info.config_path;
 
   renderLanguagePicker(info.languages);
+  renderLookButtons();
+  $('#log').dataset.empty = t('log.empty');
+  if (look.theme === 'calm' && look.logOpen) showLog(true);
   $('#language-picker').hidden = info.languages.length < 2;
 
   state.schema = info.schema;
@@ -240,6 +243,7 @@ async function chooseLanguage(code) {
   if (dirtyCount() && !(await confirmBox(t('confirm.reload')))) return;
   state.lang = code;
   localStorage.setItem('gui.lang', state.lang);
+  look.onSave('lang', state.lang);
   await load();
 }
 
@@ -269,11 +273,13 @@ function renderPage() {
   $('#page-desc').textContent = t('tab.' + tab.id + '.desc', {}, '');
   const page = $('#page');
   document.querySelector('.content')?.classList.toggle('content-wide', tab.id === 'dictionary');
+  // The calm theme shows the run log beside the settings; these two pages use the whole width themselves.
+  document.body.dataset.page = tab.id === 'dictionary' || tab.id === 'database' ? tab.id : 'settings';
   if (tab.id === 'dictionaries') page.replaceChildren(renderSources(tab));
   else if (tab.id === 'database') page.replaceChildren(renderDatabase());
   else if (tab.id === 'dictionary') page.replaceChildren(renderDictionary());
   else page.replaceChildren(...tab.groups.map(renderGroup),
-    ...(tab.id === 'input' ? [renderTemplateCard()] : tab.id === 'advanced' ? [renderTelegram(), renderSettingsFile()] : []));
+    ...(tab.id === 'input' ? [renderTemplateCard()] : tab.id === 'appearance' ? [renderLook()] : tab.id === 'advanced' ? [renderTelegram(), renderSettingsFile()] : []));
 }
 
 function renderGroup(group) {
@@ -373,6 +379,7 @@ function fileControl(field, id, value) {
     datalist.replaceChildren(...list.map((s) => el('option', { value: s })));
     status.className = 'file-status ' + (files.exists ? 'ok' : 'bad');
     status.textContent = files.exists ? t('file.found') : t('file.missing');
+    if (files.exists && kind === 'input' && /\.txt$/i.test(input.value.trim())) status.textContent += ' · ' + t('file.text_note');
   };
   const check = async () => {
     try { fill(await api('GET', '/api/files?check=' + encodeURIComponent(input.value))); } catch (e) { status.textContent = e.error; }
@@ -677,6 +684,69 @@ function renderDecks(group) {
       others.map(renderField)));
 }
 
+// ---------------------------------------------------------------- look of this window (theme.js)
+const LOOK_ICONS = {
+  theme: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="11" cy="7.200" r="1"/><circle cx="15.800" cy="8.300" r="1"/>',
+  auto: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17M12 8l5.500-2.500M12 12.500l8-1.500M12 17l6-1.500"/>',
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>',
+  dark: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
+};
+const nextOf = (list, value) => list[(list.indexOf(value) + 1) % list.length];
+function renderLookButtons() {
+  const button = (name, icon, options) => {
+    const value = t(`look.${name}.${look[name]}`);
+    const title = `${t('look.' + name)}: ${value}`;
+    return el('button', { type: 'button', class: 'look-btn', title, 'aria-label': title,
+      onclick: () => { look.set(name, nextOf(options, look[name])); $(`#look-buttons .look-btn[data-look="${name}"]`)?.focus(); },
+      'data-look': name }, el('span', { html: `<svg viewBox="0 0 24 24" aria-hidden="true">${LOOK_ICONS[icon]}</svg>`, style: 'display:contents' }),
+    el('span', { text: value }));
+  };
+  $('#look-buttons').replaceChildren(button('theme', 'theme', look.THEMES), button('mode', look.mode, look.MODES));
+}
+
+function renderLook() {
+  const row = (name, options) => el('div', { class: 'field' },
+    el('div', { class: 'field-label' }, el('label', { for: 'look-' + name, text: t('look.' + name) })),
+    el('div', { class: 'field-control' }, el('select', { id: 'look-' + name, onchange: (e) => look.set(name, e.target.value) },
+      options.map((value) => el('option', { value, text: t(`look.${name}.${value}`), selected: value === look[name] })))),
+    el('div', { class: 'field-help', text: t(`look.${name}_help`) }));
+  return el('div', { class: 'card look-card' },
+    el('div', { class: 'card-head' }, el('h2', { text: t('look.title') })),
+    el('div', { class: 'card-body' }, row('theme', look.THEMES), row('mode', look.MODES)));
+}
+look.onSave = (name, value) => api('POST', '/api/look', { [name]: value }).catch((error) => banner('error', error.error));
+look.onChange(() => {
+  if (!state.info) return;
+  renderLookButtons();
+  for (const name of ['theme', 'mode']) { const select = $('#look-' + name); if (select) select.value = look[name]; }
+  updateFolds();
+});
+
+// Calm theme: a click on a section's title folds it. Folded sections are remembered for this browser session.
+const folded = new Set(JSON.parse(sessionStorage.getItem('gui.folded') || '[]'));
+const foldKey = (head) => state.tab + ':' + (head.querySelector('h2')?.textContent || '');
+function updateFolds() {
+  const calm = look.theme === 'calm';
+  document.querySelectorAll('#page .card > .card-head').forEach((head) => {
+    const title = head.querySelector('h2');
+    if (!title) return;
+    const shut = calm && folded.has(foldKey(head));
+    head.parentElement.classList.toggle('folded', shut);
+    for (const [name, value] of [['role', 'button'], ['tabindex', '0'], ['aria-expanded', String(!shut)]]) {
+      if (calm) title.setAttribute(name, value); else title.removeAttribute(name);
+    }
+  });
+}
+function toggleFold(event) {
+  if (look.theme !== 'calm') return;
+  const head = event.target.closest('#page .card > .card-head');
+  if (!head || event.target.closest('button, a, input, select, label')) return;
+  const key = foldKey(head);
+  if (!folded.delete(key)) folded.add(key);
+  sessionStorage.setItem('gui.folded', JSON.stringify([...folded]));
+  updateFolds();
+}
+
 // ---------------------------------------------------------------- extra cards
 function renderTemplateCard() {
   const button = el('button', { class: 'btn', text: t('template.download'), onclick: async () => {
@@ -824,8 +894,8 @@ const PAPER_CSS = `:host { display: block; }
   .lexin-form-play:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .lexin-form-play:active { transform: scale(.94); }
   .lexin-form-play.playing { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  .gt-container { background: var(--panel) !important; max-width: none !important; margin: 0 0 16px !important; padding: 18px 22px !important;
-    border: 1px solid var(--line) !important; border-radius: 18px !important; box-shadow: var(--shadow) !important; }
+  .gt-container { background: var(--panel) !important; max-width: none !important; margin: 0 0 16px !important; padding: var(--sheet-padding, 18px 22px) !important;
+    border: var(--sheet-border, 1px solid var(--line)) !important; border-radius: var(--sheet-radius, 18px) !important; box-shadow: var(--shadow) !important; }
   .gt-container:last-child { margin-bottom: 0 !important; }
   .lexin-form-note { margin-top: 6px !important; }
   img { max-width: 100%; height: auto; }
@@ -835,7 +905,7 @@ const PAPER_CSS = `:host { display: block; }
   .lexin-content dd[lang]:not([lang="nb"]):not([lang="nn"]) { color: var(--muted); }
   .lexin-content dd[lang]:not([lang="nb"]):not([lang="nn"]) b { color: var(--text); font-size: 1.08em; }
   .lexin-content dd[lang="fa"] { font-family: "Vazirmatn", "Segoe UI", system-ui, sans-serif; font-size: 1.05em; text-align: start; }
-  .lexin-content .grunnform { font-size: 1.35em; font-weight: 750; color: var(--accent); font-family: Georgia, "Times New Roman", serif; }
+  .lexin-content .grunnform { font-size: 1.35em; font-weight: 750; color: var(--accent); font-family: var(--word-font, Georgia, "Times New Roman", serif); }
   .lexin-content .pronunciation { color: var(--muted); margin-inline-start: 6px; }
   .lexin-content hr { border-top-color: var(--line) !important; opacity: .8; }
   /* Inflection tables: rounded, quiet headers, each form a chip with its own play button. */
@@ -868,9 +938,8 @@ const PAPER_CSS = `:host { display: block; }
     .lexin-content th, .lexin-content td { padding: 6px 8px !important; }
   }`;
 let dictPlayer = null;
-const DARK = matchMedia('(prefers-color-scheme: dark)');
-DARK.addEventListener('change', () => document.querySelectorAll('.dict-paper').forEach((paper) =>
-  paper.shadowRoot?.querySelector('.dict-sheet')?.classList.toggle('nightMode', DARK.matches)));
+look.onChange(() => document.querySelectorAll('.dict-paper').forEach((paper) =>
+  paper.shadowRoot?.querySelector('.dict-sheet')?.classList.toggle('nightMode', look.dark)));
 
 // db: a database's name, for a card from another database (full-text search); the open one otherwise.
 const mediaUrl = (name, db) => '/media/' + encodeURIComponent(name) + (db ? '?db=' + encodeURIComponent(db) : '');
@@ -975,7 +1044,7 @@ function resultSheet(html, css, rtl, word, db, terms) {
   const style = document.createElement('style');
   style.textContent = (css || '') + PAPER_CSS;
   // The card style's own night mode (as in AnkiDroid) follows the page's light/dark theme.
-  const sheet = el('div', { class: 'dict-sheet' + (DARK.matches ? ' nightMode' : '') });
+  const sheet = el('div', { class: 'dict-sheet' + (look.dark ? ' nightMode' : '') });
   sheet.append(content);
   root.append(style, sheet);
   root.addEventListener('click', (e) => {
@@ -1903,7 +1972,8 @@ async function start(kind, extra = {}) {
     state.job = job;
     state.logNext = 0;
     $('#log').textContent = '';
-    showLog(true);
+    // Calm: the bar at the bottom shows the progress; the log opens by itself only for Check and for errors (poll).
+    showLog(look.theme === 'classic' || look.logOpen || kind === 'check');
     refreshChrome();
     poll();
   } catch (error) {
@@ -1925,8 +1995,11 @@ function appendLog(lines) {
     else if (trimmed.startsWith('!') || trimmed.startsWith('»') || trimmed.startsWith('WARN')) cls = 'warn';
     else if (/^(OK|EMPTY)\b/.test(trimmed) || /^Status: COMPLETED$/.test(trimmed) || trimmed.startsWith('Saved:') || trimmed.startsWith('Configuration OK') || trimmed.startsWith('Removed ')) cls = 'ok';
     else if (/^(FAIL|FAILED|SKIP|Cannot|Run failed|Run stopped|Traceback)\b/.test(trimmed) || /^\w+(Error|Exception):/.test(trimmed)) cls = 'bad';
-    else if (/^=+$/.test(trimmed)) cls = 'dim';
-    log.append(cls ? el('span', { class: cls, text: line }) : line, '\n');
+    else if (/^=+$/.test(trimmed)) cls = /^=+$/.test(trimmed) ? 'dim rule' : 'dim';
+    // "Saved: <path>" shows the file name; the whole path is in its tooltip.
+    const file = trimmed.match(/^Saved: .*[\\/]([^\\/]+)$/);
+    log.append(file ? el('span', { class: cls, text: 'Saved: ' + file[1], title: trimmed.slice(7) })
+      : cls ? el('span', { class: cls, text: line }) : line, '\n');
   }
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
@@ -1943,6 +2016,7 @@ async function poll() {
     refreshChrome();
     if (job.running) { state.poller = setTimeout(poll, 500); return; }
     state.poller = null;
+    if (job.kind && job.returncode) showLog(true);
     if (state.tab === 'database') renderPage();
   } catch (error) {
     state.poller = setTimeout(poll, 2000);
@@ -1952,6 +2026,8 @@ async function poll() {
 
 function showLog(show) {
   $('#log-panel').hidden = !show;
+  document.body.classList.toggle('log-open', show);
+  $('#toggle-log').setAttribute('aria-expanded', String(show));
 }
 
 function takeToken() {
@@ -1992,8 +2068,13 @@ async function boot() {
     try { await api('POST', '/api/skip', {}); } catch (e) { banner('error', e.error); }
     poll();
   });
-  $('#toggle-log').addEventListener('click', () => showLog($('#log-panel').hidden));
-  $('#close-log').addEventListener('click', () => showLog(false));
+  $('#page').addEventListener('click', toggleFold);
+  $('#page').addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card-head > h2[role="button"]')) { e.preventDefault(); toggleFold(e); }
+  });
+  new MutationObserver(updateFolds).observe($('#page'), { childList: true, subtree: true });  // Cards drawn later, too.
+  $('#toggle-log').addEventListener('click', () => { const show = $('#log-panel').hidden; look.keepLog(show); showLog(show); });
+  $('#close-log').addEventListener('click', () => { look.keepLog(false); showLog(false); });
   $('#clear-log').addEventListener('click', () => { $('#log').textContent = ''; });
   $('#open-output').addEventListener('click', () => api('POST', '/api/open', { what: 'output' }).catch((e) => banner('error', e.error)));
   $('#language-button').addEventListener('click', () => toggleLanguageMenu());

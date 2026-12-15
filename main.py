@@ -17,7 +17,8 @@ from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
 from app.parallel import connection_error, word_pause
 from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note, source_label
-from app.exercises import read_records, options, language_settings, exercise_audio, render_exercise, direction, complete_gap
+from app.exercises import (LOOKUP_KINDS, complete_gap, direction, exercise_audio, language_settings, lookup_word, options,
+                           read_records, render_exercise)
 from app.anki_exporter import write_import_csv
 from app import __version__ as VERSION
 
@@ -184,6 +185,8 @@ def retry_refused(retry_later, config, context, report, stop):
             context.issue(word, name, exc)
         if content:
             row[name] = content
+            if row.get('Kind') == 'reverse':  # Its back is one field: make it again with this part.
+                render_exercise(row, config)
             context.errors[:] = [e for e in context.errors if not (e['word'] == word and e['source'] == name)]
             report.counts[name]['FAIL'] -= 1
             report.counts[name]['OK'] += 1
@@ -232,7 +235,7 @@ def language_mismatch(config, records):
     "no"). '' when a dictionary fits, none is enabled, or there are only exercise rows."""
     language = config.section('language')['source']
     requested = [name for name, options in config.section('sources').items() if options['enabled']]
-    if display_sources(config) or not requested or not any(r['Kind'] == 'normal' for r in records):
+    if display_sources(config) or not requested or not any(r['Kind'] in LOOKUP_KINDS for r in records):
         return ''
     needs = ', '.join(f'{name} needs {"/".join(SOURCE_SPECS[name].languages)}' for name in requested)
     return (f'No enabled dictionary works with language.source = "{language}" ({needs}). Change language.source '
@@ -247,7 +250,7 @@ def run(config, context_factory=SourceContext, database_only=False):
     mismatch = language_mismatch(config, records)
     if mismatch:
         raise ConfigError(mismatch)
-    words, active = [record['Words'] for record in records], display_sources(config)
+    words, active = [lookup_word(record) for record in records], display_sources(config)
     for skipped_row in input_skips:
         print(f"SKIP Excel row {skipped_row['row']}: {skipped_row['message']}", flush=True)
     requested = [name for name, options in config.section('sources').items() if options['enabled']]
@@ -295,7 +298,7 @@ def run(config, context_factory=SourceContext, database_only=False):
     interrupted = False
     fatal = False
     prefetcher = None
-    normal = [(number, record['Words']) for number, record in enumerate(records, 1) if record['Kind'] == 'normal']
+    normal = [(number, lookup_word(record)) for number, record in enumerate(records, 1) if record['Kind'] in LOOKUP_KINDS]
     position = {number: index for index, (number, _) in enumerate(normal)}
     if config.data.get('dictionary_cache', {}).get('enabled', True) and normal and active:
         def prefetch(helper, number, word):
@@ -316,7 +319,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                 if not content and failed and not helper.lookup_failed:
                     helper.lookup_failed = failed[0]['message'] or 'failed'
                 fresh = fresh or not (getattr(helper, 'last_cache_hit', False) or getattr(helper, 'last_offline', False))
-            if found and config.section('audio')['enabled'] and options(config, 'normal')['audio']:
+            if found and config.section('audio')['enabled'] and options(config, records[number - 1]['Kind'])['audio']:
                 # The headword recording too, so the run finds it in the Audio folder and needs no pause.
                 downloads = getattr(helper, 'audio_downloads', 0)
                 with helper.source_budget():
@@ -332,23 +335,24 @@ def run(config, context_factory=SourceContext, database_only=False):
             for number, record in enumerate(records, 1):
                 stop.check()
                 stop.skip_done()  # A Skip that came after the previous word finished has nothing left to skip.
-                word = record['Words']
+                word = lookup_word(record)  # For a reverse card the word in Answer; its front asks the meaning.
                 if prefetcher is not None:
                     prefetcher.resize(requested_workers(prefetcher.count))  # The GUI can change it during the run.
                 proxy = live_proxies.proxy(0)
                 if proxy != getattr(context, 'proxy', ''):
                     switch_proxy(context, proxy)
                     print(f'  Worker 1: new connection ({shown_proxy(proxy)})', flush=True)
-                print(f'\n[{number}/{len(words)}] {word}', flush=True)
+                print(f'\n[{number}/{len(words)}] {word}' + (f'  (reverse: {record["Words"]})' if record['Kind'] == 'reverse' else ''),
+                      flush=True)
                 report.word(number, word, record['Kind'])
                 errors_before, rows_before = len(context.errors), len(rows)
                 try:
                     row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
-                    if row['Kind'] != 'normal' and database_only:
+                    if row['Kind'] not in LOOKUP_KINDS and database_only:
                         line('»', 'Skipped', f'{row["Kind"]} exercise: nothing to look up (database only)')
                         report.skip('Exercise row (database only)')
                         continue
-                    if row['Kind'] != 'normal':
+                    if row['Kind'] not in LOOKUP_KINDS:
                         previous = len(context.errors)
                         row['Sound'] = ''
                         if config.section('audio')['enabled'] and options(config, row['Kind'])['audio']:
@@ -440,7 +444,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                         try:
                             with context.source_budget():
                                 row['Sound'] = (select_audio(word, number, context, spoken=front_word(word, config))
-                                                if options(config, 'normal')['audio'] else '')
+                                                if options(config, row['Kind'])['audio'] else '')
                         except Exception as exc:
                             context.issue(word, 'audio', exc)
                             row['Sound'] = ''
@@ -449,12 +453,14 @@ def run(config, context_factory=SourceContext, database_only=False):
                     warnings = context.errors[previous:]
                     if not left_out:  # A word left out needs no recording; its last line says why.
                         warnings = audio_line(row['Sound'], warnings, config.section('audio')['enabled']
-                                              and options(config, 'normal')['audio'])
+                                              and options(config, row['Kind'])['audio'])
                     for issue in warnings:
                         note(issue)
                     row['FrontField'] = f'<span dir="{direction(config.section("language")["source"])}">' + html.escape(front_word(word, config)) + '</span>' + (' ' + row['Sound'] if row['Sound'] else '')
                     normal_options = options(config, 'normal')
-                    if normal_options['title'] or normal_options['instruction']:
+                    if row['Kind'] == 'reverse':
+                        render_exercise(row, config)
+                    elif normal_options['title'] or normal_options['instruction']:
                         qlang, alang = language_settings(config)
                         from app.exercises import language_name
                         hint = normal_options['instruction'].format(question_language=language_name(config, qlang), answer_language=language_name(config, alang))
@@ -505,6 +511,8 @@ def run(config, context_factory=SourceContext, database_only=False):
             context.issue('', 'cleanup', exc)
     for row in rows:
         row.setdefault('Sound', '')
+        if row['Kind'] == 'reverse' and 'Identity' not in row:  # Stopped during this word's lookups.
+            render_exercise(row, config)
         row.setdefault('FrontField', html.escape(row['Words']))
     if not rows:
         if context.errors:

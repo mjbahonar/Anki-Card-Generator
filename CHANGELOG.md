@@ -1,5 +1,15 @@
 # Release notes
 
+## v5.24.0 — 2026-12-15
+
+- **Text file input**: `input.file` can be a `.txt` file with one word per line and nothing else. Types, tags and answers still need a workbook.
+- **New card type `reverse`**: the front shows the meaning (*to read*) and asks for the word; the back shows the word in Answer (*lese*) with its pronunciation and dictionary cards. New `[cards.reverse]` section (optional in existing settings files) and a fifth additive Anki model at the end of the range starting at `practice.model_id_base`; existing models, fields and notes do not change.
+- **Calm theme for the settings window**, now the default, and a switch to the classic one; both have light, dark and like-Windows modes. The run log is a narrow column at the side that can be closed, sections fold, and the navigation moves to the bottom in narrow windows. Cards look the same as before.
+- **The window opens as you left it**: theme, light/dark, log column and interface language are kept in `Cache/gui.json`, so they no longer depend on the browser or the port.
+- Run log: `Saved:` lines show the file name (the whole path is in the tooltip).
+- Known limitation: dictionary content keeps its own card colours inside the calm theme.
+- Tested: 453 unit tests, `--check`, flash-cards' 58 tests; live runs from a three-word text file and from two reverse cards (checked in the HTML preview, not in Anki itself); the window checked in both themes, light and dark, English and Persian, wide and narrow, and after a restart on another port.
+
 ## v5.23.0 — 2026-12-15
 
 - **Recordings live inside the database**: every recording a run uses is also kept in the dictionary database (new table `sound_files`; the same bytes are stored once), so the `.sqlite3` file alone holds its sounds. A file missing from `Audio/<database>` is written back when a card or deck needs it. `python main.py --pack-audio` puts the recordings already in the audio folders into their databases; the folders are left as they are.

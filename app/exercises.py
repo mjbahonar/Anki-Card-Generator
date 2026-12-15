@@ -1,12 +1,14 @@
 """Excel exercise records and language-aware presentation, separate from vocabulary."""
 import hashlib
 import html
+from pathlib import Path
 import re
 from string import Formatter
 
 from app.lexin_scraper import audio_filename, normalize_headword
 
-KINDS = ('normal', 'type', 'sentence', 'gap', 'listen')
+KINDS = ('normal', 'type', 'sentence', 'gap', 'listen', 'reverse')  # Order fixes the Anki model IDs: only append.
+LOOKUP_KINDS = ('normal', 'reverse')  # Looked up in the dictionaries; the others are exercises.
 EXERCISE_FIELDS = ['ID', 'Question', 'Answer', 'Front', 'Back', 'Sound', 'Info']
 GAP_MARKER = re.compile(r'\[(?:…|\.\.\.)\]')
 
@@ -42,7 +44,13 @@ DEFAULTS = {
     'sentence': dict(title='Speaking practice', instruction='Say this sentence in {answer_language}.', audio=True, tag='sentence'),
     'gap': dict(title='Fill in the blank', instruction='Complete the sentence in {answer_language}.', audio=True, tag='gap'),
     'listen': dict(title='Listening practice', instruction='Listen and repeat in {answer_language}.', audio=True, tag='listen'),
+    'reverse': dict(title='Recall practice', instruction='What is this in {answer_language}?', audio=True, tag='reverse'),
 }
+
+
+def lookup_word(record):
+    """The word the dictionaries are asked for: a reverse card's word is in Answer, its meaning in Words."""
+    return record['Answer'] if record['Kind'] == 'reverse' else record['Words']
 
 
 def options(config, kind):
@@ -53,6 +61,17 @@ def language_settings(config):
     settings = config.data.get('practice', {})
     return (settings.get('question_language', 'en').lower(),
             settings.get('answer_language', config.section('language')['source']).lower())
+
+
+def card_languages(config, kind):
+    """(question, answer) languages of an exercise card. A reverse card's answer comes from the dictionaries, so it is
+    in language.source; its question is in the other language of [practice]."""
+    question, answer = language_settings(config)
+    if kind != 'reverse':
+        return question, answer
+    source = config.section('language')['source'].lower()
+    same = lambda code: {'nb': 'no', 'nn': 'no'}.get(code, code) == {'nb': 'no', 'nn': 'no'}.get(source, source)
+    return (answer if same(question) else question), source
 
 
 def direction(language):
@@ -75,14 +94,15 @@ def validate_cards(data):
                 raise ConfigError(f'practice.{key} must be a language code')
             practice[key] = value.lower()
     base = practice.get('model_id_base', 1559328500)
-    if type(base) is not int or not 1 <= base <= 2**63 - 5 or data['anki']['model_id'] in range(base, base + 4):
-        raise ConfigError('practice.model_id_base must reserve four IDs separate from anki.model_id')
+    count = len(KINDS) - 1  # One model per card type but normal.
+    if type(base) is not int or not 1 <= base <= 2**63 - 1 - count or data['anki']['model_id'] in range(base, base + count):
+        raise ConfigError(f'practice.model_id_base must reserve {count} IDs separate from anki.model_id')
     names = practice.get('language_names', {})
     if not isinstance(names, dict) or any(not isinstance(v, str) or not v.strip() for v in names.values()):
         raise ConfigError('practice.language_names must map codes to names')
     cards = data.get('cards', {})
     if not isinstance(cards, dict) or set(cards) - set(KINDS):
-        raise ConfigError('cards supports normal, type, sentence, gap, listen')
+        raise ConfigError('cards supports ' + ', '.join(KINDS))
     for kind, settings in cards.items():
         allowed = {'title', 'instruction', 'audio', 'tag'} | ({'show_markers'} if kind == 'normal' else set())
         if not isinstance(settings, dict) or set(settings) - allowed:
@@ -103,10 +123,70 @@ def validate_cards(data):
             raise ConfigError(f'cards.{kind}.instruction: {exc}') from exc
 
 
+TEXT_SUFFIXES = ('.txt',)
+
+
+def is_text_input(config):
+    """input.file is a plain word list (one word per line), not a workbook."""
+    return Path(str(config.section('input')['file'])).suffix.lower() in TEXT_SUFFIXES
+
+
+def read_text_lines(path):
+    """Lines of a text file: UTF-8 (with or without BOM), UTF-16 with BOM (Notepad's "Unicode"), else Windows ANSI."""
+    data = Path(path).read_bytes()
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        text = data.decode('utf-16')
+    else:
+        try:
+            text = data.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            text = data.decode('cp1252', errors='replace')
+    return re.split(r'\r\n|\r|\n', text)
+
+
+def read_text_records(config):
+    """One word per line and nothing else: every line is a normal vocabulary card. No header, types, tags or answers
+    (a workbook has those). Sheet, header and column settings are not used; empty lines are passed over."""
+    from app.app_config import ConfigError
+    settings = config.section('input')
+    try:
+        lines = read_text_lines(config.resolve(settings['file']))
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError(f'Cannot read the text file: {exc}') from exc
+    first_row, last_row = settings.get('first_row', 0), settings.get('last_row', 0)
+    records, seen, last_line = [], set(), 0
+    for line, text in enumerate(lines, 1):
+        word = text.strip()
+        if not word:
+            continue
+        last_line = line
+        if line < first_row or (last_row and line > last_row):
+            continue
+        key = normalize_headword(word)
+        if settings['deduplicate'] and key in seen:
+            continue
+        seen.add(key)
+        records.append(dict(Words=word, Kind='normal', Answer='', Meaning='', Tags=[options(config, 'normal')['tag']],
+                            InputRow=line))
+        if settings['max_words'] and len(records) >= settings['max_words']:
+            break
+    if not records:
+        if last_line and (first_row or last_row):
+            raise ConfigError(f'No words in lines {first_row or 1}–{last_row or "end"} of the text file '
+                              f'(input.first_row/last_row); its last word is in line {last_line}')
+        raise ConfigError('The text file contains no words (write one word per line)')
+    if settings.get('order', 'excel') == 'random':
+        import random
+        random.shuffle(records)
+    return records, []
+
+
 def read_records(config):
     import pandas as pd
     from app.app_config import ConfigError
     settings = config.section('input')
+    if is_text_input(config):
+        return read_text_records(config)
     try:
         frame = pd.read_excel(config.resolve(settings['file']), sheet_name=settings['sheet'],
                               header=0 if settings['header'] else None)
@@ -137,10 +217,12 @@ def read_records(config):
         reason = ''
         if kind not in KINDS:
             reason = f'Unknown card type {kind!r}'
-        elif kind in ('type', 'sentence', 'gap') and not answer:
+        elif kind in ('type', 'sentence', 'gap', 'reverse') and not answer:
             reason = 'Required answer is blank'
         elif kind == 'type' and len(answer.splitlines()) != 1:
             reason = 'Typing comparison requires a single-line answer'
+        elif kind == 'reverse' and len(answer.splitlines()) != 1:
+            reason = 'A reverse card needs one word in Answer'
         elif kind == 'gap':
             try:
                 gap_answers(question, answer)
@@ -150,6 +232,8 @@ def read_records(config):
             skipped.append({'row': line, 'word': question, 'source': 'input', 'message': reason})
             continue
         key = (kind, normalize_headword(question), question_lang, answer_lang) if kind != 'normal' else (kind, normalize_headword(question))
+        if kind == 'reverse':  # One meaning can ask for several words (fast: rask, fort), each its own card.
+            key = (*key, normalize_headword(answer))
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
@@ -191,8 +275,9 @@ def read_records(config):
 
 
 def identity(row, config):
-    qlang, alang = language_settings(config)
-    content = '\0'.join((row['Kind'], qlang, alang, normalize_headword(row['Words'])))
+    qlang, alang = card_languages(config, row['Kind'])
+    content = '\0'.join((row['Kind'], qlang, alang, normalize_headword(row['Words']),
+                         *([normalize_headword(row['Answer'])] if row['Kind'] == 'reverse' else [])))
     return hashlib.sha256(content.encode('utf-8')).hexdigest()
 
 
@@ -243,10 +328,10 @@ def exercise_audio(text, language, ctx):
 def render_exercise(row, config):
     kind = row['Kind']
     settings = options(config, kind)
-    qlang, alang = language_settings(config)
+    qlang, alang = card_languages(config, kind)
     qname, aname = language_name(config, qlang), language_name(config, alang)
     instruction = settings['instruction'].format(question_language=qname, answer_language=aname)
-    label = f'{qname} → {aname}' if kind in ('type', 'sentence') else aname
+    label = f'{qname} → {aname}' if kind in ('type', 'sentence', 'reverse') else aname
     from app.excel_formatting import formatted_question
     question = formatted_question(row)
     if kind == 'gap':
@@ -258,7 +343,7 @@ def render_exercise(row, config):
                     f'dir="{direction(alang)}" lang="{alang}" autocomplete="off" '
                     'autocapitalize="off" spellcheck="false" placeholder="…">')
         question = formatted_question(row, input_box)
-    lang = qlang if kind in ('type', 'sentence') else alang
+    lang = qlang if kind in ('type', 'sentence', 'reverse') else alang
     header = ('<div class="gt-container exercise-container" dir="ltr">'
               f'<div class="gt-title">{html.escape(settings["title"])}</div>'
               f'<div class="exercise-language">{html.escape(label)}</div><hr class="gt-separator">'
@@ -287,6 +372,9 @@ def render_exercise(row, config):
     # FrontSide does not replay front audio on the back; repeat it explicitly.
     back += '<div class="exercise-audio">' + row.get('Sound', '') + '</div></div>'
     row['BackField'] = meaning_html(row, config) + back
+    if kind == 'reverse':  # The word and its recording first, then its dictionary card as on a normal card's back.
+        from app.anki_exporter import display_sources
+        row['BackField'] = back + meaning_html(row, config) + ''.join(str(row.get(name, '') or '') for name in display_sources(config))
     row['Identity'] = identity(row, config)
     row['AnswerDirection'] = direction(alang)
     return row

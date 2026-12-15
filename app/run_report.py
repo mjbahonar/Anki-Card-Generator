@@ -27,10 +27,11 @@ def form_base(content):
 
 def word_outcomes(words, rows, sources):
     """Per word and dictionary: found / form / not_found / empty / failed, plus cache and audio."""
-    normal_rows = iter(row for row in rows if row.get('Kind', 'normal') == 'normal')
+    from app.exercises import LOOKUP_KINDS
+    normal_rows = iter(row for row in rows if row.get('Kind', 'normal') in LOOKUP_KINDS)
     outcomes = []
     for record in words:
-        row = next(normal_rows, {}) if record['kind'] == 'normal' else {}
+        row = next(normal_rows, {}) if record['kind'] in LOOKUP_KINDS else {}
         cells = {}
         for name in sources:
             result = record['sources'].get(name)
@@ -50,7 +51,8 @@ def word_outcomes(words, rows, sources):
 
 
 def summarize(outcomes, sources, input_skips, errors):
-    normal = [o for o in outcomes if o['kind'] == 'normal']
+    from app.exercises import LOOKUP_KINDS
+    normal = [o for o in outcomes if o['kind'] in LOOKUP_KINDS]
     found = [o for o in normal if any(c['state'] in ('found', 'form') for c in o['cells'].values())]
     per_source = {}
     for name in sources:
@@ -145,6 +147,8 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
         pass
     inp = section('input')
     first, last = inp.get('first_row', 0), inp.get('last_row', 0)
+    from app.exercises import is_text_input
+    sheet = '' if is_text_input(config) else f"sheet {inp['sheet']} · "
     rows_text = 'all rows' if not first and not last else f'rows {first or 1}–{last or "end"}'
     minutes, seconds = divmod(int(elapsed or 0), 60)
     duration = f'{minutes} min {seconds:02d} s' if minutes else f'{seconds} s'
@@ -179,7 +183,7 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
                     f'{" · %d cached" % stats["cached"] if stats["cached"] else ""}</div></div>')
 
     meta = [
-        ('Workbook', f"{Path(str(inp['file'])).name} · sheet {inp['sheet']} · {rows_text}"),
+        ('Text file' if is_text_input(config) else 'Workbook', f"{Path(str(inp['file'])).name} · {sheet}{rows_text}"),
         ('Languages', f"{section('language')['source']} → {section('language')['translation_target']}"
                       f" · exercises {data.get('practice', {}).get('question_language', '')} → {data.get('practice', {}).get('answer_language', '')}"),
         ('Anki deck', 'None: database only (words saved in the dictionary database)' if database_only

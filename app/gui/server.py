@@ -29,9 +29,12 @@ from app.gui import config_doc, i18n
 from app.parallel import MAX_WORKERS
 
 STATIC = Path(__file__).with_name('static')
-STATIC_FILES = {'index.html': 'text/html', 'app.css': 'text/css', 'app.js': 'text/javascript'}
+STATIC_FILES = {'index.html': 'text/html', 'app.css': 'text/css', 'calm.css': 'text/css',
+                'app.js': 'text/javascript', 'theme.js': 'text/javascript'}
 # Persian interface font (OFL), shared with the cards: fonts/ next to main.py.
 FONT_FILES = {'Vazirmatn.ttf': '_Vazirmatn.ttf', 'Vazirmatn-Bold.ttf': '_Vazirmatn-Bold.ttf'}
+# The window's own look, kept in Cache/gui.json (the browser's storage changes with the port or can be cleared).
+LOOK = {'theme': 'calm|classic', 'mode': 'auto|light|dark', 'log': 'open|closed', 'lang': '[a-z]{2,3}'}
 PROGRESS = re.compile(r'^\[(\d+)/(\d+)\] (.*)$')
 FETCH_STATUS = re.compile(r'^(?:OK|EMPTY|FAIL)\s+(.*?)(?: \| .*)?$')  # --fetch-lexin: "[3/9] FAIL  bok | why".
 MAX_LINES = 20000
@@ -124,6 +127,8 @@ class GuiApp:
         self.config_path = Path(config_path).resolve()
         self.launcher = Path(launcher).resolve()
         self.token = secrets.token_urlsafe(24)
+        self.look_file = self.launcher.parent / 'Cache' / 'gui.json'
+        self.look_lock = threading.Lock()
         self.job = None
         self.lock = threading.Lock()
         self.dialog_lock = threading.Lock()
@@ -135,6 +140,25 @@ class GuiApp:
         self.worker_tests = []  # The run monitor's last test of each worker (app.gui.monitor).
 
     # Tasks -----------------------------------------------------------------
+    def look(self):
+        """Theme, light/dark, log column and language the window was last used with; {} when nothing is saved."""
+        try:
+            saved = json.loads(self.look_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+        return {key: saved[key] for key, allowed in LOOK.items()
+                if isinstance(saved, dict) and re.fullmatch(allowed, str(saved.get(key, '')))}
+
+    def save_look(self, changes):
+        for key, value in changes.items():
+            if key not in LOOK or not re.fullmatch(LOOK[key], str(value)):
+                raise ValueError('Unknown look setting')
+        with self.look_lock:  # Two quick changes arrive on two threads; neither may undo the other.
+            look = {**self.look(), **changes}
+            self.look_file.parent.mkdir(exist_ok=True)
+            self.look_file.write_text(json.dumps(look), encoding='utf-8')
+        return look
+
     def start(self, kind, extra=()):
         with self.lock:
             if self.job and self.job.running:
@@ -242,7 +266,7 @@ class GuiApp:
         """Native "Open file" dialog on this computer; returns a path relative to config.toml when possible."""
         import tkinter as tk
         from tkinter import filedialog
-        types = ([('Excel workbooks', '*.xlsx *.xlsm *.xls'), ('All files', '*.*')] if kind == 'input'
+        types = ([('Word lists (Excel or text)', '*.xlsx *.xlsm *.xls *.txt'), ('All files', '*.*')] if kind == 'input'
                  else [('Style sheets', '*.css'), ('All files', '*.*')])
         start = self.resolve(current).parent if current else self.config_path.parent
         if not start.is_dir():
@@ -253,7 +277,7 @@ class GuiApp:
                 root.withdraw()
                 root.attributes('-topmost', True)
                 chosen = filedialog.askopenfilename(parent=root, initialdir=str(start), filetypes=types,
-                                                    title='Choose a workbook' if kind == 'input' else 'Choose a style sheet')
+                                                    title='Choose a workbook or a text file' if kind == 'input' else 'Choose a style sheet')
             finally:
                 root.destroy()
         if not chosen:
@@ -539,9 +563,10 @@ class GuiApp:
     def input_files(self):
         folder = self.config_path.parent
         found = []
-        for pattern in ('*.xlsx', '*.xlsm', '*.xls', 'Input Excels/*.xlsx', 'Input Excels/*.xls'):
+        for pattern in ('*.xlsx', '*.xlsm', '*.xls', '*.txt', 'Input Excels/*.xlsx', 'Input Excels/*.xls',
+                        'Input Excels/*.txt'):
             found.extend(p.relative_to(folder).as_posix() for p in folder.glob(pattern)
-                         if not p.name.startswith('~$'))
+                         if not p.name.startswith('~$') and p.name.lower() != 'requirements.txt')
         return sorted(set(found), key=str.lower)
 
     def state(self, language):
@@ -626,7 +651,11 @@ def make_handler(app, port_holder):
                 name = 'index.html' if route == '/' else route[len('/static/'):]
                 if name not in STATIC_FILES:
                     return self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found'})
-                return self._send(HTTPStatus.OK, (STATIC / name).read_bytes(), STATIC_FILES[name])
+                data = (STATIC / name).read_bytes()
+                if name == 'index.html':  # The saved look goes with the page, so it is right from the first paint.
+                    saved = ''.join(f' data-saved-{key}="{value}"' for key, value in app.look().items())
+                    data = data.replace(b'<html ', f'<html{saved} '.encode(), 1)
+                return self._send(HTTPStatus.OK, data, STATIC_FILES[name])
             if not self._authorized():
                 return self._send(HTTPStatus.FORBIDDEN, {'error': 'Missing or wrong session token'})
             params = {key: values[0] for key, values in parse_qs(query).items()}
@@ -753,6 +782,8 @@ def make_handler(app, port_holder):
                     if self.path == '/api/db/compact':
                         before, after = cache.compact()
                         return self._send(HTTPStatus.OK, {'before': before, 'after': after})
+                if self.path == '/api/look':
+                    return self._send(HTTPStatus.OK, app.save_look(body))
                 if self.path == '/api/stop':
                     return self._send(HTTPStatus.OK, {'stopped': app.stop()})
                 if self.path == '/api/skip':

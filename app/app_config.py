@@ -266,6 +266,6 @@ def load_config(path, check_files=True):
         raise ConfigError(f'Input file not found: {config.resolve(data["input"]["file"])}')
     if not config.resolve(data['style']['file']).is_file():
         raise ConfigError(f'Style file not found: {config.resolve(data["style"]["file"])}')
-    if config.resolve(data['input']['file']).suffix.lower() not in ['.xlsx', '.xls']:
-        raise ConfigError('input.file must be an Excel .xlsx or .xls file')
+    if config.resolve(data['input']['file']).suffix.lower() not in ['.xlsx', '.xlsm', '.xls', '.txt']:
+        raise ConfigError('input.file must be an Excel workbook (.xlsx, .xlsm or .xls) or a text file (.txt, one word per line)')
     return config

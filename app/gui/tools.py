@@ -11,7 +11,7 @@ from app.gui import config_doc
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 TEMPLATE_HEADERS = ['Word', 'Type', 'Tag', 'Answer', 'Meaning']
-CARD_TYPES = ['normal', 'listen', 'sentence', 'gap']
+CARD_TYPES = ['normal', 'type', 'listen', 'sentence', 'gap', 'reverse']
 
 
 # Settings ------------------------------------------------------------------
@@ -153,7 +153,8 @@ def template_bytes(folder):
     for row in (['type', 'Word / Answer'], ['normal', 'A word; dictionaries fill the back (Type may stay empty)'],
                 ['listen', 'Both word and answer in the destination language'],
                 ['sentence', 'Word in English and answer in the destination language'],
-                ['gap', 'A sentence with [...] and its missing word(s) in Answer']):
+                ['gap', 'A sentence with [...] and its missing word(s) in Answer'],
+                ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), looked up in the dictionaries']):
         help_sheet.append(row)
     stream = io.BytesIO()
     book.save(stream)

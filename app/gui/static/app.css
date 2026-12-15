@@ -24,25 +24,23 @@
   color: var(--text);
   background: var(--bg);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111320;
-    --panel: #181b2b;
-    --panel-2: #1d2133;
-    --line: #2a2f45;
-    --text: #e8eaf4;
-    --muted: #9399b3;
-    --accent: #8b8cf6;
-    --accent-soft: #272a4d;
-    --accent-text: #111320;
-    --ok: #4cc98a;
-    --ok-soft: #173326;
-    --warn: #f1b04c;
-    --warn-soft: #3a2c14;
-    --bad: #f07070;
-    --bad-soft: #3d1c1f;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
-  }
+:root[data-mode="dark"] {
+  --bg: #111320;
+  --panel: #181b2b;
+  --panel-2: #1d2133;
+  --line: #2a2f45;
+  --text: #e8eaf4;
+  --muted: #9399b3;
+  --accent: #8b8cf6;
+  --accent-soft: #272a4d;
+  --accent-text: #111320;
+  --ok: #4cc98a;
+  --ok-soft: #173326;
+  --warn: #f1b04c;
+  --warn-soft: #3a2c14;
+  --bad: #f07070;
+  --bad-soft: #3d1c1f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -327,6 +325,14 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 .db-export select { width: auto; }
 .db-path { padding: 6px 8px; border-radius: 6px; background: var(--chip, rgba(127,127,127,.12)); direction: ltr; unicode-bidi: isolate; word-break: break-all; }
 
+/* Theme and light/dark buttons at the foot of the sidebar; both are also on the Appearance page. */
+.look-buttons { display: flex; gap: 6px; }
+.look-btn { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12.5px; font-weight: 560; }
+.look-btn:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.look-btn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.look-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Dictionary page */
 .content.content-wide { max-width: 1280px; margin-inline: auto; }
 .dict { max-width: 1120px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
@@ -480,13 +486,11 @@ mark.dict-hit-mark { background: var(--accent-soft); color: var(--accent); font-
 .dict-toc-pos.pos-adjective { color: #8a3fb8; background: #f3e8fb; border-color: #d2b2ea; }
 .dict-toc-pos.pos-adverb { color: #b4570f; background: #fdeedf; border-color: #f0c296; }
 .dict-toc-pos.pos-other { color: #5f6368; background: #eef0f2; border-color: #c9cdd2; }
-@media (prefers-color-scheme: dark) {
-  .dict-toc-pos.pos-noun { color: #8fe0ae; background: #173a27; border-color: #2f6b48; }
-  .dict-toc-pos.pos-verb { color: #9cc4ff; background: #1d3350; border-color: #3c5f8c; }
-  .dict-toc-pos.pos-adjective { color: #dcb6f7; background: #36214a; border-color: #64438a; }
-  .dict-toc-pos.pos-adverb { color: #ffc28f; background: #45290f; border-color: #80521f; }
-  .dict-toc-pos.pos-other { color: #c4c7cc; background: #303236; border-color: #55585e; }
-}
+:root[data-mode="dark"] .dict-toc-pos.pos-noun { color: #8fe0ae; background: #173a27; border-color: #2f6b48; }
+:root[data-mode="dark"] .dict-toc-pos.pos-verb { color: #9cc4ff; background: #1d3350; border-color: #3c5f8c; }
+:root[data-mode="dark"] .dict-toc-pos.pos-adjective { color: #dcb6f7; background: #36214a; border-color: #64438a; }
+:root[data-mode="dark"] .dict-toc-pos.pos-adverb { color: #ffc28f; background: #45290f; border-color: #80521f; }
+:root[data-mode="dark"] .dict-toc-pos.pos-other { color: #c4c7cc; background: #303236; border-color: #55585e; }
 .dict-toc-top { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
   color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; text-align: center; }
 .dict-toc-top:hover { background: var(--accent-soft); border-color: var(--accent); }

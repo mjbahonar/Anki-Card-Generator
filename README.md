@@ -27,6 +27,8 @@ python -m playwright install chromium
 
 Copy `Template.xlsx` to `Input.xlsx`. Enter words below the `Word` header; the other columns can stay empty. A workbook with only a `Word` column also works.
 
+Or skip Excel: a plain `.txt` file with one word per line, and nothing else in it, works too (`input.file = "words.txt"`). Card types, tags and answers need a workbook.
+
 ![One-column Excel input and optional exercise columns](docs/images/excel-input-guide.png)
 
 The German, Norwegian and French entries above illustrate the layout. Languages are configured for the run, not detected per row.
@@ -37,7 +39,7 @@ Edit the existing sections in **`config.toml`**:
 
 | Setting | What to choose |
 | --- | --- |
-| `input.file` | Your Excel file, such as `Input.xlsx` |
+| `input.file` | Your Excel file, such as `Input.xlsx`, or a `.txt` file with one word per line |
 | `language.source` | Vocabulary language: `no` for Norwegian or `en` for English |
 | `sources.*.enabled` | The dictionaries you want on your cards |
 | `anki.deck_name` | Your deck name (keep several under `[anki.saved_decks]` and switch between them) |
@@ -47,7 +49,7 @@ Edit the existing sections in **`config.toml`**:
 
 The distributed configuration enables only **Lexin Bokmål–English**. For English, set the source language to `en` and enable compatible sources such as Cambridge, Oxford or Fastdic. Changing the language does not enable dictionaries automatically. Fastdic word forms (*ran*, *runs*, *running*) are answered from the saved result of the base word (*run*) when Fastdic cannot be reached; `sources.fastdic.offline_forms = true` does so without asking Fastdic. Oxford does the same (*went*, *children* → *go*, *child*; `sources.oxford.offline_forms`). Fastdic and Oxford cards group the meanings by part of speech, each in its own colour, under the headword's pronunciation and other forms; Fastdic cards then add word family, English meanings with synonyms and antonyms, collocations, phrasal verbs and idioms, each of which can be left out of cards (`sources.fastdic.word_family`, `english`, `collocations`, `phrasal_verbs`, `idioms`; saved words always keep every part), and `sources.fastdic.english_only` makes them English only. Oxford cards are English only and end with the entry's idioms and phrasal verbs. Cambridge cards have the same design: parts of speech in colour under Cambridge's guide words, numbered meanings with examples, then idioms, phrasal verbs and the American and Business English meanings. Lexin can give Persian or Ukrainian instead of English: set `sources.lexin.translation` (Dictionaries page → *Translation language*); cards keep the same fields and each card holds one language.
 
-Prefer forms over editing text? Run `python main.py --gui` to open a settings window in your browser. It edits the same `config.toml` (comments are kept): choose the workbook with **Browse…**, switch or add decks, turn and reorder dictionaries, look words up on the **Dictionary** page, browse, export and tidy the dictionary cache on the **Database** page, download the input template, back up or import settings, and use **Check**, **Run**, **Skip word** and **Stop**, which start the same commands as below. The window is available in English and Persian (choose at the bottom of the side bar). Keep the terminal open while you use it.
+Prefer forms over editing text? Run `python main.py --gui` to open a settings window in your browser. It edits the same `config.toml` (comments are kept): choose the workbook with **Browse…**, switch or add decks, turn and reorder dictionaries, look words up on the **Dictionary** page, browse, export and tidy the dictionary cache on the **Database** page, download the input template, back up or import settings, and use **Check**, **Run**, **Skip word** and **Stop**, which start the same commands as below. The window is available in English and Persian, with a calm and a classic theme, light or dark (choose at the bottom of the side bar). Keep the terminal open while you use it.
 
 Tip: in VS Code, install the recommended **Even Better TOML** extension for colored, validated `config.toml` editing.
 
@@ -78,6 +80,7 @@ Each Excel row becomes one card. Leave `Type` blank for vocabulary, or choose an
 | `sentence` | Say a sample answer, then check it yourself |
 | `gap` | Fill one or more `[...]` blanks |
 | `listen` | Listen first, then reveal the text |
+| `reverse` | See the meaning (*to read*) and recall the word: write the meaning in `Word` and the word (*lese*) in `Answer`; the back shows its dictionary card |
 
 `Tag` organizes cards, `Answer` supplies exercise answers, and `Meaning` adds an optional personal meaning (Excel formatting is kept; `[meaning] html = true` allows tables and links). Set exercise languages in `[practice]`; see the [exercise rules](TECHNICAL.md#exercise-cards) for required answers and examples.
 
