@@ -8,6 +8,7 @@
 # Example: C:/Users/YourName/AppData/Roaming/Anki2/User 1/collection.media
 [media]
 anki_directory = ""
+copy = true                    # Copy the cards' audio and images into anki_directory; false = never
 
 # Persistent dictionary results, original entry HTML and media backups.
 [dictionary_cache]

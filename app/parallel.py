@@ -274,6 +274,7 @@ class Prefetcher:
         context, closing = None, False
         try:
             context = apply_proxy(self.factory(self.config), proxy)
+            context.copy_to_anki = False  # Helpers only save to the database; the run copies what its deck uses.
             context.stop_event = self.stopping  # A wait after HTTP 429 ends when the run does.
             context.worker_label = f'worker {number + 1} ({shown_proxy(proxy)})'
             self.log(f'  Worker {number + 1} started ({shown_proxy(proxy)})', flush=True)

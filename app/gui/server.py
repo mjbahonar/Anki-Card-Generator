@@ -328,6 +328,13 @@ class GuiApp:
             path = folder / name
             if path.is_file() and path.resolve().parent == folder.resolve():
                 return path.read_bytes(), kind
+        if kind.startswith('audio/'):  # Kept only inside the database (its audio folder moved or emptied).
+            from app.dictionary_cache import DictionaryCache
+            path = self.search_database(database) if database else self.cache().path
+            if path and Path(path).is_file():
+                data = DictionaryCache(path).stored_sound(name) or DictionaryCache(path).archived(name)
+                if data:
+                    return data, kind
         return None
 
     def chosen_databases(self, databases=None):
@@ -390,7 +397,8 @@ class GuiApp:
         if not result['audio']:  # The headword recording saved in a chosen database's audio folder.
             accent = self._settings().get('audio', {}).get('english_accent', 'us')
             for path in chosen:
-                sound = find_sound(database_audio_dir(audio_root, path), word_text, accent)
+                from app.dictionary_cache import DictionaryCache
+                sound = find_sound(database_audio_dir(audio_root, path), word_text, accent, DictionaryCache(path).has_sound)
                 if sound:
                     result['audio'], result['audio_db'] = sound, path.stem
                     break
@@ -465,8 +473,11 @@ class GuiApp:
         if not found.get('audio'):
             from app.app_config import database_audio_dir
             root = self.resolve(settings.get('audio', {}).get('directory', 'Audio') or 'Audio')
-            found['audio'] = search_index.find_sound(database_audio_dir(root, self.search_database(database)),
-                                                     found.get('word', ''), settings.get('audio', {}).get('english_accent', 'us'))
+            from app.dictionary_cache import DictionaryCache
+            path = self.search_database(database)
+            found['audio'] = search_index.find_sound(database_audio_dir(root, path), found.get('word', ''),
+                                                     settings.get('audio', {}).get('english_accent', 'us'),
+                                                     DictionaryCache(path).has_sound if path else None)
         return found
 
     def index_forever(self, pause=0.2, idle=30):

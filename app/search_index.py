@@ -553,9 +553,9 @@ SOUND_PROVIDERS = ('lexin', 'fastdic_{accent}', 'fastdic_us', 'fastdic_uk', 'oxf
 SOUND_LANGUAGES = ('no', 'en', 'nb', 'nn')
 
 
-def find_sound(audio_dir, word, accent='us'):
-    """The file name of a recording of word saved in audio_dir (a database's audio folder), or ''. Only
-    names are tried, the folder is not listed."""
+def find_sound(audio_dir, word, accent='us', kept=None):
+    """The file name of a recording of word saved in audio_dir (a database's audio folder), or kept in the
+    database (kept(name) is true), or ''. Only names are tried, the folder is not listed."""
     from app.lexin_scraper import audio_filename
     if not audio_dir or not word:
         return ''
@@ -564,7 +564,7 @@ def find_sound(audio_dir, word, accent='us'):
         for provider in dict.fromkeys(p.format(accent=accent) for p in SOUND_PROVIDERS):
             for language in SOUND_LANGUAGES:
                 name = audio_filename(spoken, provider, language)
-                if (folder / name).is_file():
+                if (folder / name).is_file() or (kept is not None and kept(name)):
                     return name
     return ''
 
@@ -643,7 +643,9 @@ def saved_cards(path, word, wanted=None, audio_dir=None):
                 seen.add(saved_word.lower())
                 html = restyled(source, key, content, documents)
                 if source in ('oxford', 'cambridge', 'fastdic') and audio_dir is not None:
-                    html = _with_play_buttons(source, html, documents, audio_dir, path.parent / 'media', saved_word)
+                    store = DictionaryCache(path)
+                    html = _with_play_buttons(source, html, documents, audio_dir,
+                                              lambda name: store.archived(name) or store.stored_sound(name), saved_word)
                 found.append({'source': source, 'translation': '', 'html': html,
                               'sound': sound[7:-1] if sound else '', 'saved_at': saved_at or ''})
                 if len(seen) >= 3:

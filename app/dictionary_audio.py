@@ -106,12 +106,19 @@ def recording(provider, word, ctx):
     if found is None:
         raise ValueError('Pronunciation not found')
     address, archived, choice = found
-    cache = getattr(ctx, 'dictionary_cache', None)
-    if archived and cache is not None:
-        path = Path(cache.path).parent / 'media' / archived
-        if path.is_file():
-            return path.read_bytes(), choice
-    return ctx.fetch(address).content, choice
+    data = read_archive(getattr(ctx, 'archived', None), archived)  # Kept in the dictionary database.
+    return (data if _is_mp3(data) else ctx.fetch(address).content), choice
+
+
+def read_archive(archive, name):
+    """An archived file's data ('' when missing): archive is a function (name -> data, the dictionary
+    database's archived) or a folder."""
+    if archive is None or not name or Path(name).name != name:
+        return b''
+    if callable(archive):
+        return archive(name) or b''
+    path = Path(archive) / name
+    return path.read_bytes() if path.is_file() else b''
 
 
 def _is_mp3(data):
@@ -120,7 +127,7 @@ def _is_mp3(data):
 
 def saved_recording(provider, documents, word, accent, audio_dir, archive_dir=None, fetch=None, language='en'):
     """File name in audio_dir of word's recording in accent from the Oxford or Cambridge pages, saved there
-    when needed: from the copy the dictionary database archived (archive_dir), else with fetch(address)
+    when needed: from the copy the dictionary database archived (archive_dir: read_archive), else with fetch(address)
     when given. The name is the headword recording's (oxford_uk_en_...), so each is saved once. '' when
     the pages have none for this accent."""
     from app.lexin_scraper import audio_filename
@@ -128,14 +135,17 @@ def saved_recording(provider, documents, word, accent, audio_dir, archive_dir=No
     path = Path(audio_dir) / name
     if path.is_file():
         return name
+    kept = read_archive(archive_dir, name)  # Kept in the database under this name (sound_files).
+    if _is_mp3(kept):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(kept)
+        return name
     found = find_recording(provider, documents, word, accent, other_accent=False)
     if found is None:
         return ''
     address, archived, _ = found
-    data = b''
-    if archived and archive_dir is not None and (Path(archive_dir) / archived).is_file():
-        data = (Path(archive_dir) / archived).read_bytes()
-    elif fetch is not None:
+    data = read_archive(archive_dir, archived)
+    if not _is_mp3(data) and fetch is not None:
         data = fetch(address)
     if not _is_mp3(data):
         return ''

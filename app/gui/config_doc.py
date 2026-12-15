@@ -143,10 +143,29 @@ def _groups(table, path):
     return groups
 
 
+# Settings newer than some config.toml files (an older or imported one): shown, and written on the next save,
+# with their default value. (section, key, default, comment)
+ADDED_SETTINGS = (
+    ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
+)
+
+
+def _with_added(doc):
+    for section, key, default, comment in ADDED_SETTINGS:
+        table = doc.get(section)
+        if isinstance(table, Table) and key not in table:
+            item = tomlkit.item(default)
+            item.comment(comment)
+            tail = _detach_tail(table)  # Comments that introduce the next section stay after the new line.
+            table.add(key, item)
+            table.value.body.extend(tail)
+    return doc
+
+
 def describe(path):
     """Form description of config.toml for the GUI."""
     text = read_text(path)
-    doc = tomlkit.parse(text)
+    doc = _with_added(tomlkit.parse(text))
     known = {name for _, names in TABS for name in names}
     tabs = []
     for tab, names in TABS + [('other', [k for k in doc.keys() if k not in known])]:
@@ -278,7 +297,7 @@ def _set_decks(doc, decks):
 
 def apply_changes(text, changes, sources_order=None):
     """Return config text with changes applied; comments and layout are kept."""
-    doc = tomlkit.parse(text)
+    doc = _with_added(tomlkit.parse(text)) if changes or sources_order else tomlkit.parse(text)
     for change in changes:
         path = change.get('path')
         if path == DECKS and 'decks' in change:

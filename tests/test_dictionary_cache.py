@@ -43,7 +43,7 @@ class CacheTests(unittest.TestCase):
         ctx.session.get = Mock(side_effect=AssertionError('Unexpected network'))
         return ctx
 
-    def test_oxford_repeat_across_languages_has_no_requests_and_retains_raw_media(self):
+    def test_oxford_repeat_across_languages_has_no_requests_and_retains_raw_media_in_the_database(self):
         ctx = self.context()
         markup = '<div class="entry"><h1 class="headword">book</h1><div class="sense"><span class="def">a book</span></div><div data-src-mp3="/book.mp3"></div><img src="/book.png"></div>'
         ctx.fetch = Mock(return_value=Mock(text=markup, url='https://www.oxfordlearnersdictionaries.com/definition/english/book'))
@@ -56,15 +56,19 @@ class CacheTests(unittest.TestCase):
             documents = db.execute('SELECT documents FROM results').fetchone()[0]
             self.assertIn('data-src-mp3', documents)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM assets').fetchone()[0], 2)
-        for path in (ctx.dictionary_cache.path.parent / 'media').iterdir():
-            path.unlink()
+        self.assertFalse((ctx.dictionary_cache.path.parent / 'media').exists())  # Archives only in the database.
         data = copy.deepcopy(self.data)
         data['language']['source'] = 'fa'
         other = self.context(data)
         other.fetch = Mock(side_effect=AssertionError('Oxford must be cached'))
         self.assertEqual(dictionary_content('oxford', 'BOOK', 2, other), first)
         self.assertTrue(other.last_cache_hit)
-        self.assertEqual(len(list((other.dictionary_cache.path.parent / 'media').iterdir())), 2)
+        self.assertFalse((other.dictionary_cache.path.parent / 'media').exists())  # Not unpacked on reading either.
+        archived = json.loads(documents)[0]['assets']
+        for name in archived.values():  # Each archived file is read back from the database.
+            self.assertTrue(other.dictionary_cache.archived(name))
+        self.assertIsNone(other.dictionary_cache.archived('missing.mp3'))
+        self.assertIsNone(other.dictionary_cache.archived('../escape.mp3'))
 
     def test_lexin_restores_sound_and_table_media_after_deletion(self):
         ctx = self.context()

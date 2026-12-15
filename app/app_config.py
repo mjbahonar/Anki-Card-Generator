@@ -58,8 +58,9 @@ def load_config(path, check_files=True):
     if isinstance(data.get('audio'), dict):
         data['audio'].setdefault('copy_to', '')
     media = data.get('media', {})
-    if not isinstance(media, dict) or set(media) - {'anki_directory'} or not isinstance(media.get('anki_directory', ''), str):
-        raise ConfigError('media.anki_directory must be a path string')
+    if (not isinstance(media, dict) or set(media) - {'anki_directory', 'copy'}
+            or not isinstance(media.get('anki_directory', ''), str) or type(media.get('copy', True)) is not bool):
+        raise ConfigError('media.anki_directory must be a path string and media.copy true or false')
     required = {
         'language': ['source', 'translation_target'],
         'input': ['file', 'sheet', 'header', 'word_column', 'deduplicate', 'max_words'],

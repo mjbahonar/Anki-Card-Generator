@@ -1,5 +1,16 @@
 # Release notes
 
+## v5.23.0 — 2026-12-15
+
+- **Recordings live inside the database**: every recording a run uses is also kept in the dictionary database (new table `sound_files`; the same bytes are stored once), so the `.sqlite3` file alone holds its sounds. A file missing from `Audio/<database>` is written back when a card or deck needs it. `python main.py --pack-audio` puts the recordings already in the audio folders into their databases; the folders are left as they are.
+- **Oxford and Cambridge headword audio** (`"oxford"` / `"cambridge"` in `[audio.word]`), and UK/US ▶ buttons on their cards. `audio.english_accent` now applies to them too.
+- **Pages archived with saved entries are read from the database only**; nothing is written to `Cache/media` any more. A folder left by an older version can be deleted.
+- **Anki media copies can be turned off** (`media.copy`, default `true`; the switch is in the GUI's Output & deck page, also for settings files that lack it). Database-only runs and helper workers never copy anything to Anki.
+- **More words found**: hyphenated words are tried again with a space and without the hyphen; Oxford word-list spellings (*bid1*, *blackberrytm*, *bird-s-nest-soup*) and idiom-only pages; Cambridge idiom, phrase, phrasal-verb, collocation and examples-only pages. Cambridge pages are downloaded directly, with the browser only as a fallback, and an unknown layout fails at once instead of waiting.
+- `runtime.lookahead` (default 200) sets how far helper workers go ahead. Lines about HTTP 429 name the worker, timeout messages say what kind of wait failed, and Import settings keeps `[monitor]`.
+- Known limitation: run `--pack-audio` once before moving or deleting an audio folder from an earlier version; recordings not used since the update are only in the folder until then.
+- Tested: 425 unit tests, `--check`, flash-cards' tests. All 571,000 recordings of four real databases packed, 200 from each compared byte for byte with the files; Oxford and Cambridge cards and their recordings rebuilt from the databases with the internet off.
+
 ## v5.22.0 — 2026-12-09
 
 - **Up to 10 workers** (`runtime.parallel_lookups` 1–10, one proxy each in `runtime.worker_proxies`). The workers card shows 5 rows and **Show all 10 workers**; every worker gets its own share of the words.

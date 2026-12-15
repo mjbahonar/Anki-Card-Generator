@@ -33,6 +33,7 @@ class ExerciseTests(unittest.TestCase):
         data['input'].update(header=False, sheet=0, word_column=0, order='excel', max_words=0, deduplicate=True)
         data['output']['directory'] = str(self.directory)
         data['audio']['directory'] = str(self.directory / 'Audio')
+        data['dictionary_cache']['path'] = str(self.directory / 'Cache' / 'dictionaries.sqlite3')  # Its own, not a shared one.
         data['style']['file'] = str(ROOT / 'Styles/cards.css')
         data['runtime'].update(keep_awake=False, word_delay_seconds=0)
         data['sources'] = {}

@@ -132,5 +132,44 @@ class SelectAudio(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_config(path, check_files=False)
 
+
+class ArchiveReadingTests(unittest.TestCase):
+    def test_an_archive_is_read_from_the_database_or_a_folder_never_outside(self):
+        import tempfile
+        from app.dictionary_audio import read_archive
+        store = {'a.mp3': b'ID3data'}
+        self.assertEqual(read_archive(store.get, 'a.mp3'), b'ID3data')
+        self.assertEqual(read_archive(store.get, 'b.mp3'), b'')
+        self.assertEqual(read_archive(store.get, '../a.mp3'), b'')
+        self.assertEqual(read_archive(None, 'a.mp3'), b'')
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'a.mp3').write_bytes(b'ID3file')
+            self.assertEqual(read_archive(folder, 'a.mp3'), b'ID3file')
+
+
+
+class AnkiCopyTests(unittest.TestCase):
+    def test_media_is_copied_to_anki_only_when_the_context_may(self):
+        import tomllib as toml
+        from app.app_config import Config
+        from app.sources import SourceContext
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            data = toml.loads(Path('config.toml').read_text(encoding='utf-8'))
+            data['media'] = {'anki_directory': str(folder / 'anki')}
+            data['dictionary_cache'] = {'enabled': False, 'path': str(folder / 'c.sqlite3')}
+            ctx = SourceContext(Config(folder / 'config.toml', data))
+            self.addCleanup(ctx.close)
+            sound = folder / 'a.mp3'
+            sound.write_bytes(b'ID3' + bytes(200))
+            ctx.copy_to_anki = False
+            ctx.register_media(sound)
+            self.assertFalse((folder / 'anki' / 'a.mp3').exists())
+            self.assertIn(sound.resolve(), ctx.media)  # Still packed with a deck.
+            ctx.copy_to_anki = True
+            ctx.register_media(sound)
+            self.assertTrue((folder / 'anki' / 'a.mp3').exists())
+
+
 if __name__ == '__main__':
     unittest.main()

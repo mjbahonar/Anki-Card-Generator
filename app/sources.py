@@ -133,17 +133,69 @@ class SourceContext:
         self.audio_downloads = 0  # Recordings fetched from a site (not reused from the Audio folder).
         self.fastdic_pages = {}  # word -> the Fastdic page just looked up or read from the database (headword audio).
         self.dictionary_pages = {}  # (oxford|cambridge, word) -> the saved pages of the word (headword audio).
+        self.recent_archives = {}  # filename -> data of the files of pages just looked up (keep_archive).
+        self.copy_to_anki = True  # False: [media].anki_directory is left alone (database-only runs, helpers).
+        self.kept_sounds = set()  # Recordings known to be kept in the database (keep_sound).
 
     def archive_image(self, remote, data, image_format, caption):
         if self.cache_capture is None:
             return
         suffix = {'JPEG': '.jpg', 'PNG': '.png', 'GIF': '.gif', 'WEBP': '.webp'}.get(image_format, '.bin')
         filename = hashlib.sha256(data).hexdigest() + suffix
-        path = self.dictionary_cache.path.parent / 'media' / filename
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        self.cache_capture['archive'].add(path)
+        self.keep_archive(filename, data)
         self.cache_capture['documents'].append({'url': remote, 'caption': caption, 'assets': {remote: filename}})
+
+    RECENT_ARCHIVES = 400  # Files of pages just looked up, also when not saved (their recordings, play buttons).
+
+    def keep_archive(self, filename, data):
+        """A file of the page being saved: stored in the database with its result, never in a folder."""
+        self.cache_capture['archive'][filename] = data
+        if len(self.recent_archives) >= self.RECENT_ARCHIVES:
+            self.recent_archives.pop(next(iter(self.recent_archives)))
+        self.recent_archives[filename] = data
+
+    def archived(self, filename):
+        """A file archived with a saved page: one just looked up, else the one in the database; None."""
+        data = self.recent_archives.get(filename)
+        if data is None and self.dictionary_cache is not None:
+            try:
+                data = self.dictionary_cache.archived(filename) or self.dictionary_cache.stored_sound(filename)
+            except sqlite3.Error:
+                data = None
+        return data
+
+    def restore_audio(self, path):
+        """True when path (a file of the audio folder) is there, taken back from the database if needed."""
+        path = Path(path)
+        if path.is_file():
+            return True
+        if self.dictionary_cache is None:
+            return False
+        try:
+            data = self.dictionary_cache.stored_sound(path.name)
+        except sqlite3.Error:
+            return False
+        if not data:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + '.tmp')
+        temporary.write_bytes(data)
+        temporary.replace(path)
+        self.kept_sounds.add(path.name)  # Already in the database.
+        return True
+
+    def keep_sound(self, path):
+        """Keep a recording of the audio folder inside the database too (once per run and name)."""
+        if (self.dictionary_cache is None or path.name in self.kept_sounds or path.suffix.lower() != '.mp3'
+                or path.parent != self.audio_dir.resolve()):
+            return
+        self.kept_sounds.add(path.name)
+        try:
+            if not self.dictionary_cache.has_sound(path.name):
+                self.dictionary_cache.store_sound(path.name, path.read_bytes())
+        except (OSError, sqlite3.Error) as exc:
+            self.kept_sounds.discard(path.name)
+            self.issue(path.name, 'sound_store', exc)
 
     def capture_entry(self, markup, url):
         """Archive original entry HTML and its directly exposed image/audio files."""
@@ -190,10 +242,7 @@ class SourceContext:
                         if not suffix:
                             raise ValueError('Unsupported dictionary image format')
                     filename = hashlib.sha256(remote.encode()).hexdigest() + suffix
-                    path = self.dictionary_cache.path.parent / 'media' / filename
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(data)
-                    self.cache_capture['archive'].add(path)
+                    self.keep_archive(filename, data)
                     self.cache_capture['urls'][remote] = filename
                 document['assets'][remote] = filename
             except Exception as exc:
@@ -257,7 +306,7 @@ class SourceContext:
             self.last_cache_hit = True
             return content
         previous = self.cache_capture
-        capture = {'word': word, 'source': name, 'documents': [], 'archive': set(), 'urls': {}, 'media': set()}
+        capture = {'word': word, 'source': name, 'documents': [], 'archive': {}, 'urls': {}, 'media': set()}
         self.cache_capture = capture
         errors = len(self.errors)
         self.definitely_absent = False
@@ -284,7 +333,7 @@ class SourceContext:
                     and not any(e['source'] not in ('media_copy', 'dictionary_media') for e in self.errors[errors:])):
                 sound = self.lexin_results.get(written, ('', ''))[1] if name == 'lexin' else ''
                 media = [(p, 'audio' if p.suffix.lower() == '.mp3' else 'image') for p in capture['media']]
-                media.extend((p, 'archive') for p in capture['archive'])
+                media.extend((filename, 'archive', data) for filename, data in capture['archive'].items())
                 try:
                     self.dictionary_cache.put(key, name, word, content, sound, capture['documents'], media)
                 except (OSError, sqlite3.Error) as exc:
@@ -320,8 +369,7 @@ class SourceContext:
         if name == 'fastdic':
             page = self.fastdic_pages.get(word)
             documents = [{'url': 'https://fastdic.com/', 'html': page}] if page else None
-        archive = self.dictionary_cache.path.parent / 'media' if self.dictionary_cache is not None else None
-        return add_play_buttons(name, content, documents, self.audio_dir, archive,
+        return add_play_buttons(name, content, documents, self.audio_dir, self.archived,
                                 fetch=lambda url: self.fetch(url).content, register=self.register_media, word=word)
 
     def check_budget(self):
@@ -519,11 +567,15 @@ class SourceContext:
 
     def register_media(self, path):
         path = Path(path).resolve()
+        if not path.is_file() and path.parent == self.audio_dir.resolve():
+            self.restore_audio(path)  # The audio folder was emptied or not copied along: take it from the database.
         self.media.add(path)
         if self.cache_capture is not None:
             self.cache_capture['media'].add(path)
-        destination = self.config.data.get('media', {}).get('anki_directory',
-                      self.config.section('audio').get('copy_to', ''))
+        self.keep_sound(path)
+        media = self.config.data.get('media', {})
+        destination = (media.get('anki_directory', self.config.section('audio').get('copy_to', ''))
+                       if self.copy_to_anki and media.get('copy', True) else '')
         if destination:
             try:
                 target = self.config.resolve(destination) / path.name
@@ -537,7 +589,7 @@ class SourceContext:
     def cached_audio(self, word, provider):
         language = self.audio_language(provider)
         path = self.audio_dir / audio_filename(word, provider, language)
-        if self.config.section('audio')['cache'] and path.is_file():
+        if self.config.section('audio')['cache'] and self.restore_audio(path):
             data = path.read_bytes()
             if len(data) > 128 and (data.startswith(b'ID3') or (data[0] == 255 and data[1] & 224 == 224)):
                 return self.register_audio(path)

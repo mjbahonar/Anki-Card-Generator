@@ -163,6 +163,8 @@ STRINGS = {
         'source.oxford': 'Oxford',
 
         'field.enabled': 'Enabled',
+        'field.media.copy': 'Copy audio and images to Anki',
+        'help.media.copy': 'Off: nothing is copied to the Anki media folder (decks still carry their own files).',
         'field.media.anki_directory': 'Anki media folder',
         'field.dictionary_cache.path': 'Database file',
         'field.dictionary_cache.refresh': 'Fetch again (ignore cache)',

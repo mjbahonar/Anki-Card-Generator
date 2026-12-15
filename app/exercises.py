@@ -216,7 +216,8 @@ def cached_exercise_audio(text, language, ctx):
     """Return only an existing valid TTS file; never generate or request audio."""
     spoken = 'no' if language in ('nb', 'nn') else language
     path = ctx.audio_dir / audio_filename(text, 'google_tts', spoken)
-    if ctx.config.section('audio')['cache'] and path.is_file():
+    restore = getattr(ctx, 'restore_audio', None)  # Taken back from the database when only kept there.
+    if ctx.config.section('audio')['cache'] and (restore(path) if restore else path.is_file()):
         data = path.read_bytes()
         if len(data) >= 128 and (data.startswith(b'ID3') or (data[0] == 255 and data[1] & 224 == 224)):
             return ctx.register_audio(path)

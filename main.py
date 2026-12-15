@@ -276,6 +276,8 @@ def run(config, context_factory=SourceContext, database_only=False):
             print('WARN  parallel lookups also query ' + ', '.join(others) + '; these sites may block fast lookups, '
                   'so runtime.parallel_lookups = 1 is safer while they are on.', flush=True)
     rows, context = [], apply_proxy(context_factory(config), worker_proxy(config, 0))
+    if database_only:
+        context.copy_to_anki = False  # No deck is made: nothing goes to Anki's media folder.
     live_proxies = LiveProxies(config)  # Worker proxies saved in the settings GUI during the run.
     if context.proxy:
         print(f'Proxy (worker 1): {shown_proxy(context.proxy)}', flush=True)
@@ -821,6 +823,9 @@ def main(argv=None):
     modes.add_argument('--build-search-index', action='store_true',
                        help='Build the Dictionary page search index in every database of the database folder '
                             '(a backup copy of each is made first)')
+    modes.add_argument('--pack-audio', action='store_true',
+                       help='Keep the recordings of each database\'s audio folder inside that database too, so the '
+                            'database file alone holds them (the folders are left as they are)')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
     parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
     parser.add_argument('--database-only', action='store_true',
@@ -842,7 +847,7 @@ def main(argv=None):
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
                                or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin
-                               or args.upgrade_cache or args.split_audio or args.build_search_index):
+                               or args.upgrade_cache or args.split_audio or args.build_search_index or args.pack_audio):
         parser.error('--database-only is a kind of run; it cannot be combined with another mode')
     if args.dry_run and not args.split_audio:
         parser.error('--dry-run requires --split-audio')
@@ -886,6 +891,22 @@ def main(argv=None):
         if args.split_audio:
             from app.audio_split import split_audio
             split_audio(load_config(args.config, check_files=False), dry_run=args.dry_run)
+            return 0
+        if args.pack_audio:
+            from app import search_index
+            from app.app_config import database_audio_dir
+            from app.dictionary_cache import DictionaryCache
+            config = load_config(args.config, check_files=False)
+            root = config.resolve(config.section('audio')['directory'])
+            for path in search_index.databases(config.resolve(
+                    config.data.get('dictionary_cache', {}).get('path') or 'Cache/dictionaries.sqlite3')):
+                folder = database_audio_dir(root, path)
+                if not folder.is_dir():
+                    continue
+                print(f'{path.name}: keeping the recordings of {folder} ...', flush=True)
+                added, kept, skipped = DictionaryCache(path).pack_sounds(folder, log=lambda t: print(t, flush=True))
+                print(f'{path.name}: {added} recordings added, {kept} already kept'
+                      + (f', {skipped} files left out (not MP3)' if skipped else ''), flush=True)
             return 0
         if args.build_search_index:
             from app import search_index

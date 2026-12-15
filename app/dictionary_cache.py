@@ -10,6 +10,7 @@ import hashlib
 import html
 import html as htmllib  # Inside methods "html" is often a local variable.
 import json
+import os
 import re
 from pathlib import Path
 import sqlite3
@@ -252,6 +253,10 @@ class DictionaryCache:
                 PRIMARY KEY (form, entry_id));
             CREATE INDEX IF NOT EXISTS entry_forms_entry ON entry_forms(entry_id);
             CREATE INDEX IF NOT EXISTS result_media_digest ON result_media(digest);
+            CREATE INDEX IF NOT EXISTS result_media_filename ON result_media(filename);
+            CREATE TABLE IF NOT EXISTS sound_files (
+                filename TEXT PRIMARY KEY, digest TEXT NOT NULL,
+                saved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS entry_media (
                 entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
                 filename TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL,
@@ -274,7 +279,8 @@ class DictionaryCache:
         db.execute('DELETE FROM entries WHERE NOT EXISTS (SELECT 1 FROM result_entries re WHERE re.entry_id = entries.id)')
         if assets:
             db.execute('DELETE FROM assets WHERE NOT EXISTS (SELECT 1 FROM result_media m WHERE m.digest = assets.digest) '
-                       'AND NOT EXISTS (SELECT 1 FROM entry_media em WHERE em.digest = assets.digest)')
+                       'AND NOT EXISTS (SELECT 1 FROM entry_media em WHERE em.digest = assets.digest) '
+                       'AND NOT EXISTS (SELECT 1 FROM sound_files s WHERE s.digest = assets.digest)')
 
     @staticmethod
     def _expand(db, content):
@@ -601,7 +607,9 @@ class DictionaryCache:
                    for filename, kind, digest, data in media):
                 return None
             for filename, kind, digest, data in media:
-                folder = ctx.audio_dir if kind == 'audio' else ctx.images_dir if kind == 'image' else self.path.parent / 'media'
+                if kind == 'archive':
+                    continue  # Archives stay in the database (archived()): no copy on disk.
+                folder = ctx.audio_dir if kind == 'audio' else ctx.images_dir
                 path = folder / filename
                 if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                     folder.mkdir(parents=True, exist_ok=True)
@@ -617,11 +625,111 @@ class DictionaryCache:
         finally:
             db.close()
 
+    def archived(self, filename):
+        """A file archived with a saved page (an Oxford or Cambridge recording, an image), read from the
+        database itself; None when it holds none by that name. Archives are kept only here (no folder)."""
+        if Path(str(filename)).name != filename or not self.path.is_file():
+            return None
+        db = self.connect()
+        try:
+            row = db.execute("SELECT a.data FROM result_media m JOIN assets a USING(digest) "
+                             "WHERE m.filename = ? AND m.kind = 'archive' LIMIT 1", (filename,)).fetchone()
+        finally:
+            db.close()
+        return bytes(row[0]) if row else None
+
+    # Recordings of the database's audio folder (Audio/<database>) are kept inside the database too, so the
+    # database alone holds them: a file missing from the folder is taken back from here (stored_sound).
+    def has_sound(self, filename):
+        if Path(str(filename)).name != filename or not self.path.is_file():
+            return False
+        db = self.connect()
+        try:
+            return db.execute('SELECT 1 FROM sound_files WHERE filename = ?', (filename,)).fetchone() is not None
+        finally:
+            db.close()
+
+    def store_sound(self, filename, data):
+        """Keep a recording (its file name and bytes) in the database; the same bytes are stored once."""
+        if Path(str(filename)).name != filename:
+            raise ValueError('A recording is kept by its plain file name')
+        digest = hashlib.sha256(data).hexdigest()
+        db = self.connect()
+        try:
+            with db:
+                db.execute('INSERT INTO assets VALUES(?,?) ON CONFLICT(digest) DO NOTHING', (digest, data))
+                db.execute('INSERT OR REPLACE INTO sound_files(filename, digest) VALUES(?,?)', (filename, digest))
+        finally:
+            db.close()
+
+    def stored_sound(self, filename):
+        """The bytes of a recording kept in the database by its file name (sound_files, or a result's or
+        Lexin entry's audio), or None."""
+        if Path(str(filename)).name != filename or not self.path.is_file():
+            return None
+        db = self.connect()
+        try:
+            for query in ('SELECT a.data FROM sound_files s JOIN assets a USING(digest) WHERE s.filename = ?',
+                          "SELECT a.data FROM result_media m JOIN assets a USING(digest) WHERE m.filename = ? AND m.kind = 'audio'",
+                          "SELECT a.data FROM entry_media m JOIN assets a USING(digest) WHERE m.filename = ? AND m.kind = 'audio'"):
+                row = db.execute(query + ' LIMIT 1', (filename,)).fetchone()
+                if row:
+                    return bytes(row[0])
+        finally:
+            db.close()
+        return None
+
+    def pack_sounds(self, folder, log=print):
+        """Keep every recording of folder (the database's audio folder) in the database. Returns (added,
+        already kept, not a recording). The folder is left as it is."""
+        folder = Path(folder)
+        if not folder.is_dir():
+            return 0, 0, 0
+        added = kept = skipped = 0
+        db = self.connect()
+        try:
+            known = {name for name, in db.execute('SELECT filename FROM sound_files')}
+            batch = []
+            def flush():
+                with db:
+                    for filename, digest, data in batch:
+                        db.execute('INSERT INTO assets VALUES(?,?) ON CONFLICT(digest) DO NOTHING', (digest, data))
+                        db.execute('INSERT OR REPLACE INTO sound_files(filename, digest) VALUES(?,?)', (filename, digest))
+                batch.clear()
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if not entry.is_file() or not entry.name.lower().endswith('.mp3'):
+                        skipped += entry.is_file()
+                        continue
+                    if entry.name in known:
+                        kept += 1
+                        continue
+                    data = Path(entry.path).read_bytes()
+                    if len(data) < 128 or not (data.startswith(b'ID3') or (data[0] == 255 and data[1] & 224 == 224)):
+                        skipped += 1
+                        continue
+                    batch.append((entry.name, hashlib.sha256(data).hexdigest(), data))
+                    added += 1
+                    if len(batch) >= 500:
+                        flush()
+                    if added % 10000 == 0:
+                        log(f'  {added} recordings kept so far ...')
+            if batch:
+                flush()
+        finally:
+            db.close()
+        return added, kept, skipped
+
     def put(self, key, source, word, content, sound, documents, media):
+        """media: (path, kind) of files on disk, or (filename, kind, data) of archives kept in memory."""
         backups = []
-        for path, kind in media:
-            data = path.read_bytes()
-            backups.append((path.name, kind, hashlib.sha256(data).hexdigest(), data))
+        for item in media:
+            if len(item) == 3:
+                filename, kind, data = item
+            else:
+                path, kind = item
+                filename, data = path.name, path.read_bytes()
+            backups.append((filename, kind, hashlib.sha256(data).hexdigest(), data))
         split = split_lexin(content, documents) if source == 'lexin' and content else None
         if split:
             content, documents, entries = split

@@ -91,6 +91,6 @@ Run `python main.py --check` to validate your setup. For a missing browser, repe
 
 To use the saved dictionary data from your own programs (a bot or a website), see the [database guide](docs/database.md).
 
-Each database keeps its recordings in its own folder, `Audio/<database file name>` (for example `Cache/dictionaries-English.sqlite3` → `Audio/dictionaries-English`); move or copy a database together with that folder. Recordings saved by versions before 5.20 in the shared `Audio` folder are sorted into these folders once with `python main.py --split-audio` (add `--dry-run` to only see what would move).
+Each database keeps its recordings in its own folder, `Audio/<database file name>` (for example `Cache/dictionaries-English.sqlite3` → `Audio/dictionaries-English`); every recording is also kept inside the database itself, so copying the database file alone is enough (missing files are written back from it when needed). Run `python main.py --pack-audio` once to put the recordings already in these folders into their databases. Recordings saved by versions before 5.20 in the shared `Audio` folder are sorted into these folders once with `python main.py --split-audio` (add `--dry-run` to only see what would move).
 
 See the [technical guide](TECHNICAL.md) for the dictionary catalog, advanced settings, audio, Anki compatibility, troubleshooting, cache maintenance and development. Version changes and migrations are in the [release notes](CHANGELOG.md).

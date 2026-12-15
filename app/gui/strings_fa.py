@@ -165,6 +165,8 @@ FA = {
     'field.fa': 'فارسی (fa)',
     'field.name_or_index': 'نام، یا شماره (0 = اولی)',
 
+    'field.media.copy': 'کپی صدا و تصویر در Anki',
+    'help.media.copy': 'خاموش: هیچ فایلی در پوشهٔ رسانهٔ Anki کپی نمی‌شود (فایل بستهٔ کارت‌ها همچنان فایل‌های خودش را دارد).',
     'field.media.anki_directory': 'پوشهٔ رسانهٔ Anki',
     'field.dictionary_cache.enabled': 'استفاده از کش',
     'field.dictionary_cache.path': 'فایل پایگاه داده',
