@@ -21,6 +21,8 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from app.form_notes import describe_forms
+
 INDEX_VERSION = '2'
 # Index versions brought up to date by indexing again only some results: {old version: results WHERE}.
 # 2 (5.21.2): the idioms, phrases, lists and other dictionaries' meanings of Cambridge and Oxford cards.
@@ -646,7 +648,7 @@ def saved_cards(path, word, wanted=None, audio_dir=None):
                     store = DictionaryCache(path)
                     html = _with_play_buttons(source, html, documents, audio_dir,
                                               lambda name: store.archived(name) or store.stored_sound(name), saved_word)
-                found.append({'source': source, 'translation': '', 'html': html,
+                found.append({'source': source, 'translation': '', 'html': describe_forms(html),
                               'sound': sound[7:-1] if sound else '', 'saved_at': saved_at or ''})
                 if len(seen) >= 3:
                     break
@@ -663,7 +665,7 @@ def saved_cards(path, word, wanted=None, audio_dir=None):
             continue
         html = store.offline_answer(word, variant, audio_dir=audio_dir)
         if html:
-            found.append({'source': 'lexin', 'translation': translation, 'html': html,
+            found.append({'source': 'lexin', 'translation': translation, 'html': describe_forms(html),
                           'sound': sound[0][7:-1] if sound else '', 'saved_at': ''})
     return found
 

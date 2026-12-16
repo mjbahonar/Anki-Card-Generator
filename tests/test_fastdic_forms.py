@@ -89,7 +89,7 @@ class FastdicFormTests(unittest.TestCase):
         ctx = self.context(offline_forms=True)
         content = dictionary_content('fastdic', 'ran', 2, ctx)
         self.assertIn('lexin-form-note', content)
-        self.assertIn('ran → <b>run</b>', content)
+        self.assertIn('<strong>ran</strong> is the <strong>past simple</strong> form of <b>run</b>', content)
         self.assertTrue(content.endswith(run))
         self.assertTrue(ctx.last_offline)
         self.assertIn('"offline_forms": true', self.rows()['ran'])
@@ -105,7 +105,7 @@ class FastdicFormTests(unittest.TestCase):
         self.assertFalse(online.last_offline)
         offline = self.context(pages=requests.ConnectionError('no internet'))
         content = dictionary_content('fastdic', 'running', 3, offline)
-        self.assertIn('running → <b>run</b>', content)
+        self.assertIn('<strong>running</strong> is the <strong>present participle</strong> form of <b>run</b>', content)
         self.assertTrue(offline.last_offline and offline.store_skipped)
         self.assertNotIn('running', self.rows())  # The next run with internet asks Fastdic again.
 
@@ -133,7 +133,7 @@ class FastdicFormTests(unittest.TestCase):
         from app import dictionary_cache
         dictionary_cache.FORMS_INDEXED.clear()  # A new program run: the database is checked for unindexed results.
         ctx = self.context(offline_forms=True)
-        self.assertIn('ran → <b>run</b>', dictionary_content('fastdic', 'ran', 2, ctx))
+        self.assertIn('<strong>ran</strong> is the <strong>past simple</strong> form of <b>run</b>', dictionary_content('fastdic', 'ran', 2, ctx))
 
     def test_unindexed_results_are_looked_for_once_per_program_run(self):
         from unittest.mock import patch
@@ -186,7 +186,7 @@ class BaseWordTests(FastdicFormTests):
         absorb = self.save('absorb', ABSORB, 'https://fastdic.com/word/absorb')
         content = self.save('absorbed', ABSORBED, 'https://fastdic.com/word/absorbed')
         self.assertIn('مجذوب', content)  # Its own page first,
-        self.assertIn('absorbed → <b>absorb</b>', content)  # then absorb's card.
+        self.assertIn('form of <b>absorb</b>', content)  # then absorb's card.
         self.assertTrue(content.endswith(absorb))
         self.assertNotIn('lexin-form-note', self.stored('absorbed'))  # Added when shown, not saved twice.
         self.assertNotIn('absorb →', dictionary_content('fastdic', 'absorb', 3, self.context()))
@@ -195,8 +195,8 @@ class BaseWordTests(FastdicFormTests):
         self.save('absorb', ABSORB, 'https://fastdic.com/word/absorb')
         self.save('absorbed', ABSORBED, 'https://fastdic.com/word/absorbed')
         content = dictionary_content('fastdic', 'absorbs', 3, self.context(offline_forms=True))
-        self.assertIn('absorbs → <b>absorb</b>', content)
-        self.assertNotIn('→ <b>absorbed</b>', content)  # absorbed is itself a form of absorb.
+        self.assertIn('<strong>absorbs</strong> is the <strong>third-person singular</strong> form of <b>absorb</b>', content)
+        self.assertNotIn('form of <b>absorbed</b>', content)  # absorbed is itself a form of absorb.
         self.assertNotIn('مجذوب', content)
 
     def test_word_forms_on_the_database_page_count_fastdic_too(self):

@@ -60,7 +60,7 @@ def cache_key(name, word, config, audio=False, extra=None):
 # A result found through an inflected form ("gikk → gå") carries this note in its content: an
 # indirect translation. Statuses: found (direct), indirect, not_found.
 INDIRECT_MARK = '%lexin-form-note%'
-FORM_NOTE = re.compile(r'lexin-form-note">.*?→ <b>(.*?)</b>', re.S)
+FORM_NOTE = re.compile(r'lexin-form-note(?: described)?"[^>]*>.*?(?:→|form of)(?: <strong>å</strong>)? <b>(.*?)</b>', re.S)
 
 
 def key_translation(key):

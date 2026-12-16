@@ -929,6 +929,12 @@ def cambridge_page(url, selector, ctx):
 
 
 def dictionary_content(name, word, number, ctx):
+    """The dictionary's card for word ('' when it has none), as shown and put on Anki cards."""
+    from app.form_notes import describe_forms
+    return describe_forms(_shown_content(name, word, number, ctx))
+
+
+def _shown_content(name, word, number, ctx):
     if name == 'lexin':
         content = _dictionary_content(name, word, number, ctx)
         for variant in hyphen_variants(word) if not content else ():

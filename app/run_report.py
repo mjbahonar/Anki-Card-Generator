@@ -182,12 +182,14 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
                     f'<div class="bar">{parts}</div><div class="bar-legend">{_e(legend or "no lookups")}'
                     f'{" · %d cached" % stats["cached"] if stats["cached"] else ""}</div></div>')
 
+    from app.exercises import split_tags
     meta = [
         ('Text file' if is_text_input(config) else 'Workbook', f"{Path(str(inp['file'])).name} · {sheet}{rows_text}"),
         ('Languages', f"{section('language')['source']} → {section('language')['translation_target']}"
                       f" · exercises {data.get('practice', {}).get('question_language', '')} → {data.get('practice', {}).get('answer_language', '')}"),
         ('Anki deck', 'None: database only (words saved in the dictionary database)' if database_only
                       else f"{section('anki')['deck_name']} · ID {section('anki')['deck_id']}"),
+        *([('Deck tags', ', '.join(split_tags(section('anki')['tags'])))] if section('anki').get('tags', '').strip() and not database_only else []),
         ('Dictionaries', ', '.join(source_titles.get(n, n) for n in sources) or 'none'),
         ('Started', started_at.strftime('%Y-%m-%d %H:%M')),
         ('Duration', duration),

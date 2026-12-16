@@ -163,14 +163,14 @@ class OxfordSavedFormTests(unittest.TestCase):
         go = self.save_go()
         ctx = self.context(requests.ConnectionError('no internet'))
         content = dictionary_content('oxford', 'went', 2, ctx)
-        self.assertIn('went → <b>go</b>', content)
+        self.assertIn('<strong>went</strong> is the <strong>past simple</strong> form of <b>go</b>', content)
         self.assertTrue(content.endswith(go))
         self.assertTrue(ctx.last_offline and ctx.store_skipped)
 
     def test_offline_forms_answers_without_asking_oxford(self):
         self.save_go()
         ctx = self.context(offline_forms=True)  # Any request fails the test.
-        self.assertIn('goes → <b>go</b>', dictionary_content('oxford', 'goes', 2, ctx))
+        self.assertIn('<strong>goes</strong> is the <strong>third-person singular</strong> form of <b>go</b>', dictionary_content('oxford', 'goes', 2, ctx))
         self.assertTrue(ctx.last_offline)
 
     def test_not_found_is_not_answered_from_saved_words(self):

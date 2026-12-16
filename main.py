@@ -253,14 +253,11 @@ def run(config, context_factory=SourceContext, database_only=False):
     words, active = [lookup_word(record) for record in records], display_sources(config)
     for skipped_row in input_skips:
         print(f"SKIP Excel row {skipped_row['row']}: {skipped_row['message']}", flush=True)
-    requested = [name for name, options in config.section('sources').items() if options['enabled']]
-    skipped = [name for name in requested if name not in active]
-    print(f'Anki Card Generator V{VERSION} | {config.section("language")["source"]} | {len(words)} words', flush=True)
-    print('Sources: ' + (', '.join(active) or 'none'), flush=True)
+    from app.run_summary import print_summary, summary_rows
+    print(f'Anki Card Generator V{VERSION}', flush=True)
+    print_summary(summary_rows(config, records, database_only))
     limit = config.section('runtime').get('source_timeout_seconds', 30)
     print(f'Source time budget: {limit}s' if limit else 'Source time budget: disabled', flush=True)
-    if skipped:
-        print('Skipped sources incompatible with this language: ' + ', '.join(skipped), flush=True)
     if database_only:
         print('Database only: the words are looked up and saved in the dictionary database; no deck or other '
               'files are made, only the run report.', flush=True)
@@ -929,14 +926,15 @@ def main(argv=None):
             return fetch_lexin(args.config, args.fetch_lexin)
         config = load_config(args.config)
         if args.check:
+            from app.run_summary import print_summary, summary_rows
             records, skipped = read_records(config)
-            words = [row['Words'] for row in records]
             for item in skipped:
                 print(f"SKIP Excel row {item['row']}: {item['message']}")
             mismatch = language_mismatch(config, records)
             if mismatch:
                 raise ConfigError(mismatch)
-            print(f'Configuration OK: {len(words)} words. Sources: {", ".join(display_sources(config))}')
+            print('Configuration OK' if records else 'No usable words in the input')
+            print_summary(summary_rows(config, records))
             return 0 if records else 1
         return run(config, database_only=args.database_only)
     except (ConfigError, OSError, ValueError, ImportError) as exc:

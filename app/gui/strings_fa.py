@@ -230,6 +230,7 @@ FA = {
     'field.anki.deck_name': 'نام دک',
     'field.anki.deck_id': 'شناسهٔ دک',
     'field.anki.model_id': 'شناسهٔ مدل',
+    'field.anki.tags': 'تگ‌های این دک',
     'field.audio.enabled': 'صدا فعال باشد',
     'field.audio.priority': 'منابع برای زبان‌های دیگر',
     'field.audio.directory': 'پوشهٔ صدا',
@@ -314,6 +315,7 @@ FA = {
     'help.anki.deck_name': 'دک فعال؛ بعد از اولین وارد کردن، نام دک را عوض نکنید',
     'help.anki.deck_id': 'شناسهٔ دک فعال؛ بعد از اولین وارد کردن ثابت بماند',
     'help.anki.model_id': 'مدل واژگان موجود؛ تغییر ندهید',
+    'help.anki.tags': 'تا وقتی عوضشان نکنید به همهٔ کارت‌های اجراهای بعدی اضافه می‌شوند، کنار تگ نوع کارت و تگ‌های ردیف ورودی. بین تگ‌ها کاما بگذارید؛ :: تگ تودرتو می‌سازد (Norsk::Kapittel3). خالی یعنی هیچ.',
     'help.runtime.source_timeout_seconds': 'سقف کل زمان هر منبع؛ 0 = بدون سقف',
     'help.runtime.translation_attempts': 'فقط اگر منبع ترجمه روشن باشد',
 

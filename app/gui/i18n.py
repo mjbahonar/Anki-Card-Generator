@@ -207,6 +207,8 @@ STRINGS = {
         'field.anki.deck_name': 'Deck name',
         'field.anki.deck_id': 'Deck ID',
         'field.anki.model_id': 'Model ID',
+        'field.anki.tags': 'Tags for this deck',
+        'help.anki.tags': 'Added to every card of the next runs until you change them, next to the tags of the card type and the input row. Put commas between tags; :: makes a nested tag (Norsk::Kapittel3). Empty: none.',
         'field.audio.priority': 'Providers for other languages',
         'field.audio.directory': 'Audio folder',
         'field.audio.cache': 'Reuse downloaded audio',

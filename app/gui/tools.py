@@ -315,6 +315,7 @@ def _look_up(factory, config, word, names, translations, every_lexin, stop_check
 
 
 def _finish_lookup(config, word, sources, first, lexins):
+    from app.form_notes import describe_forms
     from app.lexin_scraper import LEXIN_TRANSLATIONS, split_lookup
     from app.sources import lexin_store_variant
     suggestions = []
@@ -330,7 +331,7 @@ def _finish_lookup(config, word, sources, first, lexins):
                     lookup_text, lexin_store_variant('bokmal' if variant == 'both' else variant, lexin['translation']),
                     audio_dir=config.audio_dir())
                 if content:
-                    lexin.update(status='ok', html=content, offline=True)
+                    lexin.update(status='ok', html=describe_forms(content), offline=True)
         if not any(s['status'] == 'ok' for s in sources):
             suggestions = store.suggest(lookup_text)  # kjott -> kjøtt
     audio = first.audio.name if first.audio is not None and Path(first.audio).is_file() else ''

@@ -3,4 +3,4 @@
 Other projects should import only ``app.api``; everything else is internal.
 """
 
-__version__ = '5.24.0'
+__version__ = '5.25.0'

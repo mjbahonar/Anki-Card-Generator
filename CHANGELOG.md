@@ -1,5 +1,13 @@
 # Release notes
 
+## v5.25.0 — 2026-12-16
+
+- **Inflected forms are explained**: instead of `gleder → glede`, cards and the Dictionary page say *gleder is the plural indefinite form of glede (flertall ubestemt form)*, for Lexin, Fastdic and Oxford, also for words already saved (no new lookup). A word that can be several things gets one list on top (*lyst*: a noun itself, the neuter of *lys*, the past participle of *å lyse*), with the short note above each group; a form the dictionary does not list keeps the short note.
+- **Tags for a whole deck**: new `anki.tags` (optional; *Tags for this deck* on the Output & deck page) adds tags to every card of a run, whatever the input file.
+- **Check says what a run would do**: words, input, languages, dictionaries, recording order, deck, tags, outputs and database, in aligned lines; a run starts with the same summary.
+- Known limitations: cards already in Anki change only when their deck is generated and imported again; other roles of a word that has its own entry are listed only when their entries are already in the database.
+- Tested: 465 unit tests, `--check`, flash-cards' 58 tests; live decks of three words with the sentences and the tags read back from the `.apkg`; cards and the window checked light and dark in a browser, not in Anki itself.
+
 ## v5.24.0 — 2026-12-15
 
 - **Text file input**: `input.file` can be a `.txt` file with one word per line and nothing else. Types, tags and answers still need a workbook.

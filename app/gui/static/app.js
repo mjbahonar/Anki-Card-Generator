@@ -672,12 +672,14 @@ function renderDecks(group) {
   const row = (title, control, help) => el('div', { class: 'field' },
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
     help ? el('div', { class: 'field-help', text: help }) : null);
-  const others = group.fields.filter((f) => f.key !== 'deck_name' && f.key !== 'deck_id');
+  const tags = state.fields.get('anki.tags');
+  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags'].includes(f.key));
   const changed = !same(active, [state.baseline.get('anki.deck_name'), state.baseline.get('anki.deck_id')]) || decksChanged();
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: groupTitle(group) }), changed ? el('span', { class: 'changed-dot' }) : null),
     el('div', { class: 'card-body' },
       row(t('deck.active'), picker, t('deck.active_help')),
+      tags ? renderField(tags) : null,
       row(t('deck.saved'), rows, t('deck.saved_help')),
       row(t('deck.add'), el('div', { class: 'deck-add' }, newName, newId,
         el('button', { class: 'btn', text: t('deck.add_button'), onclick: add })), t('deck.add_help')),
@@ -1998,6 +2000,11 @@ function appendLog(lines) {
     else if (/^=+$/.test(trimmed)) cls = /^=+$/.test(trimmed) ? 'dim rule' : 'dim';
     // "Saved: <path>" shows the file name; the whole path is in its tooltip.
     const file = trimmed.match(/^Saved: .*[\\/]([^\\/]+)$/);
+    const fact = line.match(/^  ([A-Z][a-z]+(?: [a-z]+)?) {2,}(\S.*)$/);  // The summary of Check: name and value.
+    if (fact) {
+      log.append(el('span', { class: 'fact' }, el('span', { class: 'dim', text: fact[1] }), el('span', { text: fact[2] })), '\n');
+      continue;
+    }
     log.append(file ? el('span', { class: cls, text: 'Saved: ' + file[1], title: trimmed.slice(7) })
       : cls ? el('span', { class: cls, text: line }) : line, '\n');
   }

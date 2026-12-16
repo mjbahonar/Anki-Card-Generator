@@ -147,6 +147,7 @@ def _groups(table, path):
 # with their default value. (section, key, default, comment)
 ADDED_SETTINGS = (
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
+    ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
 )
 # Whole sections newer than some config.toml files, added after the named one: (section, key, after, lines).
 ADDED_TABLES = (
@@ -172,6 +173,12 @@ def _with_added(doc):
         if isinstance(table, Table) and key not in table:
             item = tomlkit.item(default)
             item.comment(comment)
+            body = table.value.body
+            last = max((i for i, (_, value) in enumerate(body) if isinstance(value, Table)), default=None)
+            if last is not None:  # Before its sub-tables ([anki.saved_decks]) and the comments that introduce them.
+                plain = [i for i, (name, value) in enumerate(body) if name is not None and not isinstance(value, Table)]
+                table.value._insert_at(plain[-1] + 1, key, item)
+                continue
             tail = _detach_tail(table)  # Comments that introduce the next section stay after the new line.
             table.add(key, item)
             table.value.body.extend(tail)

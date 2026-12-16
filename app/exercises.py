@@ -53,6 +53,16 @@ def lookup_word(record):
     return record['Answer'] if record['Kind'] == 'reverse' else record['Words']
 
 
+def split_tags(text):
+    """Anki tags written with commas between them; a tag cannot hold spaces."""
+    return list(dict.fromkeys(re.sub(r'\s+', '_', tag.strip()) for tag in text.replace('،', ',').split(',') if tag.strip()))
+
+
+def card_tags(config, kind, own=''):
+    """A card's tags: its type's, the deck's (anki.tags) and the ones in its own row."""
+    return list(dict.fromkeys([options(config, kind)['tag'], *split_tags(config.section('anki').get('tags', '')), *split_tags(own)]))
+
+
 def options(config, kind):
     return {**DEFAULTS[kind], **config.data.get('cards', {}).get(kind, {})}
 
@@ -166,7 +176,7 @@ def read_text_records(config):
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
-        records.append(dict(Words=word, Kind='normal', Answer='', Meaning='', Tags=[options(config, 'normal')['tag']],
+        records.append(dict(Words=word, Kind='normal', Answer='', Meaning='', Tags=card_tags(config, 'normal'),
                             InputRow=line))
         if settings['max_words'] and len(records) >= settings['max_words']:
             break
@@ -237,10 +247,7 @@ def read_records(config):
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
-        import re
-        tag_list = [re.sub(r'\s+', '_', tag.strip()) for tag in tags.replace('،', ',').split(',') if tag.strip()]
-        tag_list = list(dict.fromkeys([options(config, kind)['tag'], *tag_list]))
-        records.append(dict(Words=question, Kind=kind, Answer=answer, Meaning=meaning, Tags=tag_list, InputRow=line))
+        records.append(dict(Words=question, Kind=kind, Answer=answer, Meaning=meaning, Tags=card_tags(config, kind, tags), InputRow=line))
         if settings['max_words'] and len(records) >= settings['max_words']:
             break
     if not records and not skipped:
