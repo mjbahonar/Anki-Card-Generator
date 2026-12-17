@@ -80,7 +80,7 @@ def load_config(path, check_files=True):
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
                      'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
-                    {'saved_decks', 'tags'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
+                    {'saved_decks', 'tags', 'subdecks', 'subdeck_tags'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
             raise ConfigError(f'Unknown setting in [{section}]: {set(data[section]) - set(keys) - optional}')
     if type(data['output'].get('skip_not_found', True)) is not bool:
@@ -159,6 +159,10 @@ def load_config(path, check_files=True):
         raise ConfigError(f'input.last_row ({last_row}) is before input.first_row ({first_row})')
     if not isinstance(data['anki'].get('tags', ''), str):
         raise ConfigError('anki.tags must be text: tags for every card of the deck, with commas between them')
+    if type(data['anki'].get('subdecks', False)) is not bool:
+        raise ConfigError('anki.subdecks must be true or false: a subdeck for each tag')
+    if not isinstance(data['anki'].get('subdeck_tags', ''), str):
+        raise ConfigError('anki.subdeck_tags must be text: the tags that make a subdeck, with commas between them')
     # Optional list of decks to switch between (name = deck_id); only deck_name/deck_id are used for output.
     saved = data['anki'].get('saved_decks', {})
     if not isinstance(saved, dict) or any(not name.strip() or type(deck) is not int or not 1 <= deck <= 2**63 - 1

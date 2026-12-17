@@ -53,6 +53,25 @@ def _audio(config, records):
     return rows
 
 
+def subdeck_text(config, records):
+    """'off', or the subdecks of a run with their number of cards."""
+    if not config.section('anki').get('subdecks', False):
+        return 'off'
+    from app.anki_exporter import deck_names
+    from app.exercises import split_tags
+    wanted = split_tags(config.section('anki').get('subdeck_tags', ''))
+    counts, main = {}, config.section('anki')['deck_name']
+    for name in deck_names(records, config):
+        counts[name] = counts.get(name, 0) + 1
+    rest = counts.pop(main, 0)
+    parts = [f'{name[len(main) + 2:]} ({number})' for name, number in counts.items()]
+    if len(parts) > 12:
+        parts = [*parts[:12], f'{len(parts) - 12} more']
+    such = 'one of these tags' if wanted else 'a tag'
+    return (f'only for {", ".join(wanted)}: ' if wanted else 'by tag: ') + (', '.join(parts) or f'none, no card has {such}') + (
+        f' · without {such}, in the deck itself: {rest}' if rest and parts else '')
+
+
 def summary_rows(config, records, database_only=False):
     """[(label, text)] about the input, languages, dictionaries, audio, deck, tags and database."""
     from app.anki_exporter import display_sources
@@ -92,6 +111,7 @@ def summary_rows(config, records, database_only=False):
         formats = config.section('output')['formats']
         rows.append(('Deck', f'{deck["deck_name"]} · ID {deck["deck_id"]}'
                      + ('' if 'apkg' in formats else ' · no .apkg file (output.formats)')))
+        rows.append(('Subdecks', subdeck_text(config, records)))
         own = split_tags(deck.get('tags', ''))
         rows.append(('Deck tags', ', '.join(own) or 'none'))
         rows.append(('Card tags', ', '.join(dict.fromkeys(

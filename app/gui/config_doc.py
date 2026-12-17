@@ -148,6 +148,8 @@ def _groups(table, path):
 ADDED_SETTINGS = (
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
+    ('anki', 'subdecks', False, "true = each card in a subdeck named after its first tag (its row's, else the one in tags)"),
+    ('anki', 'subdeck_tags', '', 'With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag'),
 )
 # Whole sections newer than some config.toml files, added after the named one: (section, key, after, lines).
 ADDED_TABLES = (

@@ -682,14 +682,16 @@ function renderDecks(group) {
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
     help ? el('div', { class: 'field-help', text: help }) : null);
   const tags = state.fields.get('anki.tags');
+  const subdecks = [state.fields.get('anki.subdecks'), state.fields.get('anki.subdeck_tags')].filter(Boolean);
   const style = state.fields.get('style.file');  // Also on the Appearance page.
-  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags'].includes(f.key));
+  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags', 'subdecks', 'subdeck_tags'].includes(f.key));
   const changed = !same(active, [state.baseline.get('anki.deck_name'), state.baseline.get('anki.deck_id')]) || decksChanged();
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: groupTitle(group) }), changed ? el('span', { class: 'changed-dot' }) : null),
     el('div', { class: 'card-body' },
       row(t('deck.active'), picker, t('deck.active_help')),
       tags ? renderField(tags) : null,
+      subdecks.map(renderField),
       style ? renderField(style) : null,
       row(t('deck.saved'), rows, t('deck.saved_help')),
       row(t('deck.add'), el('div', { class: 'deck-add' }, newName, newId,

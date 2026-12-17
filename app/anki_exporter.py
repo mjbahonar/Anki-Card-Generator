@@ -76,17 +76,39 @@ def note_guid(row, config):
                            config.section('language')['source'], normalize_headword(row['Words']))
 
 
+def deck_names(rows, config):
+    """The full deck name of every row: the deck, or its subdeck (anki.subdecks). Anki does not tell a1 from A1 in deck
+    names, so the spelling that came first is used."""
+    names, seen = [], {}
+    for row in rows:
+        name = config.section('anki')['deck_name']
+        for part in row.get('Subdeck', '').split('::') if row.get('Subdeck') else ():
+            name = seen.setdefault(f'{name}::{part}'.casefold(), f'{name}::{part}')
+        names.append(name)
+    return names
+
+
+def subdeck_id(name, config):
+    """A fixed ID for a subdeck, made from the deck's ID and the rest of the name."""
+    import hashlib
+    settings = config.section('anki')
+    rest = name[len(settings['deck_name']):].casefold()
+    return (1 << 52) + int(hashlib.sha256(f'{settings["deck_id"]}{rest}'.encode('utf-8')).hexdigest()[:12], 16)
+
+
 def write_import_csv(rows, path, config):
     """Positional field mapping supports distinct existing note types in one file."""
     import csv
     with path.open('w', encoding='utf-8-sig', newline='') as stream:
-        stream.write('#separator:Comma\n#html:true\n#notetype column:1\n#tags column:2\n#guid column:3\n')
+        subdecks = config.section('anki').get('subdecks', False)
+        stream.write('#separator:Comma\n#html:true\n#notetype column:1\n#tags column:2\n#guid column:3\n'
+                     + ('#deck column:4\n' if subdecks else ''))
         writer = csv.writer(stream)
-        for row in rows:
+        for row, deck in zip(rows, deck_names(rows, config)):
             kind = row.get('Kind', 'normal')
             name = 'Unified Vocabulary V5' if kind == 'normal' else exercise_model_name(kind)
             values = note_values(row, config)
-            writer.writerow([name, ' '.join(row.get('Tags', [])), note_guid(row, config), *values, *([''] * (len(FIELDS) - len(values)))])
+            writer.writerow([name, ' '.join(row.get('Tags', [])), note_guid(row, config), *([deck] if subdecks else []), *values, *([''] * (len(FIELDS) - len(values)))])
 
 
 def generate_anki_package(rows, output_path, config, media_files):
@@ -98,10 +120,12 @@ def generate_anki_package(rows, output_path, config, media_files):
                          fields=[{'name': name} for name in FIELDS],
                          templates=[{'name': 'Vocabulary', 'qfmt': '<div class="front">{{FrontField}}</div>',
                                      'afmt': answer_template(config)}], css=css, sort_field_index=0)
-    deck = genanki.Deck(settings['deck_id'], settings['deck_name'])
+    decks = {settings['deck_name']: genanki.Deck(settings['deck_id'], settings['deck_name'])}
     exercise_models = {}
     references = set()
-    for row in rows:
+    for row, deck_name in zip(rows, deck_names(rows, config)):
+        if deck_name not in decks:
+            decks[deck_name] = genanki.Deck(subdeck_id(deck_name, config), deck_name)
         word = row['Words']
         values = note_values(row, config)
         kind = row.get('Kind', 'normal')
@@ -122,12 +146,12 @@ def generate_anki_package(rows, output_path, config, media_files):
                     css=css, sort_field_index=1)
             selected_model = exercise_models[kind]
         guid = note_guid(row, config)
-        deck.add_note(genanki.Note(model=selected_model, fields=values, guid=guid, tags=row.get('Tags', [])))
+        decks[deck_name].add_note(genanki.Note(model=selected_model, fields=values, guid=guid, tags=row.get('Tags', [])))
         content = ''.join(values)
         references.update(re.findall(r'\[sound:([^\]]+)\]', content))
         references.update(re.findall(r'<(?:img|audio)[^>]+src=["\']([^"\']+)', content))
     references.update(re.findall(r'url\(["\']?([^"\')]+)', css))
-    package = genanki.Package(deck)
+    package = genanki.Package(list(decks.values()))
     package.media_files = [str(Path(path).resolve()) for path in sorted(set(media_files))
                            if Path(path).is_file() and Path(path).name in references]
     package.write_to_file(str(output_path))

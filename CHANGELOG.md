@@ -1,5 +1,11 @@
 # Release notes
 
+## v5.27.0 — 2026-12-17
+
+- **A subdeck for each tag**: new `anki.subdecks` (optional, off by default; *A subdeck for each tag* on the Output & deck page) puts each card in a subdeck named after the first tag of its row, or else the first of `anki.tags`; `::` nests. `anki.subdeck_tags` limits it to the tags you list (`A1, Kapittel*`). Check and every run list the subdecks with their number of cards. Note identities do not change; cards already in Anki are updated but stay in the deck they are in.
+- Known limitations: a card is in one subdeck only, the first matching tag's; Anki does not move cards it already has (Browse, `tag:…`, Cards > Change Deck does).
+- Tested: 482 unit tests, `--check`, flash-cards' 58 tests; live Lexin decks with every tag and with listed tags only, the subdeck of each card read back from the `.apkg`; the settings window checked in a browser. Not imported into Anki itself.
+
 ## v5.26.0 — 2026-12-17
 
 - **Six more card styles**, light and dark, for every dictionary and card type: *Colours* (after Norsk Trainer's cards: each card type has its own colour, the question in a tinted box), *Calm* (warm paper, serif letters, every part in a sheet of its own), *Pink*, *Blue* (white letters on a blue box), *iOS* (white groups on grey) and *Ubuntu* (aubergine title bar, orange). `Styles/For Anki` has each style in one piece, to paste into Anki by hand (`python main.py --export-styles` writes them again). Choose one on the Appearance or Output & deck page; *Classic* looks the same as before and stays the default. Check and every run name the chosen style.

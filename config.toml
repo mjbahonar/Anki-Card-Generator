@@ -216,6 +216,8 @@ deck_name = "My Vocabulary"     # Active deck; do not change a deck's name after
 deck_id = 2059400451            # Active deck's ID; keep fixed after the first import
 model_id = 1559328451           # Existing vocabulary model; do not change
 tags = ""                       # Tags for every card of the deck, with commas between them: "Kapittel3, A2"
+subdecks = false                # true = each card in a subdeck named after its first tag (its row's, else the one in tags)
+subdeck_tags = ""               # With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag
 
 # Saved decks (name = deck_id). Switch in the GUI (python main.py --gui),
 # or copy a name and ID into deck_name/deck_id above. Each deck needs its own ID.

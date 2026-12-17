@@ -44,6 +44,8 @@ Edit the existing sections in **`config.toml`**:
 | `sources.*.enabled` | The dictionaries you want on your cards |
 | `anki.deck_name` | Your deck name (keep several under `[anki.saved_decks]` and switch between them) |
 | `anki.tags` | Tags for every card of the deck, with commas between them (`"Kapittel3, A2"`; `::` nests); empty for none |
+| `anki.subdecks` | `true` puts each card in a subdeck named after the first tag of its row, or else the first of `anki.tags`; `false` (default): one deck |
+| `anki.subdeck_tags` | Which tags make a subdeck, with commas between them (`"A1, Kapittel*"`); empty: every tag |
 | `input.max_words` | `3` for a small trial; `0` for the full list |
 | `output.formats` | Add `"report"` for a PDF and PNG run report (counts, every word, all settings) |
 | `input.first_row` / `input.last_row` | Only these Excel rows, e.g. `10` to `50`; `0` = no limit. A range without words stops the run with an error |

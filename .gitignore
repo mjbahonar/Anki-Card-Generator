@@ -32,5 +32,6 @@ __pycache__/
 # Personal files: settings copies, own word lists and launcher
 /config.backup-*.toml
 /Configs/
+/Created Decks/
 /Lexin word list/
 /GUI.bat

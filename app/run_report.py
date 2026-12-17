@@ -135,7 +135,7 @@ def _cell(cell):
     return f'<td class="st {css}" title="{_e(tip)}">{text}{cached}</td>'
 
 
-def build_html(config, summary, outcomes, sources, status, started_at, elapsed, paths, input_skips, database_only=False):
+def build_html(config, summary, outcomes, sources, status, started_at, elapsed, paths, input_skips, database_only=False, subdecks=''):
     data = config.data
     section = config.section
     label, tone = STATUS_LABELS.get(status, (status.title(), 'warn'))
@@ -190,6 +190,7 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
                       f" · exercises {data.get('practice', {}).get('question_language', '')} → {data.get('practice', {}).get('answer_language', '')}"),
         ('Anki deck', 'None: database only (words saved in the dictionary database)' if database_only
                       else f"{section('anki')['deck_name']} · ID {section('anki')['deck_id']}"),
+        *([('Subdecks', subdecks)] if subdecks else []),
         *([('Deck tags', ', '.join(split_tags(section('anki')['tags'])))] if section('anki').get('tags', '').strip() and not database_only else []),
         *([] if database_only else [('Card style', style_name(config.resolve(section('style')['file'])))]),
         ('Dictionaries', ', '.join(source_titles.get(n, n) for n in sources) or 'none'),
@@ -350,8 +351,12 @@ def write_report(config, console_report, rows, input_skips, errors, paths, failu
     output = config.resolve(config.section('output')['directory'])
     output.mkdir(parents=True, exist_ok=True)
     pdf, png = output / f'{stem}_report.pdf', output / f'{stem}_report.png'
+    from app.exercises import joined_rows
+    from app.run_summary import subdeck_text
+    subdecks = '' if database_only or not config.section('anki').get('subdecks', False) else \
+        subdeck_text(config, joined_rows(rows, config))
     page_html = build_html(config, summary, outcomes, sources, status, console_report.started_at, elapsed,
-                           [*paths, pdf, png], input_skips, database_only)
+                           [*paths, pdf, png], input_skips, database_only, subdecks)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)

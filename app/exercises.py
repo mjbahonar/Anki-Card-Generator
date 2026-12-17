@@ -102,6 +102,29 @@ def card_tags(config, kind, own=''):
     return list(dict.fromkeys([options(config, kind)['tag'], *split_tags(config.section('anki').get('tags', '')), *split_tags(own)]))
 
 
+def makes_subdeck(tag, wanted):
+    """Is this tag one of anki.subdeck_tags (none listed: every tag is)? A listed tag counts with the tags nested in it,
+    and * stands for any text (Kapittel*)."""
+    from fnmatch import fnmatchcase
+    tag = tag.casefold()
+    return not wanted or any(fnmatchcase(tag, name.casefold()) or fnmatchcase(tag, name.casefold() + '::*') for name in wanted)
+
+
+def subdeck(config, own=''):
+    """{'Subdeck': name} for a record when anki.subdecks is on: the first tag of its row that makes a subdeck, else the
+    first of the deck's tags (anki.tags), never the card type's. :: in a tag nests, as in Anki. Without one: {}, the
+    deck itself."""
+    settings = config.section('anki')
+    if not settings.get('subdecks', False):
+        return {}
+    wanted = split_tags(settings.get('subdeck_tags', ''))
+    for tag in (*split_tags(own), *split_tags(settings.get('tags', ''))):
+        name = '::'.join(part for part in tag.split('::') if part)
+        if name and makes_subdeck(name, wanted):
+            return {'Subdeck': name}
+    return {}
+
+
 def options(config, kind):
     return {**DEFAULTS[kind], **config.data.get('cards', {}).get(kind, {})}
 
@@ -216,7 +239,7 @@ def read_text_records(config):
             continue
         seen.add(key)
         records.append(dict(Words=word, Kind='normal', Answer='', Meaning='', Tags=card_tags(config, 'normal'),
-                            InputRow=line))
+                            InputRow=line, **subdeck(config)))
         if settings['max_words'] and len(records) >= settings['max_words']:
             break
     if not records:
@@ -288,7 +311,8 @@ def read_records(config):
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
-        records.append(dict(Words=question, Kind=kind, Answer=answer, Meaning=meaning, Tags=card_tags(config, kind, tags), InputRow=line))
+        records.append(dict(Words=question, Kind=kind, Answer=answer, Meaning=meaning, Tags=card_tags(config, kind, tags), InputRow=line,
+                            **subdeck(config, tags)))
         if settings['max_words'] and len(records) >= settings['max_words']:
             break
     if not records and not skipped:
