@@ -12,22 +12,31 @@ Designed to make vocabulary learning more organized, engaging, and effective, th
 
 | Feature | Details |
 |---|---|
-| Vocabulary | 1254 words |
+| Vocabulary | 1284 words |
 | Course coverage | Lessons 1–10 |
 | Organization | Lessons, sub-lessons & subdecks |
 | Pronunciation | LEXIN audio |
 | Dictionary | LEXIN Bokmål–English |
 | Theme support | Light & Dark mode |
 
+## 👀 Card Previews
+
+Here are a few examples of the card design:
+
+### Samples
+![samples](sample.jpeg)
+
+
 ## 📚 Carefully Organized
 
-All 200 vocabulary items are extracted from the official [NOW1 Vocabulary List](https://www.ntnu.edu/web/now/vocabulary).
+All 1284 vocabulary items are extracted from the official [NOW1 Vocabulary List](https://www.ntnu.edu/web/now/vocabulary).
 
 The words follow the original course sequence, from Lesson 1 through Lesson 10.
 
 - Every word has lesson and sub-lesson tags.
 - Separate subdecks are available for each lesson.
 - Vocabulary follows the original NOW1 ordering.
+
 
 ## 🔊 Rich Vocabulary Cards
 
@@ -57,20 +66,14 @@ The card design supports both **Light Mode and Dark Mode**, automatically adapti
 
 Whether you study during the day or at night, the cards maintain a consistent and comfortable reading experience.
 
-## 👀 Card Previews
-
-Here are a few examples of the card design:
-
-### Samples
-![samples](sample.jpeg)
 
 
 ## ⬇️ Download
 
 Choose your preferred download method:
 
-- **Direct Download:** [Download the NOW1 Anki Deck (.apkg)](YOUR_DIRECT_DOWNLOAD_LINK)
-- **AnkiWeb:** [Get the deck from AnkiWeb](YOUR_ANKIWEB_LINK)
+- **Direct Download:** [Download the NOW1 Anki Deck (.apkg)](NOW1.apkg)
+- **AnkiWeb:** [Get the deck from AnkiWeb](https://ankiweb.net/shared/info/630357078)
 
 ---
 
