@@ -2,7 +2,7 @@
 
 **Master the vocabulary of NOW1 with a comprehensive, structured, and audio-supported Anki deck.**
 
-A complete collection of **200 Norwegian vocabulary items** from *Norwegian on the Web 1 (NOW1)*, developed by the Norwegian University of Science and Technology (NTNU).
+A complete collection of **1284 Norwegian vocabulary items** from *Norwegian on the Web 1 (NOW1)*, developed by the Norwegian University of Science and Technology (NTNU).
 
 Designed to make vocabulary learning more organized, engaging, and effective, this deck combines the official NOW1 vocabulary with detailed dictionary content from LEXIN.
 
