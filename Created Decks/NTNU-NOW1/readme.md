@@ -72,7 +72,7 @@ Whether you study during the day or at night, the cards maintain a consistent an
 
 Choose your preferred download method:
 
-- **Direct Download:** [Download the NOW1 Anki Deck (.apkg)](NOW1.apkg)
+- **Direct Download:**  [Download the NOW1 Anki Deck](https://raw.githubusercontent.com/mjbahonar/Anki-Card-Generator/main/Created%20Decks/NTNU-NOW1/NOW1.apkg)
 - **AnkiWeb:** [Get the deck from AnkiWeb](https://ankiweb.net/shared/info/630357078)
 
 ---
