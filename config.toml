@@ -7,19 +7,19 @@
 # Local originals are always retained. Blank disables copying to Anki.
 # Example: C:/Users/YourName/AppData/Roaming/Anki2/User 1/collection.media
 [media]
-anki_directory = "C:/Users/mjbah/AppData/Roaming/Anki2/bahonar.no/collection.media"
-copy = false # Copy the cards' audio and images into anki_directory; false = never
+anki_directory = ""
+copy = true                    # Copy the cards' audio and images into anki_directory; false = never
 
 # Persistent dictionary results, original entry HTML and media backups.
 [dictionary_cache]
 enabled = true
-path = "Cache/LEXIN.sqlite3"
+path = "Cache/dictionaries.sqlite3"
 refresh = false                # true fetches again; set back to false for reuse
 
 # Optional personal meaning from the fifth Excel column, first on card backs.
 [meaning]
 enabled = true                 # false hides personal meanings for every card type
-html = true                   # true reads Meaning cells as HTML (tables, links, <br>); Excel formatting is then ignored
+html = false                   # true reads Meaning cells as HTML (tables, links, <br>); Excel formatting is then ignored
 
 # ======================================================================
 # 01. LANGUAGES
@@ -32,8 +32,8 @@ translation_target = "en"      # Used by translation sources when enabled
 # Exercises: English prompts -> Norwegian (Bokmål) answers.
 # This pair is independent of the vocabulary dictionary direction above.
 [practice]
-question_language = "no"
-answer_language = "en"         # nb = Bokmål; nn = Nynorsk; en = English; fa = Persian
+question_language = "en"
+answer_language = "nb"         # nb = Bokmål; nn = Nynorsk; en = English; fa = Persian
 model_id_base = 1559328500       # Keep fixed after the first exercise import
 # Optional custom display names: [practice.language_names]
 # xx = "Language name"
@@ -47,7 +47,7 @@ model_id_base = 1559328500       # Keep fixed after the first exercise import
 # Without a header: header = false, word_column = 0.
 # With a header: header = true, word_column = 0 (or the first header name).
 [input]
-file = "Input Excels/NOW1-Complete.xlsx"         # Your workbook; example template is supplied separately
+file = "Input.xlsx"         # Your workbook, or a .txt file with one word per line (nothing else in it)
 sheet = 0                      # First worksheet, or its name
 header = true                 # Set true ONLY when row 1 contains column names
 word_column = 0                # First input column; zero-based index
@@ -60,17 +60,17 @@ last_row = 0                   # Last Excel row to read; 0 = to the end. Wrong v
 # ======================================================================
 # 03. DICTIONARY SOURCES
 # ======================================================================
-# Lexin and images (Bing, then Commons) are enabled. Other dictionaries and translation are off.
+# Only Lexin is enabled. Other dictionaries, translation and images are off.
 # Dictionary sources are used for normal vocabulary cards only.
 [sources.lexin]
-enabled = true                # Norwegian <-> English; inflection tables and audio
+enabled = true
 variant = "bokmal"             # bokmal, nynorsk or both
 table_audio = true             # Inflection-table pronunciation only; click to play
-entries = 10                    # First N Lexin results checked; exact headword matches only
+entries = 2                    # First N Lexin results checked; exact headword matches only
 form_entries = 3               # Without an exact headword: first N results checked for an inflected form
                                # (gikk -> gå, husene -> hus); 0 = off
-offline_forms = false          # true: answer an unseen inflected form (gikk) from saved entries (gå) without Lexin
-also_forms = true             # Also show saved words it is an inflected form of: "var" adds "være"
+offline_forms = true           # Answer an unseen inflected form (gikk) from saved entries (gå) without Lexin
+also_forms = true              # Also show saved words the word is a form of (var -> være)
 translation = "english"        # Lexin field language: english, persian or ukrainian (cards keep their structure)
 
 # Additional sources: set enabled = true to use one; sections define display order.
@@ -88,8 +88,8 @@ enabled = false                # Norwegian <-> English
 
 [sources.fastdic]
 enabled = false               # English -> Persian
-examples_per_definition = 10
-offline_forms = true          # true: answer a form (ran) from the saved word (run) without Fastdic;
+examples_per_definition = 3
+offline_forms = false          # true: answer a form (ran) from the saved word (run) without Fastdic;
                                # false asks Fastdic first, and uses saved words only when it cannot be reached
 # Parts of the card (all are always saved; turning one off only leaves it out of cards):
 word_family = true             # Word family: adapt, adaptable, adaptation ...
@@ -116,19 +116,19 @@ enabled = false               # English; Google's dictionary result
 
 [sources.cambridge]
 enabled = false               # English definitions
-examples_per_definition = 5
+examples_per_definition = 3
 
 [sources.images]
-enabled = false                # Vocabulary images, with provider fallback; false turns images off
+enabled = false               # Vocabulary images, with provider fallback
 count = 2
-# Tried in order: "bing" searches "<word> clipart" (personal study only: no license data),
-# "commons" = Wikimedia Commons (freely licensed), "google" (usually blocked by a CAPTCHA).
-priority = ["bing", "commons"]
+# Tried in order: "google" (often blocked by a CAPTCHA), "commons" = Wikimedia Commons (freely licensed),
+# "bing" = Bing Images for "<word> clipart" (no license data: personal study only). Example: ["bing", "commons"]
+priority = ["google", "commons"] # Use ["commons"] to skip Google
 
 [sources.oxford]
 enabled = false                # English definitions; audio still uses [audio.word]
-examples_per_definition = 10
-offline_forms = true          # true: answer a form (went, children) from the saved word (go, child) without Oxford;
+examples_per_definition = 3
+offline_forms = false          # true: answer a form (went, children) from the saved word (go, child) without Oxford;
                                # false asks Oxford first, and uses saved words only when it cannot be reached
 
 # ======================================================================
@@ -145,7 +145,7 @@ title = ""                    # Blank keeps the original front appearance
 instruction = ""
 tag = "normal"
 audio = true
-show_markers = false          # true shows "å kjøpe", "en skål!" as written; false shows "kjøpe", "skål"
+show_markers = true           # false shows only the word: "skål" for "en skål!", "kjøpe" for "å kjøpe"
 
 [cards.type]                   # Meaning/prompt -> typed answer; Answer REQUIRED
 title = "Spelling practice"
@@ -192,13 +192,13 @@ audio = true                   # Pronunciation on the back only
 [audio]
 enabled = true
 priority = ["google_tts"]       # Languages not listed in [audio.word]
-directory = "Audio"
+directory = "Audio"             # Each database uses Audio/<database file name>
 cache = true
-english_accent = "us"          # Fastdic accent: us or uk
+english_accent = "us"          # Fastdic, Oxford and Cambridge accent: us or uk
 
 [audio.word]                   # Headword audio source per input language
-no = ["lexin","google_tts" ]   # Also used for nb and nn
-en = ["fastdic", "google_tts"] # Example: ["google_tts"] or [] to disable
+no = ["lexin", "google_tts"]   # Also used for nb and nn
+en = ["fastdic", "google_tts"] # Also oxford, cambridge; ["google_tts"] or [] disables
 fa = ["google_tts"]
 
 # ======================================================================
@@ -209,27 +209,20 @@ directory = "Output"
 formats = ["xlsx", "csv", "apkg", "html", "json", "report"]
 filename_prefix = "words"      # Name: <input file>_<prefix>_<date-time>
 autosave_every = 5              # Recovery CSV after every 5 records; 0 disables
-skip_not_found = true          # Leave words no dictionary has out of the deck; the report lists them
+skip_not_found = true          # Leave out words no dictionary has (typos) instead of empty cards
 
 [anki]
-deck_name = "NTNU-NOW1"         # Active deck; do not change a deck's name after its first import
-deck_id = 2059700508            # Active deck's ID; keep fixed after the first import
+deck_name = "My Vocabulary"     # Active deck; do not change a deck's name after its first import
+deck_id = 2059400451            # Active deck's ID; keep fixed after the first import
 model_id = 1559328451           # Existing vocabulary model; do not change
-tags = "" # Tags for every card of the deck, with commas between them: "Kapittel3, A2"
-subdecks = true # true = each card in a subdeck named after its first tag (its row's, else the one in tags)
-subdeck_tags = "01,02,03,04,05,06,07,08,09,10" # With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag
+tags = ""                       # Tags for every card of the deck, with commas between them: "Kapittel3, A2"
+subdecks = false                # true = each card in a subdeck named after its first tag (its row's, else the one in tags)
+subdeck_tags = ""               # With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag
 
 # Saved decks (name = deck_id). Switch in the GUI (python main.py --gui),
 # or copy a name and ID into deck_name/deck_id above. Each deck needs its own ID.
 [anki.saved_decks]
-"NTNU-now1" = 2059400452
-"NTNU-now1-Number" = 2059400453
-"Norwegian Basics" = 2059400454
-"Norwegian Grammar" = 2059400455
-"Språkkafé" = 2059400456
-"TEST" = 2059400458
-"504" = 2059400504
-"NTNU-NOW1" = 2059700508
+"My Vocabulary" = 2059400451
 
 # ======================================================================
 # 07. APPEARANCE AND INFO
@@ -249,21 +242,16 @@ url = "https://github.com/mjbahonar/Anki-Card-Generator"
 # 08. RUNTIME
 # ======================================================================
 [runtime]
-timeout_seconds = 40
-source_timeout_seconds = 40     # Total budget per source; 0 disables
-translation_attempts = 1        # Used only if a translation source is enabled
+timeout_seconds = 30
+source_timeout_seconds = 30     # Total budget per source; 0 disables
+translation_attempts = 2        # Used only if a translation source is enabled
 retry_delay_seconds = 4
-word_delay_seconds = 1.2
+word_delay_seconds = 0.5
 keep_awake = true
 headless = true
-parallel_lookups = 3            # Words looked up at once (1-3); more is faster, but sites may block fast lookups
-worker_proxies = ["", "", "", "socks5://127.0.0.1:10810", "socks5://127.0.0.1:10811"]             # One proxy per worker, "" = direct; e.g. ["", "socks5://127.0.0.1:10808"] (v2rayN)
-random_delay = true            # Add a random 0-1 s to word_delay_seconds (a less even rhythm)
-rate_limit_wait_minutes = 5      # After HTTP 429 (too many requests): wait, doubled each try (0.5, 1, 2 min; at most 30); 0 = no retry
+parallel_lookups = 1            # Words looked up at once (1-5); more is faster, but sites may block fast lookups
+worker_proxies = []             # One proxy per worker, "" = direct; e.g. ["", "socks5://127.0.0.1:10808"] (v2rayN)
+random_delay = false            # Add a random 0-1 s to word_delay_seconds (a less even rhythm)
+rate_limit_wait_minutes = 0.5   # After HTTP 429 (too many requests): wait, doubled each try (0.5, 1, 2 min; at most 30); 0 = no retry
 rate_limit_retries = 3          # Tries after HTTP 429 (0-10); a word still refused keeps its card and is tried again at the end
-
-[monitor]
-test_every_minutes = 5 # Test every worker's connection during a run (GUI); 0 = off
-report_every_minutes = 5 # Progress report to Telegram during a run; 0 = only start, end and problems
-telegram_chat_id = "-5455668342" # Group (or chat) ID; the bot token is kept in .env (TELEGRAM_BOT_TOKEN)
-telegram_proxy = "" # "" = direct, or a proxy such as socks5://127.0.0.1:10808
+lookahead = 200                # Words helper workers may look up ahead of the run (1-5000); saved as they go
