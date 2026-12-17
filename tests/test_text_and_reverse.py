@@ -12,7 +12,7 @@ import openpyxl
 import main
 from app.app_config import Config, ConfigError, load_config
 from app.anki_exporter import exercise_model_id, note_guid
-from app.exercises import KINDS, card_languages, read_records, render_exercise
+from app.exercises import joined_rows, lookup_records, KINDS, card_languages, read_records, render_exercise
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -159,6 +159,41 @@ class ReverseTests(InputCase):
         self.assertEqual([r['Answer'] for r in records], ['rask', 'fort'])
         guids = {note_guid(render_exercise(dict(r), self.config), self.config) for r in records}
         self.assertEqual(len(guids), 2)
+
+    def test_several_words_with_a_semicolon_are_one_card(self):
+        self.sheet([['fast', 'reverse', '', 'rask; fort؛ rask;', 'own note'], ['hus', '', '', ''], ['to read', 'reverse', '', 'lese;']])
+        _, asked, rows, _ = self.run_deck(lambda word, _: f'<div class="gt-container">card of {word}</div>')
+        self.assertEqual(asked, ['rask', 'fort', 'hus', 'lese'])
+        self.assertEqual([r['Answer'] for r in rows], ['rask; fort', '', 'lese'])
+        front, back = rows[0]['FrontField'], rows[0]['BackField']
+        self.assertIn('2 words', front)
+        self.assertNotIn('words</div>', rows[2]['FrontField'])
+        order = [back.index(text) for text in ('>rask<', '>fort<', 'own note', 'card of rask', 'card of fort')]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(back.count('own note'), 1)
+
+    def test_a_word_added_later_updates_the_same_card(self):
+        guids = []
+        for answer in ('rask', 'rask; fort', 'fort'):
+            self.sheet([['fast', 'reverse', '', answer]])
+            rows = [render_exercise(r, self.config) for r in lookup_records(read_records(self.config)[0])]
+            card, = joined_rows(rows, self.config)
+            guids.append(note_guid(card, self.config))
+        self.assertEqual(guids[0], guids[1])
+        self.assertNotEqual(guids[0], guids[2])
+
+    def test_only_the_unknown_word_is_left_off_the_card(self):
+        self.sheet([['fast', 'reverse', '', 'raask; fort']])
+        def lookup(word, context):
+            context.definitely_absent = word == 'raask'
+            return '' if word == 'raask' else 'card'
+        _, _, rows, _ = self.run_deck(lookup)
+        self.assertEqual([r['Answer'] for r in rows], ['fort'])
+        self.assertNotIn('raask', rows[0]['BackField'])
+
+    def test_an_answer_of_separators_only_is_blank(self):
+        self.sheet([['fast', 'reverse', '', ' ; '], ['house', 'reverse', '', 'hus']])
+        self.assertIn('answer is blank', read_records(self.config)[1][0]['message'])
 
     def test_languages_follow_the_dictionary_language(self):
         self.assertEqual(card_languages(self.config, 'reverse'), ('en', 'no'))

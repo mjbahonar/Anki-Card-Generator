@@ -1,0 +1,121 @@
+/* Style: Calm
+   A page of a book: warm paper, serif letters, dusty blue, each label above its text,
+   every part in a sheet of its own with a centred title.
+   Only what differs from cards.css is here; the program puts cards.css in place of the next line. */
+@import "cards.css";
+
+:root, :host {
+  --k-bg: #efe7d8; --k-sheet: #fdfaf3; --k-ink: #38322a; --k-muted: #6a6150; --k-line: #d3c7b1; --k-soft: #f3ebdc; --k-tone: #37597a; --k-tone-bg: #dde5ea;
+  --k-bad: #96423a; --k-bad-bg: #f1dcd5;
+  --k-serif: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, "Noto Serif", "Vazirmatn", serif;
+  --k-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  color-scheme: dark;
+  --k-bg: #1a1714; --k-sheet: #26221d; --k-ink: #e5ddcf; --k-muted: #a89e8c; --k-line: #4a4338; --k-soft: #322d26; --k-tone: #a6c3de; --k-tone-bg: #2b3a47;
+  --k-bad: #e3a59b; --k-bad-bg: #452a25;
+}
+/* The card type is only a small dot before its name. */
+.kind-type { --dot: #b98a3a; } .kind-sentence { --dot: #b8675f; } .kind-gap { --dot: #4c919c; } .kind-listen { --dot: #5d8fb8; } .kind-reverse { --dot: #8c74b5; }
+
+.card, body { background: var(--k-bg) !important; color: var(--k-ink); font-family: var(--k-serif); padding: 12px 18px; -webkit-text-size-adjust: 100%; }
+hr#answer, .preview-card > hr { max-width: 640px; border: 0; height: 1px; margin: 14px auto; background: var(--k-line); }
+.preview-card { margin-bottom: 56px; }
+
+.gt-container, .dc-container { box-sizing: border-box; max-width: 640px; margin: 0 auto 22px; padding: 0; border: 0 !important; border-radius: 0;
+  background: none !important; box-shadow: none !important; }
+.gt-container.exercise-container { max-width: 640px; margin-bottom: 10px; padding: 6px 0; text-align: left; }
+.lexin-container, .source-container[dir="ltr"], .dc-container, .exercise-container { font-family: var(--k-serif); }
+.gt-title { color: var(--k-muted) !important; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; text-align: start; margin-bottom: 4px; }
+.gt-title:empty { display: none; }
+.kind .exercise-container .gt-title::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border-radius: 50%; background: var(--dot); }
+.gt-separator { background: var(--k-line) !important; margin: 0 0 10px; }
+.exercise-container .gt-separator { display: none; }
+
+.front { max-width: 640px; margin: 0 auto; padding: 18px 0; font-size: clamp(32px, 9vw, 46px); font-weight: 400; line-height: 1.2; text-align: start; color: var(--k-ink); overflow-wrap: anywhere; }
+.front [dir="rtl"], .front [lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.exercise-language, .exercise-instruction, .exercise-hint, .gt-title, .lexin-content dt, .lexin-content th { font-family: var(--k-sans); }
+.exercise-language, .exercise-instruction, .exercise-hint { color: var(--k-muted) !important; font-size: 14px; line-height: 1.5; margin: 2px 0; }
+.exercise-question, .exercise-answer { color: var(--k-ink) !important; font-size: clamp(25px, 6.6vw, 33px); font-weight: 400; line-height: 1.35; margin: 16px 0 10px; text-align: start; }
+.exercise-answer { color: var(--k-tone) !important; margin-top: 4px; }
+.exercise-question[dir="rtl"], .exercise-answer[dir="rtl"], .exercise-meaning[dir="rtl"] { font-family: "Vazirmatn", Tahoma, sans-serif; line-height: 1.7; }
+.exercise-meaning { color: var(--k-muted) !important; font-size: 17px; line-height: 1.5; }
+.exercise-audio { margin: 10px 0; text-align: start; }
+.exercise-gap { border-color: var(--k-tone) !important; }
+.exercise-gap-entry { color: var(--k-ink) !important; background: var(--k-soft) !important; border: 0 !important; border-radius: 6px; }
+.exercise-gap-solution { color: var(--k-tone) !important; background: var(--k-tone-bg) !important; }
+.exercise-type-answer { max-width: 640px; margin: 8px auto; padding: 0; }
+.exercise-type-answer input, #typeans { box-sizing: border-box; width: 100%; padding: 11px 14px; border: 0 !important; border-radius: 8px; background: var(--k-soft) !important;
+  color: var(--k-ink) !important; font-family: inherit !important; font-size: 18px !important; }
+.exercise-type-answer input:focus { outline: 2px solid var(--k-tone); }
+code#typeans { display: block; white-space: pre-wrap; overflow-wrap: break-word; }
+.typeGood { color: var(--k-tone); background: var(--k-tone-bg); }
+.typeBad { color: var(--k-bad); background: var(--k-bad-bg); }
+.typeMissed { color: var(--k-muted); background: none; text-decoration: underline; text-underline-offset: 4px; }
+
+.replay-button svg { width: 36px; height: 36px; }
+.replay-button svg circle { fill: var(--k-soft); stroke: none; }
+.replay-button svg path { fill: var(--k-tone); stroke: none; transform: scale(.6); transform-origin: 33px 32px; }
+.lexin-form-play { width: 28px; min-height: 28px; margin: 2px 4px; font-size: 13px; border: 0 !important; background: var(--k-soft); color: var(--k-tone) !important; }
+
+.gt-text, .info-text, .lexin-content, .source-content, .dict-syn-def { color: var(--k-ink) !important; }
+.lexin-content { font-size: 17.5px; line-height: 1.5; }
+/* Each label above its text, on one line, instead of in a column beside it. */
+.lexin-content dl { grid-template-columns: minmax(0, 1fr); gap: 0; margin: 8px 0; }
+.lexin-content dt span { display: inline; }
+.lexin-content dt span + span::before { content: " "; }
+.lexin-content dt { color: var(--k-muted) !important; font-size: 12.5px; line-height: 1.5; }
+.lexin-content dd[lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.lexin-content .grunnform { font-size: 1.5em; color: var(--k-tone); }
+.lexin-content .pronunciation { color: var(--k-muted); margin-inline-start: 6px; }
+.lexin-content hr { border-top-color: var(--k-line) !important; margin: 8px 0; opacity: .7; }
+.lexin-content th, .lexin-content td { border: 0 !important; border-bottom: 1px solid var(--k-line) !important; padding: 6px 8px; }
+.lexin-content th { background: none; color: var(--k-muted); font-weight: 600; font-size: .92em; }
+.lexin-form-note, .lexin-form-note.described { max-width: 640px; margin: 4px auto 14px !important; border: 0 !important; background: var(--k-soft) !important; color: var(--k-ink) !important; }
+.lexin-form-note.described { box-sizing: border-box; }
+.lexin-form-note::before { background: var(--k-tone-bg); color: var(--k-tone); letter-spacing: 0; text-transform: none; }
+.lexin-form-note b { color: var(--k-tone) !important; }
+.lexin-form-note.described span { color: var(--k-muted) !important; }
+.dict-head { text-align: start; }
+.dict-hw-line, .dict-phons, .dict-forms { justify-content: flex-start; }
+.dict-group { border-top-width: 1px !important; border-radius: 0; padding: 8px 0 0; background: none; }
+.dict-form { border: 0; background: var(--k-soft) !important; }
+.dict-form b { color: var(--k-ink) !important; }
+.dict-extra { border: 0; border-radius: 0; background: none; }
+.dict-extra-title { padding: 4px 0; border: 0; background: none !important; }
+.dict-extra-body { padding: 0; }
+.info-link { padding: 4px 0; background: none !important; color: var(--k-tone) !important; text-decoration: underline; text-underline-offset: 4px; }
+.info-link-wrapper { margin-top: 6px; text-align: start; }
+
+/* Dict.com and small labels: readable on this page, light and dark. */
+.dc-content .lex_ful_entr, .dc-content .lex_ful_coll2s, .dc-entry, .dc-phr-src { color: var(--k-tone); }
+.dc-content .lex_ful_tran, .dc-content .lex_ful_coll2t, .dc-trans-item, .dc-trans-direct, .dc-phr-tgt { color: var(--k-ink); }
+.dc-content .lex_ful_morf, .dc-morf { color: var(--k-muted); }
+.dc-content .adv-exp, .dict-shcut, .dict-pos-en { opacity: 1; }
+.dict-forms { direction: ltr; }
+
+/* Boxes: each card is a sheet of paper on the page, its title centred in a strip on top, so it is plain where
+   the question ends, the answer starts and one dictionary gives way to the next. */
+hr#answer, .preview-card > hr { height: 0; margin: 12px auto 0; background: none; }
+.front, .gt-container, .gt-container.exercise-container, .dc-container { box-sizing: border-box; max-width: 640px; margin: 0 auto 16px; padding: 0 18px 16px;
+  border: 1px solid var(--k-line) !important; border-radius: 10px; background: var(--k-sheet) !important; overflow: hidden; }
+.front { padding: 24px 18px; text-align: center; background: var(--k-soft) !important; }
+.gt-title, .kind .exercise-container .gt-title { margin: 0 -18px 14px; padding: 8px 18px; border-bottom: 1px solid var(--k-line); background: var(--k-soft);
+  color: var(--k-ink) !important; font-size: 13.5px; text-align: center; }
+.gt-separator { display: none; }
+.gt-container.exercise-container { text-align: center; }
+.exercise-question, .exercise-answer, .exercise-audio { text-align: center; }
+hr#answer ~ .kind > .exercise-container, .preview-card > hr ~ .kind > .exercise-container { padding-top: 16px; border-color: var(--k-tone) !important; }
+.exercise-type-answer input, #typeans { border: 1px solid var(--k-line) !important; background: var(--k-sheet) !important; text-align: center; }
+.exercise-type-answer { margin: 0 auto 4px; }
+.lexin-form-note.described { margin-bottom: 16px !important; border: 1px solid var(--k-line) !important; border-radius: 10px; background: var(--k-tone-bg) !important; }
+.source-content .lexin-form-note.described { margin-top: 0 !important; }
+.lexin-content .dictionary-ordbank { border: 1px solid var(--k-line); border-radius: 8px; }
+.lexin-content th { background: var(--k-soft); }
+.lexin-content tr:last-child td { border-bottom: 0 !important; }
+.dict-head { text-align: center; }
+.dict-hw-line, .dict-phons, .dict-forms { justify-content: center; }
+.dict-group, .dict-extra { margin: 14px 0; padding: 12px; border: 1px solid var(--k-line); border-top: 3px solid var(--c, var(--k-line)) !important; border-radius: 8px; }
+.dict-extra { padding: 0 12px 8px; border-top: 1px solid var(--k-line) !important; }
+.dict-extra-title { margin: 0 -12px 6px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); background: var(--k-soft) !important; text-align: center; }
+.info-link-wrapper { text-align: center; }

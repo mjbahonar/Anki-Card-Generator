@@ -1,0 +1,41 @@
+/* Style: Blue
+   The question in white letters on a full blue box, the rest on pale blue; every card type has its own blue.
+   Built on colours.css (and so on cards.css); the program puts its text in place of the next line. */
+@import "colours.css";
+
+:root, :host {
+  --k-bg: #e9f1fb; --k-panel: #ffffff; --k-ink: #14263d; --k-muted: #51657f; --k-line: #cfdef0; --k-soft: #eef4fc; --k-on: #ffffff;
+  --k-green: #1b5fb8; --k-green-bg: #dbe9fb; --k-green-edge: #9dc1ec;
+  --k-amber: #0b6a93; --k-amber-bg: #d8eef8; --k-amber-edge: #94cbe3;
+  --k-red: #3c4fb5; --k-red-bg: #e2e6fa; --k-red-edge: #aeb8ea;
+  --k-teal: #0e6f78; --k-teal-bg: #d6f0f1; --k-teal-edge: #92ccd0;
+  --k-blue: #24457a; --k-blue-bg: #dde6f3; --k-blue-edge: #a3b7d6;
+  --k-violet: #5a46ad; --k-violet-bg: #e8e3f9; --k-violet-edge: #bdb0e8;
+  --b-ink: #ffffff; --b-muted: #f1f6ff;
+  --k-serif: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  --k-bg: #0c1523; --k-panel: #152235; --k-ink: #e5eefa; --k-muted: #a0b4cf; --k-line: #2a3d58; --k-soft: #1c2c44; --k-on: #0c1523;
+  --k-green: #8dbdf7; --k-green-bg: #17396a; --k-green-edge: #34609c;
+  --k-amber: #82cdec; --k-amber-bg: #113f57; --k-amber-edge: #2d6e8d;
+  --k-red: #aebafb; --k-red-bg: #29336f; --k-red-edge: #4d5ba8;
+  --k-teal: #84d3d8; --k-teal-bg: #12434a; --k-teal-edge: #2f7279;
+  --k-blue: #a9c3ea; --k-blue-bg: #20375c; --k-blue-edge: #456596;
+  --k-violet: #c6b8fb; --k-violet-bg: #372b6c; --k-violet-edge: #6251a6;
+  --b-ink: #ffffff; --b-muted: #dbe6f7;
+}
+.front, .kind > .exercise-container { border-radius: 16px !important; border-color: transparent !important; background: var(--tone) !important; }
+.nightMode .front, .nightMode .kind > .exercise-container, .night_mode .front, .night_mode .kind > .exercise-container,
+:root[data-theme='dark'] .front, :root[data-theme='dark'] .kind > .exercise-container { background: var(--tint) !important; }
+.front, .exercise-question { color: var(--b-ink) !important; font-weight: 600; }
+.exercise-language, .exercise-instruction, .exercise-hint { color: var(--b-muted) !important; }
+.kind > .exercise-container .gt-title { background: #ffffff !important; color: #14335f !important; }
+.front .replay-button svg circle, .kind > .exercise-container .replay-button svg circle { fill: #ffffff; }
+.front .replay-button svg path, .kind > .exercise-container .replay-button svg path { fill: #14335f; }
+/* The answer: blue letters on white. */
+hr#answer ~ .kind > .exercise-container, .preview-card > hr ~ .kind > .exercise-container { border-color: var(--edge) !important; background: var(--k-panel) !important; }
+hr#answer ~ .kind > .exercise-container .replay-button svg circle { fill: var(--tone); }
+hr#answer ~ .kind > .exercise-container .replay-button svg path { fill: var(--k-on); }
+.exercise-answer { font-weight: 600; }
+.gt-container, .dc-container { border-radius: 14px; border-top: 4px solid var(--tone) !important; }
+.lexin-form-note.described { border-radius: 14px; }

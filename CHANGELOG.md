@@ -1,5 +1,13 @@
 # Release notes
 
+## v5.26.0 — 2026-12-17
+
+- **Six more card styles**, light and dark, for every dictionary and card type: *Colours* (after Norsk Trainer's cards: each card type has its own colour, the question in a tinted box), *Calm* (warm paper, serif letters, every part in a sheet of its own), *Pink*, *Blue* (white letters on a blue box), *iOS* (white groups on grey) and *Ubuntu* (aubergine title bar, orange). `Styles/For Anki` has each style in one piece, to paste into Anki by hand (`python main.py --export-styles` writes them again). Choose one on the Appearance or Output & deck page; *Classic* looks the same as before and stays the default. Check and every run name the chosen style.
+- A style can build on another one with `@import "cards.css";`, and exercise note types mark their card type (`kind-gap`, `kind-reverse` …) for styles to use. Fields, model IDs and note identities do not change.
+- **Several words on one `reverse` card**: write them in Answer with `;` between them (*fast* → `rask; fort`). The front says how many words to recall; the back lists them with their recordings and dictionary cards. Cards with one word keep their identity.
+- Known limitations: Anki keeps one style per card type, so importing a deck with another style changes the older cards of those types too. A style pasted by hand colours exercise cards by type only after a deck made with this version is imported.
+- Tested: 473 unit tests, `--check`, flash-cards' 58 tests; text contrast and width of the six new styles measured at phone size, light and dark, with saved cards of Lexin, Oxford, Cambridge, Fastdic, Dict.com and Bokmålsordboka, made-up content for the dictionaries without saved cards, and every exercise type; a live Lexin deck with a two-word reverse card read back from the `.apkg`. Seen in a browser, not in Anki itself.
+
 ## v5.25.0 — 2026-12-16
 
 - **Inflected forms are explained**: instead of `gleder → glede`, cards and the Dictionary page say *gleder is the plural indefinite form of glede (flertall ubestemt form)*, for Lexin, Fastdic and Oxford, also for words already saved (no new lookup). A word that can be several things gets one list on top (*lyst*: a noun itself, the neuter of *lys*, the past participle of *å lyse*), with the short note above each group; a form the dictionary does not list keeps the short note.

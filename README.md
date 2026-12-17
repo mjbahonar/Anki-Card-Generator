@@ -81,7 +81,7 @@ Each Excel row becomes one card. Leave `Type` blank for vocabulary, or choose an
 | `sentence` | Say a sample answer, then check it yourself |
 | `gap` | Fill one or more `[...]` blanks |
 | `listen` | Listen first, then reveal the text |
-| `reverse` | See the meaning (*to read*) and recall the word: write the meaning in `Word` and the word (*lese*) in `Answer`; the back shows its dictionary card |
+| `reverse` | See the meaning (*to read*) and recall the word: write the meaning in `Word` and the word (*lese*) in `Answer`; the back shows its dictionary card. Several words go on one card with `;` between them (*fast* → `rask; fort`) |
 
 `Tag` organizes cards, `Answer` supplies exercise answers, and `Meaning` adds an optional personal meaning (Excel formatting is kept; `[meaning] html = true` allows tables and links). Set exercise languages in `[practice]`; see the [exercise rules](TECHNICAL.md#exercise-cards) for required answers and examples.
 

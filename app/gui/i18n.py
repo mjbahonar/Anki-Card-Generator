@@ -147,7 +147,7 @@ STRINGS = {
         'group.cards.gap': 'Gap (fill in the blank)',
         'group.cards.listen': 'Listen',
         'group.cards.reverse': 'Reverse (meaning → word)',
-        'grouphelp.cards.reverse': 'The meaning in Word, the word itself in Answer; its dictionary card is on the back',
+        'grouphelp.cards.reverse': 'The meaning in Word, the word itself in Answer (several with ; between them: rask; fort); their dictionary cards are on the back',
         'help.cards.reverse.audio': 'Pronunciation on the back only',
 
         'source.lexin': 'Lexin',
@@ -213,7 +213,8 @@ STRINGS = {
         'field.audio.directory': 'Audio folder',
         'field.audio.cache': 'Reuse downloaded audio',
         'field.audio.english_accent': 'English accent',
-        'field.style.file': 'Style sheet',
+        'field.style.file': 'Card style',
+        'help.style.file': 'How the cards look. It is part of the deck: importing a deck with another style changes the look of all cards of this program in Anki, older ones too.',
         'field.runtime.timeout_seconds': 'Page timeout (s)',
         'field.runtime.source_timeout_seconds': 'Time budget per source (s)',
         'field.runtime.translation_attempts': 'Translation attempts',

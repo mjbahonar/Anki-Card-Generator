@@ -56,6 +56,7 @@ def _audio(config, records):
 def summary_rows(config, records, database_only=False):
     """[(label, text)] about the input, languages, dictionaries, audio, deck, tags and database."""
     from app.anki_exporter import display_sources
+    from app.card_style import style_name
     from app.exercises import LOOKUP_KINDS, card_languages, is_text_input, language_name, options, split_tags
     data, language = config.data, config.section('language')
     kinds = {}
@@ -95,6 +96,8 @@ def summary_rows(config, records, database_only=False):
         rows.append(('Deck tags', ', '.join(own) or 'none'))
         rows.append(('Card tags', ', '.join(dict.fromkeys(
             tag for record in records for tag in record['Tags'] if tag not in own)) or 'none'))
+        style = config.resolve(config.section('style')['file'])
+        rows.append(('Card style', style_name(style) + ('' if style_name(style) == style.name else f' · {style.name}')))
         rows.append(('Output', ', '.join(formats)))
 
     cache = data.get('dictionary_cache', {})

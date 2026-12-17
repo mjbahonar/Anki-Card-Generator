@@ -1,0 +1,712 @@
+/* Style: Ubuntu
+   Windows of the Ubuntu desktop: an aubergine title bar with a round button, orange as the accent, Ubuntu's letters.
+   The button has the card type's colour.
+   Built on colours.css (and so on cards.css); the program puts its text in place of the next line. */
+/* Style: Colours
+   A colour for every card type (after Norsk Trainer's cards): the question in a tinted box, the type as a pill.
+   Only what differs from cards.css is here; the program puts cards.css in place of the next line. */
+/* Style: Classic
+   Unified V4: current Norwegian styling, shared by all sources and languages. */
+/* Exercise fronts share the existing dictionary surface. Vocabulary is unchanged. */
+.gt-container.exercise-container { box-sizing: border-box; width: 100%; max-width: 900px; text-align: center; direction: ltr; }
+.night_mode .gt-container.exercise-container { background: #2d2d2d; border-color: #404040; }
+.night_mode .exercise-container .gt-title { color: #bbbbbb; }
+.night_mode .exercise-container .gt-separator { background: #404040; }
+.exercise-language, .exercise-hint, .exercise-meaning { color: #5f6368; font-size: .9em; margin: 10px 0; }
+.exercise-instruction { color: #202124; margin: 16px 0; line-height: 1.6; }
+.exercise-question, .exercise-answer { color: #202124; font-size: 1.5em; line-height: 1.7; margin: 24px 0; overflow-wrap: anywhere; }
+.gt-container .exercise-gap-text[dir="ltr"] { text-align: left !important; }
+.gt-container .exercise-gap-text[dir="rtl"] { text-align: right !important; }
+.exercise-gap { display: inline-block; min-width: 65px; border-bottom: 2px solid #174b78; }
+.exercise-gap-entry { box-sizing: border-box; width: 110px; max-width: 100%; min-height: 44px; font: inherit; font-size: 16px; color: #202124; background: #fff; border: 1px solid #bdd4e9; border-radius: 6px; margin: 3px 5px; padding: 6px 8px; text-align: center; }
+.nightMode .exercise-gap-entry, .night_mode .exercise-gap-entry,
+:root[data-theme='dark'] .exercise-gap-entry { color: #e8eaed; background: #242424; border-color: #53728c; }
+.exercise-gap-solution { color: #174b78; background: #e5f0fa; border-radius: 4px; padding: 1px 4px; }
+.nightMode .exercise-gap-solution, .night_mode .exercise-gap-solution,
+:root[data-theme='dark'] .exercise-gap-solution { color: #d4eaff; background: #213b50; }
+.exercise-type-answer { max-width: 600px; margin: 16px auto; padding: 0 12px; }
+.exercise-type-answer input { box-sizing: border-box; width: 100%; min-height: 46px; font: inherit; font-size: 16px; padding: 10px; border-radius: 8px; border: 1px solid #e0e0e0; color: #202124; background: #fff; direction: inherit; text-align: start; }
+.exercise-audio { margin: 16px auto; text-align: center; }
+.exercise-audio audio { max-width: 100%; }
+.nightMode .exercise-language, .night_mode .exercise-language, .nightMode .exercise-hint, .night_mode .exercise-hint, .nightMode .exercise-meaning, .night_mode .exercise-meaning,
+:root[data-theme='dark'] .exercise-language, :root[data-theme='dark'] .exercise-hint, :root[data-theme='dark'] .exercise-meaning { color: #bbbbbb; }
+.nightMode .exercise-question, .night_mode .exercise-question, .nightMode .exercise-answer, .night_mode .exercise-answer, .nightMode .exercise-instruction, .night_mode .exercise-instruction,
+:root[data-theme='dark'] .exercise-question, :root[data-theme='dark'] .exercise-answer, :root[data-theme='dark'] .exercise-instruction { color: #e8eaed; }
+.nightMode .exercise-type-answer input, .night_mode .exercise-type-answer input, :root[data-theme='dark'] .exercise-type-answer input { color: #e8eaed; background: #242424; border-color: #404040; }
+.nightMode .exercise-gap, .night_mode .exercise-gap, :root[data-theme='dark'] .exercise-gap { border-color: #d4eaff; }
+@media (max-width: 600px) { .exercise-question, .exercise-answer { font-size: 1.3em; } }
+.card, body { font-family: "Vazirmatn", Tahoma, sans-serif; margin: 0; padding: 12px; }
+.front { font-size: 1.5em; text-align: center; padding: 12px; }
+.front audio { display: block; max-width: 100%; margin: 8px auto; }
+.preview-card { max-width: 900px; margin: 16px auto 32px; }
+.gt-container.source-container[dir="ltr"] { direction: ltr; text-align: left; }
+.gt-container.source-container[dir="rtl"] { direction: rtl; text-align: right; }
+.source-content { line-height: 1.7; overflow-wrap: break-word; color: #202124; }
+.source-content .definition-group { border-bottom: 1px solid rgba(127,127,127,.2); padding: 10px 0; }
+.source-content .definition-group:last-child { border-bottom: 0; }
+.source-content .part-of-speech {
+    display: table;
+    direction: ltr;
+    text-align: left;
+    color: #174b78;
+    background: #e5f0fa;
+    border: 1px solid #bdd4e9;
+    border-radius: 6px;
+    padding: 3px 10px;
+    margin: 8px 0 14px;
+    font-size: .9em;
+    font-weight: 700;
+    line-height: 1.5;
+}
+.source-content .oxford-entry + .oxford-entry {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 2px solid #bdd4e9;
+}
+.source-content p { margin: 6px 0; }
+.source-content .example { color: #5f6368; font-size: .95em; margin: 4px 0; }
+.source-content .example[dir="ltr"] { text-align: left; }
+.source-content .example[dir="rtl"] { text-align: right; }
+.nightMode .source-content .example { color: #bbbbbb; }
+.nightMode .source-content .part-of-speech,
+:root[data-theme='dark'] .source-content .part-of-speech {
+    color: #d4eaff;
+    background: #213b50;
+    border-color: #53728c;
+}
+.nightMode .source-content .oxford-entry + .oxford-entry,
+:root[data-theme='dark'] .source-content .oxford-entry + .oxford-entry {
+    border-color: #53728c;
+}
+.source-content img { max-width: 100%; height: auto; border-radius: 8px; }
+.source-content .image-result { margin: 12px 0 20px; }
+.ordbokene-content .inflection-wrapper { overflow-x: auto; margin: 14px 0 20px; }
+.ordbokene-content table { width: 100%; min-width: 440px; text-align: left; }
+.ordbokene-content caption { text-align: left; font-weight: 700; padding-bottom: 8px; }
+.ordbokene-content th { background: rgba(127,127,127,.1); }
+.ordbokene-content .comma + .comma::before { content: ", "; }
+.ordbokene-content h3 { margin: 8px 0; }
+.ordbokene-content h4 { margin: 20px 0 8px; }
+.ordbokene-content .definition { margin: 12px 0; }
+.ordbokene-content .examples { color: #5f6368; margin: 8px 0 14px; }
+.ordbokene-entry + .ordbokene-entry { margin-top: 24px; border-top: 2px solid #bdd4e9; padding-top: 16px; }
+.nightMode .ordbokene-content .examples, :root[data-theme='dark'] .ordbokene-content .examples { color: #bbbbbb; }
+.source-content .image-credit { font-size: .72em; line-height: 1.5; overflow-wrap: anywhere; color: #5f6368; }
+.nightMode .source-content .image-credit, :root[data-theme='dark'] .source-content .image-credit { color: #bbbbbb; }
+.source-content table { border-collapse: collapse; max-width: 100%; }
+.source-content td, .source-content th { border: 1px solid #e0e0e0; padding: 6px; }
+.gt-container.info-container, .info-container .info-text { direction: ltr; text-align: left; }
+.nightMode .source-content, :root[data-theme='dark'] .source-content { color: #e8eaed; }
+.nightMode .source-content td, .nightMode .source-content th { border-color: #404040; }
+
+/* Font definition for Anki */
+/* Lexin follows the existing card container, with left-to-right dictionary content. */
+.gt-container.lexin-container { direction: ltr; text-align: left; }
+.lexin-content { color: #202124; line-height: 1.65; overflow-wrap: break-word; }
+.lexin-content ul.search-table { list-style: none; padding: 0; margin: 0; }
+.lexin-content dl { display: grid; grid-template-columns: minmax(100px, 25%) minmax(0, 1fr); gap: 10px; margin: 8px 0; }
+.lexin-content dt { font-size: .85em; color: #5f6368; }
+.lexin-content dt span { display: block; }
+.lexin-content dd { margin: 0; }
+.lexin-content dd em::before { content: " "; }
+.lexin-content .dictionary-ordbank { overflow-x: auto; margin: 12px 0; }
+.lexin-form-audio { display: none; }
+.dict-phon .lexin-form-play { width: 26px; min-height: 26px; height: 26px; margin: 0 0 0 6px; font-size: 11px; }
+.lexin-form-play { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-height: 36px; padding: 0; margin: 4px 6px; border: 1px solid #8a8a8a; border-radius: 50%; background: transparent; color: #404040; font-size: 18px; vertical-align: middle; }
+.nightMode .lexin-form-play, .night_mode .lexin-form-play,
+:root[data-theme='dark'] .lexin-form-play { color: #e8eaed; border-color: #bbbbbb; }
+.lexin-content table { border-collapse: collapse; width: 100%; min-width: 450px; font-size: .9em; }
+.lexin-content th, .lexin-content td { border: 1px solid #e0e0e0; padding: 8px; text-align: left; }
+.lexin-content th { background: rgba(127,127,127,.08); font-weight: 600; }
+.lexin-content th { overflow-wrap: normal; }
+.lexin-content hr { border: 0; border-top: 1px solid #e0e0e0; margin: 14px 0; }
+.nightMode .lexin-content, :root[data-theme='dark'] .lexin-content { color: #e8eaed; }
+.nightMode .lexin-content dt, :root[data-theme='dark'] .lexin-content dt { color: #bbbbbb; }
+.nightMode .lexin-content th, .nightMode .lexin-content td, .nightMode .lexin-content hr,
+:root[data-theme='dark'] .lexin-content th, :root[data-theme='dark'] .lexin-content td,
+:root[data-theme='dark'] .lexin-content hr { border-color: #404040; }
+@media (max-width: 600px) {
+    .lexin-content dl { grid-template-columns: minmax(75px, 25%) minmax(0, 1fr); gap: 6px; }
+    .lexin-content th, .lexin-content td { padding: 5px; }
+}
+
+@font-face {
+    font-family: "Vazirmatn";
+    src: url("_Vazirmatn.ttf");
+    font-weight: normal;
+    font-style: normal;
+}
+
+/* Real bold face for platforms without the Excel font or reliable synthetic bold. */
+@font-face {
+    font-family: "Vazirmatn";
+    src: url("_Vazirmatn-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+}
+
+/* Container styling */
+.gt-container {
+    font-family: "Vazirmatn", Tahoma, sans-serif;
+    background-color: #f8f9fa;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 15px auto;
+    max-width: 95%;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+    direction: rtl;
+}
+
+/* Title styling - Centered */
+.gt-title {
+    font-family: "Vazirmatn", Tahoma, sans-serif;
+    color: #5f6368;
+    font-size: 0.85em;
+    font-weight: bold;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+}
+
+/* Separator line */
+.gt-separator {
+    border: 0;
+    height: 1px;
+    background-image: linear-gradient(to right, rgba(0,0,0,0), rgba(0,0,0,0.1), rgba(0,0,0,0));
+    margin-bottom: 12px;
+}
+
+/* Main text styling - Right aligned */
+.gt-text {
+    font-family: "Vazirmatn", Tahoma, sans-serif;
+    color: #202124;
+    font-size: 1.1em;
+    line-height: 1.6;
+    text-align: right;
+    word-wrap: break-word;
+    letter-spacing: 0.2px;
+}
+
+/* Dark Mode Support (Automatic) */
+.nightMode .gt-container,
+:root[data-theme='dark'] .gt-container {
+    background-color: #2d2d2d;
+    border-color: #404040;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+
+.nightMode .gt-title,
+:root[data-theme='dark'] .gt-title {
+    color: #bbbbbb;
+}
+
+.nightMode .gt-text,
+:root[data-theme='dark'] .gt-text {
+    color: #e8eaed;
+}
+
+.nightMode .gt-separator,
+:root[data-theme='dark'] .gt-separator {
+    background-image: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.1), rgba(255,255,255,0));
+}
+
+/* Mobile specific adjustment */
+@media (max-width: 600px) {
+    .gt-container {
+        padding: 12px;
+        margin: 10px 5px;
+    }
+
+    .gt-text {
+        font-size: 1em;
+    }
+}
+
+
+/* ===== Info Block ===== */
+.info-container {
+    direction: rtl;
+    text-align: right;
+}
+
+.info-text {
+    font-size: 1em;
+    line-height: 1.7;
+    color: #202124;
+}
+
+.info-link-wrapper {
+    margin-top: 1rem;
+    text-align: center;
+}
+
+.info-link {
+    display: inline-block;
+    padding: 0.5rem 1.1rem;
+    background: #007bff;
+    color: #fff !important;
+    border-radius: 0.35rem;
+    text-decoration: none;
+    font-size: 1em;
+    font-family: "Vazirmatn", Tahoma, sans-serif;
+    transition: background 0.2s;
+}
+
+.info-link:hover {
+    background: #0056b3;
+}
+
+/* Dark mode for info */
+.nightMode .info-text,
+:root[data-theme='dark'] .info-text {
+    color: #e8eaed;
+}
+
+.nightMode .info-link,
+:root[data-theme='dark'] .info-link {
+    background: #1a73e8;
+}
+
+/* ===== Dict.com Block ===== */
+.dc-content { line-height: 1.7; }
+.dc-content .lex_ful_entr { font-size: 1.2em; font-weight: bold; color: #c0392b; }
+.dc-content .lex_ful_morf { color: #27ae60; font-style: italic; }
+.dc-content > .lex_ful_morf { display: block; }
+.dc-content .lex_ful_labl { display: inline-block; margin-right: .35em; }
+.dc-content .lex_ful_tran { color: #1a73e8; font-weight: 500; }
+.dc-content .dc-sense { margin: 10px 0; }
+.dc-content .lex_ful_coll2 { margin: 6px 0; }
+.dc-content .lex_ful_coll2s { display: block; color: #c0392b; font-style: italic; }
+.dc-content .lex_ful_coll2t { display: block; color: #1a73e8; }
+.dc-container {
+    font-family: "Vazirmatn", Tahoma, sans-serif;
+    background-color: #f8f9fa;
+    border: 1px solid #e0e0e0;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 15px auto;
+    max-width: 95%;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+    direction: ltr;
+    text-align: left;
+}
+
+/* Header: "vann [ˈvɑn] n" */
+.dc-header {
+    margin-bottom: 10px;
+}
+
+.dc-entry {
+    font-size: 1.2em;
+    font-weight: bold;
+    color: #c0392b;
+    margin-right: 6px;
+}
+
+.dc-pron {
+    font-size: 0.95em;
+    color: #5f6368;
+    margin-right: 6px;
+}
+
+.dc-morf {
+    font-size: 0.95em;
+    color: #27ae60;
+    font-style: italic;
+}
+
+/* Numbered translations */
+.dc-trans-list {
+    margin: 0 0 10px 0;
+    padding-left: 22px;
+}
+
+.dc-trans-item {
+    color: #1a73e8;
+    font-size: 1.05em;
+    line-height: 1.7;
+    font-weight: 500;
+}
+
+/* Direct translation (no number, e.g. "hallo → hello, hi") */
+.dc-trans-direct {
+    color: #1a73e8;
+    font-size: 1.05em;
+    font-weight: 500;
+    margin-bottom: 10px;
+}
+
+/* Phrases section */
+.dc-phr-title {
+    font-size: 0.85em;
+    font-weight: bold;
+    color: #5f6368;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 8px 0 6px 0;
+    border-top: 1px solid #e0e0e0;
+    padding-top: 8px;
+}
+
+.dc-phrases {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.dc-phrase-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1.6;
+}
+
+.dc-phr-src {
+    color: #c0392b;
+    font-style: italic;
+    font-size: 0.95em;
+}
+
+.dc-phr-sep {
+    color: #aaa;
+    font-size: 0.85em;
+}
+
+.dc-phr-tgt {
+    color: #1a73e8;
+    font-size: 0.95em;
+}
+
+/* Dark mode */
+.nightMode .dc-container,
+:root[data-theme='dark'] .dc-container {
+    background-color: #2d2d2d;
+    border-color: #404040;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+
+.nightMode .dc-pron,
+.nightMode .dc-phr-title,
+.nightMode .dc-phr-sep,
+:root[data-theme='dark'] .dc-pron,
+:root[data-theme='dark'] .dc-phr-title,
+:root[data-theme='dark'] .dc-phr-sep {
+    color: #aaaaaa;
+}
+
+.nightMode .dc-phr-title,
+:root[data-theme='dark'] .dc-phr-title {
+    border-top-color: #404040;
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+    .dc-container {
+        padding: 12px;
+        margin: 10px 5px;
+    }
+    .dc-phrase-row {
+        flex-direction: column;
+        gap: 2px;
+    }
+    .dc-phr-sep {
+        display: none;
+    }
+}
+
+/* Lexin entry found through an inflected form ("gikk → gå"). */
+.lexin-form-note { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+  width: fit-content; max-width: 100%; box-sizing: border-box; margin: 4px auto 12px; padding: 6px 14px 6px 6px;
+  border: 1px solid #bae0f7; border-radius: 999px; background: #eef8fe; color: #0b4f75; font-size: .95em; line-height: 1.4; }
+.lexin-form-note::before { content: "Inflected form"; padding: 2px 10px; border-radius: 999px; background: #0ea5e9;
+  color: #fff; font-size: .72em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.lexin-form-note b { font-weight: 700; color: #075985; }
+/* Written out: "gleder is the plural indefinite form of glede (flertall ubestemt form)". */
+.lexin-form-note.described { display: block; width: auto; margin: 4px 0 12px; padding: 9px 14px; border: 0;
+  border-radius: 8px; background: #e7eae8; color: #2c3331; text-align: left; line-height: 1.5; }
+.lexin-form-note.described::before { content: none; }
+.lexin-form-note.described b, .lexin-form-note.described strong { color: inherit; font-weight: 700; }
+.lexin-form-note.described span { color: #5b6361; }
+.nightMode .lexin-form-note, .night_mode .lexin-form-note,
+:root[data-theme='dark'] .lexin-form-note { background: #132b3a; border-color: #1f5a7a; color: #cfeafb; }
+.nightMode .lexin-form-note b, .night_mode .lexin-form-note b,
+:root[data-theme='dark'] .lexin-form-note b { color: #ffffff; }
+
+.nightMode .lexin-form-note.described, .night_mode .lexin-form-note.described,
+:root[data-theme='dark'] .lexin-form-note.described { background: #2c3132; color: #d2d7d5; }
+.nightMode .lexin-form-note.described b, .night_mode .lexin-form-note.described b,
+:root[data-theme='dark'] .lexin-form-note.described b { color: inherit; }
+.nightMode .lexin-form-note.described span, .night_mode .lexin-form-note.described span,
+:root[data-theme='dark'] .lexin-form-note.described span { color: #98a09e; }
+
+/* Dictionary card design (Fastdic, Oxford): headword, forms, coloured part-of-speech groups.
+   --c text and accent, --b soft background, --l lines; one set per part of speech, light and dark. */
+.dict-v2 { --c: #5f6368; --b: #eef0f2; --l: #c9cdd2; }
+.dict-v2 .pos-verb, .dict-v2.pos-verb { --c: #1a5fb4; --b: #e3eefc; --l: #9cc0ef; }
+.dict-v2 .pos-noun, .dict-v2.pos-noun { --c: #1e7b45; --b: #e3f5ea; --l: #9fd6b4; }
+.dict-v2 .pos-adjective, .dict-v2.pos-adjective { --c: #8a3fb8; --b: #f3e8fb; --l: #d2b2ea; }
+.dict-v2 .pos-adverb, .dict-v2.pos-adverb { --c: #b4570f; --b: #fdeedf; --l: #f0c296; }
+.dict-v2 .pos-other, .dict-v2.pos-other { --c: #5f6368; --b: #eef0f2; --l: #c9cdd2; }
+.nightMode .dict-v2, .night_mode .dict-v2, :root[data-theme='dark'] .dict-v2 { --c: #c4c7cc; --b: #303236; --l: #55585e; }
+.nightMode .dict-v2 .pos-verb, .nightMode .dict-v2.pos-verb, .night_mode .dict-v2 .pos-verb, .night_mode .dict-v2.pos-verb,
+:root[data-theme='dark'] .dict-v2 .pos-verb, :root[data-theme='dark'] .dict-v2.pos-verb { --c: #9cc4ff; --b: #1d3350; --l: #3c5f8c; }
+.nightMode .dict-v2 .pos-noun, .nightMode .dict-v2.pos-noun, .night_mode .dict-v2 .pos-noun, .night_mode .dict-v2.pos-noun,
+:root[data-theme='dark'] .dict-v2 .pos-noun, :root[data-theme='dark'] .dict-v2.pos-noun { --c: #8fe0ae; --b: #173a27; --l: #2f6b48; }
+.nightMode .dict-v2 .pos-adjective, .nightMode .dict-v2.pos-adjective, .night_mode .dict-v2 .pos-adjective, .night_mode .dict-v2.pos-adjective,
+:root[data-theme='dark'] .dict-v2 .pos-adjective, :root[data-theme='dark'] .dict-v2.pos-adjective { --c: #dcb6f7; --b: #36214a; --l: #64438a; }
+.nightMode .dict-v2 .pos-adverb, .nightMode .dict-v2.pos-adverb, .night_mode .dict-v2 .pos-adverb, .night_mode .dict-v2.pos-adverb,
+:root[data-theme='dark'] .dict-v2 .pos-adverb, :root[data-theme='dark'] .dict-v2.pos-adverb { --c: #ffc28f; --b: #45290f; --l: #80521f; }
+.nightMode .dict-v2 .pos-other, .nightMode .dict-v2.pos-other, .night_mode .dict-v2 .pos-other, .night_mode .dict-v2.pos-other,
+:root[data-theme='dark'] .dict-v2 .pos-other, :root[data-theme='dark'] .dict-v2.pos-other { --c: #c4c7cc; --b: #303236; --l: #55585e; }
+
+.dict-v2 { line-height: 1.7; }
+.dict-head { text-align: center; padding: 4px 0 10px; border-bottom: 1px solid rgba(127,127,127,.2); margin-bottom: 8px; }
+.dict-hw-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.dict-hw { font-size: 1.6em; font-weight: 700; letter-spacing: .3px; }
+.dict-phons { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 4px 0; font-size: .95em; }
+.dict-phon b { font-size: .75em; font-weight: 600; color: #5f6368; margin-inline-end: 2px; }
+.dict-forms { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.dict-form { display: inline-flex; flex-direction: column; min-width: 80px; padding: 3px 10px; border: 1px solid #bdd4e9;
+  border-radius: 8px; background: #f3f8fd; line-height: 1.4; }
+.dict-form-label { font-size: .72em; color: #5f6368; }
+.dict-form b { color: #174b78; }
+.dict-group { border-top: 4px solid var(--c); border-radius: 10px; padding: 6px 10px 2px; margin: 12px 0; background: rgba(127,127,127,.03); }
+.dict-oxford.dict-group { border-top-width: 4px; }
+/* Cambridge: an idiom or phrase before its meaning, the grammar of a part of speech beside it. */
+.dict-cam-phrase { display: inline-block; padding: 0 8px; margin-inline-end: 4px; border-radius: 6px; background: var(--b);
+  color: var(--c); border: 1px solid var(--l); font-size: .9em; }
+.dict-cambridge .dict-pos .dict-tags { margin-inline-start: 6px; }
+.dict-pos { margin: 2px 0 6px; }
+.dict-pos-pill { display: inline-flex; align-items: baseline; gap: 8px; background: var(--b); color: var(--c);
+  border: 1px solid var(--l); border-radius: 999px; padding: 2px 14px; font-size: .95em; }
+.dict-pos-en { font-size: .82em; font-weight: 600; opacity: .85; }
+.dict-sense { border-bottom: 1px solid var(--l); padding: 8px 0; }
+.dict-sense:last-child { border-bottom: 0; }
+.dict-num { display: inline-block; min-width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%;
+  background: var(--c); color: #fff; font-size: .75em; font-weight: 700; margin-inline-end: 6px; vertical-align: middle; }
+.dict-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.dict-tag { font-size: .75em; border-radius: 4px; padding: 0 7px; line-height: 1.7; }
+.dict-sub { background: var(--b); color: var(--c); }
+.dict-label { background: #fff4e5; color: #8a5300; }
+.dict-cefr { background: #e6f4ea; color: #137333; font-weight: 700; }
+.dict-def { font-size: 1.05em; font-weight: 700; color: var(--c); margin: 4px 0; }
+.dict-shcut { margin: 10px 0 0; font-size: .85em; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--c); opacity: .8; }
+.dict-ex { margin: 4px 0 6px; padding: 1px 10px; border-inline-start: 3px solid var(--l); }
+.dict-ex-en { color: #3c4043; text-align: left; }
+.dict-ex-fa { color: #5f6368; text-align: right; }
+.dict-ex-cf { font-weight: 700; color: var(--c); }
+.nightMode .dict-phon b, .night_mode .dict-phon b, :root[data-theme='dark'] .dict-phon b,
+.nightMode .dict-form-label, .night_mode .dict-form-label, :root[data-theme='dark'] .dict-form-label { color: #bbbbbb; }
+.nightMode .dict-form, .night_mode .dict-form, :root[data-theme='dark'] .dict-form { background: #213b50; border-color: #53728c; }
+.nightMode .dict-form b, .night_mode .dict-form b, :root[data-theme='dark'] .dict-form b { color: #d4eaff; }
+.nightMode .dict-label, .night_mode .dict-label, :root[data-theme='dark'] .dict-label { background: #45290f; color: #ffd9a8; }
+.nightMode .dict-cefr, .night_mode .dict-cefr, :root[data-theme='dark'] .dict-cefr { background: #173a27; color: #8fe0ae; }
+.nightMode .dict-num, .night_mode .dict-num, :root[data-theme='dark'] .dict-num { color: #161616; }
+.nightMode .dict-ex-en, .night_mode .dict-ex-en, :root[data-theme='dark'] .dict-ex-en { color: #dadce0; }
+.nightMode .dict-ex-fa, .night_mode .dict-ex-fa, :root[data-theme='dark'] .dict-ex-fa { color: #c4c7cc; }
+/* Fastdic's other parts: English meanings (under the headword), word family, collocations, phrasal verbs, idioms. */
+.dict-extra { margin: 14px 0; border: 1px solid rgba(127,127,127,.22); border-radius: 12px; overflow: hidden; background: rgba(127,127,127,.03); }
+.dict-extra-title { direction: ltr; text-align: left; padding: 5px 12px; background: rgba(127,127,127,.08); border-bottom: 1px solid rgba(127,127,127,.16); }
+.dict-extra-title span { font-size: .78em; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: #5f6368; }
+.dict-extra-body { padding: 4px 12px 6px; }
+.dict-part-english { border-color: #c6d3e3; }
+.dict-part-english .dict-extra-title { background: #eef3fa; border-bottom-color: #c6d3e3; }
+.dict-part-english .dict-extra-title span { color: #174b78; }
+.dict-syn-row { direction: ltr; text-align: left; padding: 7px 0 7px 10px; margin: 4px 0; border-left: 3px solid var(--l); }
+.dict-syn-row + .dict-syn-row { border-top: 1px solid rgba(127,127,127,.12); }
+.dict-syn-head { margin-bottom: 2px; }
+.dict-syn-head .dict-num { margin-inline-end: 6px; }
+.dict-syn-head .dict-tag { margin-inline-end: 4px; vertical-align: middle; }
+.dict-syn-def { font-size: 1.02em; color: #202124; }
+.dict-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 0; text-align: left; direction: ltr; }
+.dict-chips-label { font-size: .7em; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #5f6368; min-width: 64px; }
+.dict-chip { font-size: .85em; border-radius: 999px; padding: 0 9px; line-height: 1.75; border: 1px solid transparent; }
+.dict-chip.dict-syn { background: #e6f4ea; color: #137333; border-color: #b7dfc3; }
+.dict-chip.dict-ant { background: #fce8e6; color: #b3261e; border-color: #f4c2bd; }
+.dict-phrase { direction: ltr; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 6px 0; border-bottom: 1px solid rgba(127,127,127,.14); }
+.dict-phrase:last-child { border-bottom: 0; }
+.dict-phrase-en { font-weight: 700; color: #174b78; text-align: left; }
+.dict-phrase-en::before { content: '›'; color: #9aa0a6; margin-right: 6px; font-weight: 400; }
+.dict-phrase-fa { color: #5f6368; text-align: right; }
+.dict-note { font-size: .88em; color: #5f6368; margin: 2px 0 4px; }
+.dict-fam-row { padding: 3px 0; }
+.dict-fam-row .dict-tag { margin-inline-end: 4px; min-width: 64px; text-align: center; }
+.dict-chip.dict-fam { background: var(--b); color: var(--c); border-color: var(--l); }
+.dict-chip.dict-fam-self { font-weight: 700; background: var(--c); color: #fff; }
+.dict-en-alt { display: none; }
+.dict-en-only .dict-en-alt { display: inline; }
+.dict-en-only, .dict-en-only .dict-group, .dict-en-only .dict-sense { direction: ltr; text-align: left; }
+.dict-en-only .dict-phrase { display: inline-block; padding: 1px 10px; margin: 3px 4px 3px 0; border: 1px solid #c6d3e3; border-radius: 999px; background: #f3f8fd; }
+.dict-en-only .dict-phrase-en::before { content: none; }
+.nightMode .dict-extra-title span, .night_mode .dict-extra-title span, :root[data-theme='dark'] .dict-extra-title span,
+.nightMode .dict-chips-label, .night_mode .dict-chips-label, :root[data-theme='dark'] .dict-chips-label,
+.nightMode .dict-note, .night_mode .dict-note, :root[data-theme='dark'] .dict-note,
+.nightMode .dict-phrase-fa, .night_mode .dict-phrase-fa, :root[data-theme='dark'] .dict-phrase-fa { color: #c4c7cc; }
+.nightMode .dict-part-english, .night_mode .dict-part-english, :root[data-theme='dark'] .dict-part-english { border-color: #3c5f8c; }
+.nightMode .dict-part-english .dict-extra-title, .night_mode .dict-part-english .dict-extra-title,
+:root[data-theme='dark'] .dict-part-english .dict-extra-title { background: #1d3350; border-bottom-color: #3c5f8c; }
+.nightMode .dict-part-english .dict-extra-title span, .night_mode .dict-part-english .dict-extra-title span,
+:root[data-theme='dark'] .dict-part-english .dict-extra-title span { color: #9cc4ff; }
+.nightMode .dict-syn-def, .night_mode .dict-syn-def, :root[data-theme='dark'] .dict-syn-def { color: #e8eaed; }
+.nightMode .dict-chip.dict-syn, .night_mode .dict-chip.dict-syn, :root[data-theme='dark'] .dict-chip.dict-syn { background: #173a27; color: #8fe0ae; border-color: #2f6b48; }
+.nightMode .dict-chip.dict-ant, .night_mode .dict-chip.dict-ant, :root[data-theme='dark'] .dict-chip.dict-ant { background: #4a1f1c; color: #ffb4ab; border-color: #7a3a33; }
+.nightMode .dict-phrase-en, .night_mode .dict-phrase-en, :root[data-theme='dark'] .dict-phrase-en { color: #9cc4ff; }
+.nightMode .dict-chip.dict-fam-self, .night_mode .dict-chip.dict-fam-self, :root[data-theme='dark'] .dict-chip.dict-fam-self { color: #161616; }
+.nightMode .dict-en-only .dict-phrase, .night_mode .dict-en-only .dict-phrase, :root[data-theme='dark'] .dict-en-only .dict-phrase { background: #1d3350; border-color: #3c5f8c; }
+
+
+:root, :host {
+  --k-bg: #f1f4f6; --k-panel: #ffffff; --k-ink: #1f2f39; --k-muted: #586a75; --k-line: #dfe6ea; --k-soft: #eef2f5; --k-on: #ffffff;
+  --k-green: #1f7757; --k-green-bg: #dff4ea; --k-green-edge: #98d3b9;
+  --k-amber: #94600c; --k-amber-bg: #fdf0d5; --k-amber-edge: #ebca86;
+  --k-red: #b3423d; --k-red-bg: #fce9e6; --k-red-edge: #eeb5ae;
+  --k-teal: #0f6f7c; --k-teal-bg: #dcf2f4; --k-teal-edge: #93cdd5;
+  --k-blue: #14618f; --k-blue-bg: #e2f0fa; --k-blue-edge: #9ecbe6;
+  --k-good: #1f7757; --k-good-bg: #d5f0e3; --k-bad: #b3261e; --k-bad-bg: #fbdcd8;  /* Typed letters, in every style. */
+  --k-violet: #6b4a9e; --k-violet-bg: #efe8f9; --k-violet-edge: #c6b0e4;
+  --k-serif: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, "Noto Serif", serif;
+  --k-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  color-scheme: dark;
+  --k-bg: #12191e; --k-panel: #1b252c; --k-ink: #e6edf1; --k-muted: #9db0bb; --k-line: #2f3d46; --k-soft: #25323a; --k-on: #10191f;
+  --k-green: #85d3b0; --k-green-bg: #193a2e; --k-green-edge: #387a60;
+  --k-amber: #f0c476; --k-amber-bg: #40311a; --k-amber-edge: #836635;
+  --k-red: #f3a39b; --k-red-bg: #452724; --k-red-edge: #8a4f49;
+  --k-teal: #86d0da; --k-teal-bg: #143840; --k-teal-edge: #327480;
+  --k-blue: #86c6ec; --k-blue-bg: #173448; --k-blue-edge: #336787;
+  --k-good: #85d3b0; --k-good-bg: #1c4233; --k-bad: #ffa79e; --k-bad-bg: #5a2621;
+  --k-violet: #c9b1ee; --k-violet-bg: #33274a; --k-violet-edge: #65508a;
+}
+
+/* One colour per card type. Dictionary cards (a vocabulary card's back) are green. */
+.front, .gt-container, .dc-container, .lexin-form-note { --tone: var(--k-green); --tint: var(--k-green-bg); --edge: var(--k-green-edge); }
+.kind-type, .kind-type * { --tone: var(--k-amber); --tint: var(--k-amber-bg); --edge: var(--k-amber-edge); }
+.kind-sentence, .kind-sentence * { --tone: var(--k-red); --tint: var(--k-red-bg); --edge: var(--k-red-edge); }
+.kind-gap, .kind-gap * { --tone: var(--k-teal); --tint: var(--k-teal-bg); --edge: var(--k-teal-edge); }
+.kind-listen, .kind-listen * { --tone: var(--k-blue); --tint: var(--k-blue-bg); --edge: var(--k-blue-edge); }
+.kind-reverse, .kind-reverse * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
+
+.card, body { background: var(--k-bg) !important; color: var(--k-ink); font-family: var(--k-sans); padding: 14px; -webkit-text-size-adjust: 100%; }
+hr#answer, .preview-card > hr { border: 0; height: 0; margin: 14px 0 0; }
+
+/* The question: a vocabulary word, or an exercise. */
+.front, .kind > .exercise-container { box-sizing: border-box; max-width: 640px !important; margin: 0 auto !important; padding: 26px 22px 28px !important;
+  border: 2px solid var(--edge) !important; border-radius: 22px !important; background: var(--tint) !important; box-shadow: none !important; }
+.front { font-family: var(--k-serif); font-size: clamp(30px, 8vw, 42px); line-height: 1.25; color: var(--k-ink); overflow-wrap: anywhere; }
+.front[dir="rtl"], .front [dir="rtl"], .front [lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.kind .gt-title { font-family: var(--k-sans); }
+.kind > .exercise-container .gt-title { display: inline-block; margin: 0 0 8px; padding: 5px 16px; border-radius: 99px; background: var(--tone) !important;
+  color: var(--k-on) !important; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.kind .gt-title:empty { display: none; }
+.kind .exercise-container .gt-separator { display: none; }
+.exercise-language { color: var(--k-muted) !important; font-size: 13.5px; margin: 0 0 14px; }
+.exercise-instruction { color: var(--tone) !important; font-size: 15px; font-weight: 600; margin: 6px 0; }
+.exercise-hint { color: var(--k-muted) !important; font-size: 15px; }
+.exercise-question, .exercise-answer { font-family: var(--k-serif); color: var(--k-ink) !important; font-size: clamp(24px, 6vw, 32px); font-weight: 500; line-height: 1.4; margin: 16px 0 6px; }
+.exercise-question[dir="rtl"], .exercise-answer[dir="rtl"], .exercise-meaning[dir="rtl"] { font-family: "Vazirmatn", Tahoma, sans-serif; line-height: 1.7; }
+
+/* The answer: the same colour on a plain card. */
+hr#answer ~ .kind > .exercise-container, .kind hr#answer ~ .exercise-container, .preview-card > hr ~ .kind > .exercise-container { background: var(--k-panel) !important; }
+hr#answer ~ .kind .exercise-answer, .preview-card > hr ~ .kind .exercise-answer { color: var(--tone) !important; margin-top: 0; }
+.exercise-meaning { color: var(--k-muted) !important; font-size: 19px; line-height: 1.5; }
+.exercise-gap { border-color: var(--tone) !important; }
+.exercise-gap-entry { color: var(--k-ink) !important; background: var(--k-panel) !important; border: 2px solid var(--edge) !important; border-radius: 10px; font-family: var(--k-serif); font-size: 18px; }
+.exercise-gap-solution { color: var(--tone) !important; background: var(--tint) !important; border-radius: 6px; padding: 1px 6px; }
+
+/* Typing the answer, and Anki's comparison of it. */
+.exercise-type-answer { max-width: 640px; padding: 0; margin: 14px auto 0; }
+.exercise-type-answer input, #typeans { box-sizing: border-box; width: 100%; padding: 13px 16px; border: 2px solid var(--edge) !important; border-radius: 12px;
+  background: var(--k-panel) !important; color: var(--k-ink) !important; font-family: var(--k-serif) !important; font-size: 22px !important; outline: none; }
+.exercise-type-answer input:focus { border-color: var(--tone) !important; }
+code#typeans { display: block; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; }
+.typeGood { color: var(--k-good); background: var(--k-good-bg); }
+.typeBad { color: var(--k-bad); background: var(--k-bad-bg); text-decoration: line-through; text-decoration-thickness: 1px; }
+.typeMissed { color: var(--k-ink); background: var(--k-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* Play buttons. */
+.replay-button svg { width: 50px; height: 50px; }
+.replay-button svg circle { fill: var(--tone); stroke: none; }
+.replay-button svg path { fill: var(--k-on); stroke: none; transform: scale(.6); transform-origin: 33px 32px; }
+.kind-listen .exercise-audio .replay-button svg { width: 88px; height: 88px; }
+.lexin-form-play { border-color: var(--edge) !important; color: var(--tone) !important; background: var(--k-panel); }
+
+/* Dictionary cards. */
+.gt-container, .dc-container { box-sizing: border-box; max-width: 640px; margin: 14px auto; padding: 18px 20px; border: 1px solid var(--k-line) !important;
+  border-radius: 18px; background: var(--k-panel) !important; box-shadow: none !important; }
+.lexin-container, .source-container[dir="ltr"], .dc-container, .exercise-container { font-family: var(--k-sans); }
+.gt-title { color: var(--tone) !important; font-size: 12.5px; letter-spacing: .06em; }
+.gt-separator { background: var(--k-line) !important; }
+.gt-text, .info-text, .lexin-content, .source-content, .dict-syn-def { color: var(--k-ink) !important; }
+.lexin-content dt { color: var(--k-muted) !important; }
+.lexin-content dd[lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.lexin-content .grunnform { font-family: var(--k-serif); font-size: 1.5em; font-weight: 600; color: var(--tone); }
+.lexin-content .pronunciation { color: var(--k-muted); margin-inline-start: 6px; }
+.lexin-content hr { border-top-color: var(--k-line) !important; }
+.lexin-content table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--k-line); border-radius: 12px; overflow: hidden; }
+.lexin-content th, .lexin-content td { border: 0 solid var(--k-line) !important; border-width: 0 1px 1px 0 !important; }
+.lexin-content th { background: var(--k-soft); color: var(--k-muted); }
+.lexin-form-note, .lexin-form-note.described { max-width: 640px; margin: 14px auto !important; border: 0 !important; background: var(--tint) !important; color: var(--k-ink) !important; }
+.lexin-form-note.described { box-sizing: border-box; padding: 12px 18px; border-radius: 14px; }
+.lexin-form-note::before { background: var(--tone); color: var(--k-on); }
+.lexin-form-note b, .lexin-form-note.described b { color: var(--tone) !important; }
+.lexin-form-note.described span { color: var(--k-muted) !important; }
+.dict-hw { font-family: var(--k-serif); font-weight: 600; }
+.info-link { background: var(--tint) !important; color: var(--tone) !important; border: 1px solid var(--edge); border-radius: 99px; }
+
+/* Dict.com and small labels: readable on this page, light and dark. */
+.dc-content .lex_ful_entr, .dc-content .lex_ful_coll2s, .dc-entry, .dc-phr-src { color: var(--tone); }
+.dc-content .lex_ful_tran, .dc-content .lex_ful_coll2t, .dc-trans-item, .dc-trans-direct, .dc-phr-tgt { color: var(--k-ink); }
+.dc-content .lex_ful_morf, .dc-morf { color: var(--k-muted); }
+.dc-content .adv-exp, .dict-shcut, .dict-pos-en { opacity: 1; }
+.dict-form { border-color: var(--k-line) !important; background: var(--k-soft) !important; }
+.dict-form b { color: var(--k-ink) !important; }
+.dict-form-label { color: var(--k-muted) !important; }
+
+
+:root, :host {
+  --k-bg: #f2efed; --k-panel: #ffffff; --k-ink: #2b2226; --k-muted: #6b5f65; --k-line: #ddd5d1; --k-soft: #f5f2f0; --k-on: #ffffff;
+  --k-green: #b93a0c; --k-green-bg: #fde6dc; --k-green-edge: #e9a88e;
+  --k-amber: #8a5b00; --k-amber-bg: #fbefd2; --k-amber-edge: #e3c27c;
+  --k-red: #b01842; --k-red-bg: #fbe0e7; --k-red-edge: #e79cb1;
+  --k-teal: #12705f; --k-teal-bg: #dcf1ec; --k-teal-edge: #93ccbf;
+  --k-blue: #1a5fa8; --k-blue-bg: #e1edf9; --k-blue-edge: #9cc1e6;
+  --k-violet: #77216f; --k-violet-bg: #f3e2f1; --k-violet-edge: #cf9fca;
+  --u-bar: #4a1238; --u-bar-text: #ffffff;
+  --k-serif: "Ubuntu", "Ubuntu Sans", "Noto Sans", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+  --k-sans: "Ubuntu", "Ubuntu Sans", "Noto Sans", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  --k-bg: #1d1719; --k-panel: #2b2427; --k-ink: #f3ecee; --k-muted: #b9abb1; --k-line: #463b40; --k-soft: #352c30; --k-on: #241016;
+  --k-green: #ff9166; --k-green-bg: #4d2414; --k-green-edge: #8c4a30;
+  --k-amber: #f3c25f; --k-amber-bg: #453310; --k-amber-edge: #80632a;
+  --k-red: #ff9bb2; --k-red-bg: #4e1c2a; --k-red-edge: #8d4155;
+  --k-teal: #7fd3c1; --k-teal-bg: #173d35; --k-teal-edge: #367566;
+  --k-blue: #93c4f5; --k-blue-bg: #1b3652; --k-blue-edge: #3d6a95;
+  --k-violet: #e5a6df; --k-violet-bg: #48204a; --k-violet-edge: #824b80;
+  --u-bar: #3b0f2d;
+}
+.front, .kind > .exercise-container, .gt-container, .dc-container { border: 1px solid var(--k-line) !important; border-radius: 12px !important; }
+.front, .kind > .exercise-container { position: relative; overflow: hidden; padding: 62px 22px 26px !important; background: var(--k-panel) !important; }
+/* The title bar, and its button at the right. */
+.front::before, .kind > .exercise-container::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 40px; background: var(--u-bar); }
+.front::after, .kind > .exercise-container::after { content: ""; position: absolute; top: 12px; right: 14px; width: 16px; height: 16px; border-radius: 50%; background: var(--edge); }
+.kind > .exercise-container .gt-title { position: absolute; z-index: 1; top: 0; left: 44px; right: 44px; margin: 0; padding: 0; line-height: 40px; background: none !important;
+  color: var(--u-bar-text) !important; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.front { font-weight: 500; }
+/* The answer is not a second window. */
+hr#answer ~ .kind > .exercise-container, .preview-card > hr ~ .kind > .exercise-container { padding: 22px !important; }
+hr#answer ~ .kind > .exercise-container::before, .preview-card > hr ~ .kind > .exercise-container::before,
+hr#answer ~ .kind > .exercise-container::after, .preview-card > hr ~ .kind > .exercise-container::after { content: none; }
+.exercise-type-answer input, #typeans, .exercise-gap-entry { border-width: 1px !important; border-radius: 8px; }
+.exercise-type-answer input:focus { box-shadow: 0 0 0 2px var(--edge); }
+.lexin-form-note.described { border-radius: 12px; }
+.lexin-content table { border-radius: 8px; }
+.gt-title { font-weight: 500; text-transform: none; font-size: 14px; letter-spacing: 0; }
+.info-link { border: 0; border-radius: 8px; }
+.front::after, .kind > .exercise-container::after { background: var(--k-edge-dot, var(--edge)); }
+.nightMode .front, .nightMode .kind > .exercise-container, .night_mode .front, .night_mode .kind > .exercise-container,
+:root[data-theme='dark'] .front, :root[data-theme='dark'] .kind > .exercise-container { --k-edge-dot: var(--tone); }

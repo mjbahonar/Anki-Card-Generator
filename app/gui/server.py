@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote
 import webbrowser
 
 from app.app_config import ConfigError
+from app.card_style import read_style, style_name
 from app.gui import config_doc, i18n
 from app.parallel import MAX_WORKERS
 
@@ -253,14 +254,18 @@ class GuiApp:
         return path if path.is_absolute() else (self.config_path.parent / path)
 
     def files(self, check=None):
-        state = {'input_files': self.input_files(), 'style_files': self.style_files()}
+        state = {'input_files': self.input_files(), 'style_files': self.style_files(), 'style_names': self.style_names()}
         if check is not None:
             state['exists'] = bool(check.strip()) and self.resolve(check.strip()).is_file()
         return state
 
     def style_files(self):
         folder = self.config_path.parent
-        return sorted(p.relative_to(folder).as_posix() for p in folder.glob('Styles/*.css'))
+        return sorted((p.relative_to(folder).as_posix() for p in folder.glob('Styles/*.css')),
+                      key=lambda name: (name != 'Styles/cards.css', name.lower()))  # Classic, the base, first.
+
+    def style_names(self):
+        return {name: style_name(self.config_path.parent / name) for name in self.style_files()}
 
     def browse(self, kind, current=''):
         """Native "Open file" dialog on this computer; returns a path relative to config.toml when possible."""
@@ -433,7 +438,7 @@ class GuiApp:
             threading.Thread(target=self._save_other_lexins, args=(result['word'], others), daemon=True).start()
         settings = self._settings()
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
-        result['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
+        result['css'] = read_style(style) if style.is_file() else ''
         return result
 
     # Full-text search (search_index) -------------------------------------
@@ -492,7 +497,7 @@ class GuiApp:
             return None
         settings = self._settings()
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
-        found['css'] = style.read_text(encoding='utf-8') if style.is_file() else ''
+        found['css'] = read_style(style) if style.is_file() else ''
         found['db'] = database
         if not found.get('audio'):
             from app.app_config import database_audio_dir
@@ -575,7 +580,7 @@ class GuiApp:
         return {'strings': i18n.strings(language), 'languages': i18n.languages(),
                 'config_path': str(self.config_path), 'app_version': __version__,
                 'schema': config_doc.describe(self.config_path), 'input_files': self.input_files(),
-                'style_files': self.style_files(),
+                'style_files': self.style_files(), 'style_names': self.style_names(),
                 'cache_sources': list(SOURCE_SPECS), 'job': self.job_state()}
 
     def open_folder(self, what):

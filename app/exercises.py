@@ -53,6 +53,45 @@ def lookup_word(record):
     return record['Answer'] if record['Kind'] == 'reverse' else record['Words']
 
 
+def split_answers(text):
+    """The words of a reverse card's Answer, with ; (or the Persian ؛) between them: "rask; fort"."""
+    words = {}
+    for part in re.split('[;؛]', text):
+        if part.strip():
+            words.setdefault(normalize_headword(part), part.strip())
+    return list(words.values())
+
+
+def lookup_records(records):
+    """The records as the run looks them up: a reverse card with several words is one record for each word."""
+    result = []
+    for record in records:
+        answers = split_answers(record['Answer']) if record['Kind'] == 'reverse' else []
+        result += [{**record, 'Answer': word, 'Answers': answers} for word in answers] if len(answers) > 1 else \
+            [{**record, 'Answer': answers[0]}] if answers else [record]
+    return result
+
+
+def joined_rows(rows, config):
+    """The rows as cards: the words looked up for one reverse card together again, without the ones left out."""
+    from app.sources import SOURCE_SPECS
+    groups = {}
+    for index, row in enumerate(rows):
+        groups.setdefault(('card', row['InputRow']) if row.get('Answers') else index, []).append(row)
+    cards = []
+    for group in groups.values():
+        if not group[0].get('Answers'):
+            cards += group
+            continue
+        group.sort(key=lambda row: row['Answers'].index(row['Answer']))
+        card = {**group[0], 'Answer': '; '.join(row['Answer'] for row in group),
+                'Sound': ' '.join(row['Sound'] for row in group if row.get('Sound')),
+                **{name: ''.join(str(row.get(name, '') or '') for row in group) for name in SOURCE_SPECS}}
+        render_exercise(card, config, parts=group)
+        cards.append({key: value for key, value in card.items() if key != 'Answers'})
+    return cards
+
+
 def split_tags(text):
     """Anki tags written with commas between them; a tag cannot hold spaces."""
     return list(dict.fromkeys(re.sub(r'\s+', '_', tag.strip()) for tag in text.replace('،', ',').split(',') if tag.strip()))
@@ -232,7 +271,9 @@ def read_records(config):
         elif kind == 'type' and len(answer.splitlines()) != 1:
             reason = 'Typing comparison requires a single-line answer'
         elif kind == 'reverse' and len(answer.splitlines()) != 1:
-            reason = 'A reverse card needs one word in Answer'
+            reason = 'Write the words of a reverse card in one line, with ; between them'
+        elif kind == 'reverse' and not split_answers(answer):
+            reason = 'Required answer is blank'
         elif kind == 'gap':
             try:
                 gap_answers(question, answer)
@@ -243,7 +284,7 @@ def read_records(config):
             continue
         key = (kind, normalize_headword(question), question_lang, answer_lang) if kind != 'normal' else (kind, normalize_headword(question))
         if kind == 'reverse':  # One meaning can ask for several words (fast: rask, fort), each its own card.
-            key = (*key, normalize_headword(answer))
+            key = (*key, normalize_headword(split_answers(answer)[0]))
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
@@ -282,9 +323,11 @@ def read_records(config):
 
 
 def identity(row, config):
+    """What makes a note the same one at the next import. A reverse card with several words goes by the first one, so
+    words can be added after it later."""
     qlang, alang = card_languages(config, row['Kind'])
     content = '\0'.join((row['Kind'], qlang, alang, normalize_headword(row['Words']),
-                         *([normalize_headword(row['Answer'])] if row['Kind'] == 'reverse' else [])))
+                         *([normalize_headword((row.get('Answers') or [row['Answer']])[0])] if row['Kind'] == 'reverse' else [])))
     return hashlib.sha256(content.encode('utf-8')).hexdigest()
 
 
@@ -332,7 +375,8 @@ def exercise_audio(text, language, ctx):
     return ctx.register_audio(path)
 
 
-def render_exercise(row, config):
+def render_exercise(row, config, parts=None):
+    """Front and back of an exercise card. parts: the looked-up rows of a reverse card with several words."""
     kind = row['Kind']
     settings = options(config, kind)
     qlang, alang = card_languages(config, kind)
@@ -363,6 +407,8 @@ def render_exercise(row, config):
         body = f'<div class="exercise-question{gap_class}" dir="{direction(lang)}" lang="{lang}"{alignment}>{question}</div>'
         if kind == 'sentence':
             body += '<div class="exercise-hint">Say your answer aloud.</div>'
+    if parts and len(parts) > 1:
+        body += f'<div class="exercise-hint">{len(parts)} words</div>'
     row['FrontField'] = header + body + '</div>'
     if kind == 'type':
         row['FrontField'] = row['FrontField'].replace('dir="ltr">', f'dir="ltr" data-answer-direction="{direction(alang)}">', 1)
@@ -381,7 +427,12 @@ def render_exercise(row, config):
     row['BackField'] = meaning_html(row, config) + back
     if kind == 'reverse':  # The word and its recording first, then its dictionary card as on a normal card's back.
         from app.anki_exporter import display_sources
-        row['BackField'] = back + meaning_html(row, config) + ''.join(str(row.get(name, '') or '') for name in display_sources(config))
+        if parts:  # All the words on top, each with its recording; then their dictionary cards, word by word.
+            back = '<div class="gt-container exercise-container">' + ''.join(
+                f'<div class="exercise-answer" dir="{direction(alang)}" lang="{alang}">{html.escape(part["Answer"])}</div>'
+                f'<div class="exercise-audio">{part.get("Sound", "")}</div>' for part in parts) + '</div>'
+        row['BackField'] = back + meaning_html(row, config) + ''.join(
+            str(part.get(name, '') or '') for part in parts or [row] for name in display_sources(config))
     row['Identity'] = identity(row, config)
     row['AnswerDirection'] = direction(alang)
     return row

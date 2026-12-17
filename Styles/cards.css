@@ -1,4 +1,5 @@
-/* Unified V4: current Norwegian styling, shared by all sources and languages. */
+/* Style: Classic
+   Unified V4: current Norwegian styling, shared by all sources and languages. */
 /* Exercise fronts share the existing dictionary surface. Vocabulary is unchanged. */
 .gt-container.exercise-container { box-sizing: border-box; width: 100%; max-width: 900px; text-align: center; direction: ltr; }
 .night_mode .gt-container.exercise-container { background: #2d2d2d; border-color: #404040; }

@@ -1,0 +1,49 @@
+/* Style: Ubuntu
+   Windows of the Ubuntu desktop: an aubergine title bar with a round button, orange as the accent, Ubuntu's letters.
+   The button has the card type's colour.
+   Built on colours.css (and so on cards.css); the program puts its text in place of the next line. */
+@import "colours.css";
+
+:root, :host {
+  --k-bg: #f2efed; --k-panel: #ffffff; --k-ink: #2b2226; --k-muted: #6b5f65; --k-line: #ddd5d1; --k-soft: #f5f2f0; --k-on: #ffffff;
+  --k-green: #b93a0c; --k-green-bg: #fde6dc; --k-green-edge: #e9a88e;
+  --k-amber: #8a5b00; --k-amber-bg: #fbefd2; --k-amber-edge: #e3c27c;
+  --k-red: #b01842; --k-red-bg: #fbe0e7; --k-red-edge: #e79cb1;
+  --k-teal: #12705f; --k-teal-bg: #dcf1ec; --k-teal-edge: #93ccbf;
+  --k-blue: #1a5fa8; --k-blue-bg: #e1edf9; --k-blue-edge: #9cc1e6;
+  --k-violet: #77216f; --k-violet-bg: #f3e2f1; --k-violet-edge: #cf9fca;
+  --u-bar: #4a1238; --u-bar-text: #ffffff;
+  --k-serif: "Ubuntu", "Ubuntu Sans", "Noto Sans", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+  --k-sans: "Ubuntu", "Ubuntu Sans", "Noto Sans", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  --k-bg: #1d1719; --k-panel: #2b2427; --k-ink: #f3ecee; --k-muted: #b9abb1; --k-line: #463b40; --k-soft: #352c30; --k-on: #241016;
+  --k-green: #ff9166; --k-green-bg: #4d2414; --k-green-edge: #8c4a30;
+  --k-amber: #f3c25f; --k-amber-bg: #453310; --k-amber-edge: #80632a;
+  --k-red: #ff9bb2; --k-red-bg: #4e1c2a; --k-red-edge: #8d4155;
+  --k-teal: #7fd3c1; --k-teal-bg: #173d35; --k-teal-edge: #367566;
+  --k-blue: #93c4f5; --k-blue-bg: #1b3652; --k-blue-edge: #3d6a95;
+  --k-violet: #e5a6df; --k-violet-bg: #48204a; --k-violet-edge: #824b80;
+  --u-bar: #3b0f2d;
+}
+.front, .kind > .exercise-container, .gt-container, .dc-container { border: 1px solid var(--k-line) !important; border-radius: 12px !important; }
+.front, .kind > .exercise-container { position: relative; overflow: hidden; padding: 62px 22px 26px !important; background: var(--k-panel) !important; }
+/* The title bar, and its button at the right. */
+.front::before, .kind > .exercise-container::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 40px; background: var(--u-bar); }
+.front::after, .kind > .exercise-container::after { content: ""; position: absolute; top: 12px; right: 14px; width: 16px; height: 16px; border-radius: 50%; background: var(--edge); }
+.kind > .exercise-container .gt-title { position: absolute; z-index: 1; top: 0; left: 44px; right: 44px; margin: 0; padding: 0; line-height: 40px; background: none !important;
+  color: var(--u-bar-text) !important; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.front { font-weight: 500; }
+/* The answer is not a second window. */
+hr#answer ~ .kind > .exercise-container, .preview-card > hr ~ .kind > .exercise-container { padding: 22px !important; }
+hr#answer ~ .kind > .exercise-container::before, .preview-card > hr ~ .kind > .exercise-container::before,
+hr#answer ~ .kind > .exercise-container::after, .preview-card > hr ~ .kind > .exercise-container::after { content: none; }
+.exercise-type-answer input, #typeans, .exercise-gap-entry { border-width: 1px !important; border-radius: 8px; }
+.exercise-type-answer input:focus { box-shadow: 0 0 0 2px var(--edge); }
+.lexin-form-note.described { border-radius: 12px; }
+.lexin-content table { border-radius: 8px; }
+.gt-title { font-weight: 500; text-transform: none; font-size: 14px; letter-spacing: 0; }
+.info-link { border: 0; border-radius: 8px; }
+.front::after, .kind > .exercise-container::after { background: var(--k-edge-dot, var(--edge)); }
+.nightMode .front, .nightMode .kind > .exercise-container, .night_mode .front, .night_mode .kind > .exercise-container,
+:root[data-theme='dark'] .front, :root[data-theme='dark'] .kind > .exercise-container { --k-edge-dot: var(--tone); }

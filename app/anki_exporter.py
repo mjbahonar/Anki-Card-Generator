@@ -42,6 +42,10 @@ def exercise_model_id(kind, config):
     return config.data.get('practice', {}).get('model_id_base', 1559328500) + KINDS.index(kind) - 1
 
 
+def kind_box(kind, content):
+    return f'<div class="kind kind-{kind}">{content}</div>'
+
+
 def exercise_model_name(kind):
     return 'Vocabulary Exercise · ' + kind
 
@@ -88,7 +92,8 @@ def write_import_csv(rows, path, config):
 def generate_anki_package(rows, output_path, config, media_files):
     import genanki
     settings = config.section('anki')
-    css = config.resolve(config.section('style')['file']).read_text(encoding='utf-8')
+    from app.card_style import read_style
+    css = read_style(config.resolve(config.section('style')['file']))
     model = genanki.Model(settings['model_id'], 'Unified Vocabulary V5',
                          fields=[{'name': name} for name in FIELDS],
                          templates=[{'name': 'Vocabulary', 'qfmt': '<div class="front">{{FrontField}}</div>',
@@ -111,8 +116,9 @@ def generate_anki_package(rows, output_path, config, media_files):
                 exercise_models[kind] = genanki.Model(
                     exercise_model_id(kind, config), exercise_model_name(kind),
                     fields=[{'name': name} for name in EXERCISE_FIELDS],
-                    templates=[{'name': kind, 'qfmt': '{{Front}}' + typed,
-                                'afmt': '{{FrontSide}}<hr id="answer">{{Back}}{{#Info}}{{Info}}{{/Info}}'}],
+                    # The type's class is in the template, so a style's colours also reach notes made before it.
+                    templates=[{'name': kind, 'qfmt': kind_box(kind, '{{Front}}' + typed),
+                                'afmt': '{{FrontSide}}<hr id="answer">' + kind_box(kind, '{{Back}}') + '{{#Info}}{{Info}}{{/Info}}'}],
                     css=css, sort_field_index=1)
             selected_model = exercise_models[kind]
         guid = note_guid(row, config)

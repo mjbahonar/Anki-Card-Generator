@@ -28,3 +28,9 @@ __pycache__/
 
 # Editable install metadata (pip install -e)
 *.egg-info/
+
+# Personal files: settings copies, own word lists and launcher
+/config.backup-*.toml
+/Configs/
+/Lexin word list/
+/GUI.bat

@@ -182,6 +182,7 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
                     f'<div class="bar">{parts}</div><div class="bar-legend">{_e(legend or "no lookups")}'
                     f'{" · %d cached" % stats["cached"] if stats["cached"] else ""}</div></div>')
 
+    from app.card_style import style_name
     from app.exercises import split_tags
     meta = [
         ('Text file' if is_text_input(config) else 'Workbook', f"{Path(str(inp['file'])).name} · {sheet}{rows_text}"),
@@ -190,6 +191,7 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
         ('Anki deck', 'None: database only (words saved in the dictionary database)' if database_only
                       else f"{section('anki')['deck_name']} · ID {section('anki')['deck_id']}"),
         *([('Deck tags', ', '.join(split_tags(section('anki')['tags'])))] if section('anki').get('tags', '').strip() and not database_only else []),
+        *([] if database_only else [('Card style', style_name(config.resolve(section('style')['file'])))]),
         ('Dictionaries', ', '.join(source_titles.get(n, n) for n in sources) or 'none'),
         ('Started', started_at.strftime('%Y-%m-%d %H:%M')),
         ('Duration', duration),

@@ -154,7 +154,7 @@ def template_bytes(folder):
                 ['listen', 'Both word and answer in the destination language'],
                 ['sentence', 'Word in English and answer in the destination language'],
                 ['gap', 'A sentence with [...] and its missing word(s) in Answer'],
-                ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), looked up in the dictionaries']):
+                ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), or several (rask; fort), looked up in the dictionaries']):
         help_sheet.append(row)
     stream = io.BytesIO()
     book.save(stream)

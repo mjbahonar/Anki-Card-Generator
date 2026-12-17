@@ -1,0 +1,44 @@
+/* Style: iOS
+   Like the Settings app of an iPhone: grey page, white groups without borders, thin lines between rows, system colours.
+   Built on colours.css (and so on cards.css); the program puts its text in place of the next line. */
+@import "colours.css";
+
+:root, :host {
+  --k-bg: #f2f2f7; --k-panel: #ffffff; --k-ink: #000000; --k-muted: #66666b; --k-line: #dcdce0; --k-soft: #f2f2f7; --k-on: #ffffff;
+  --k-green: #0066d6; --k-green-bg: #e3effd; --k-green-edge: #c7c7cc;
+  --k-amber: #a65200; --k-amber-bg: #fff0de; --k-amber-edge: #c7c7cc;
+  --k-red: #d0021b; --k-red-bg: #ffe5e7; --k-red-edge: #c7c7cc;
+  --k-teal: #0b7285; --k-teal-bg: #def3f7; --k-teal-edge: #c7c7cc;
+  --k-blue: #4b49c9; --k-blue-bg: #e9e9fb; --k-blue-edge: #c7c7cc;
+  --k-violet: #9232bd; --k-violet-bg: #f6e6fc; --k-violet-edge: #c7c7cc;
+  --k-serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+  --k-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  --k-bg: #000000; --k-panel: #1c1c1e; --k-ink: #ffffff; --k-muted: #a1a1a8; --k-line: #38383a; --k-soft: #2c2c2e; --k-on: #000000;
+  --k-green: #4da3ff; --k-green-bg: #12304f; --k-green-edge: #48484a;
+  --k-amber: #ffb340; --k-amber-bg: #46300f; --k-amber-edge: #48484a;
+  --k-red: #ff7a72; --k-red-bg: #4d1f1d; --k-red-edge: #48484a;
+  --k-teal: #6ac4dc; --k-teal-bg: #17383f; --k-teal-edge: #48484a;
+  --k-blue: #a09eff; --k-blue-bg: #2a2957; --k-blue-edge: #48484a;
+  --k-violet: #da8fff; --k-violet-bg: #42215a; --k-violet-edge: #48484a;
+}
+.front, .kind > .exercise-container, .gt-container, .dc-container { border: 0 !important; border-radius: 14px !important; background: var(--k-panel) !important; }
+.front { font-size: clamp(32px, 9vw, 40px); font-weight: 700; letter-spacing: -.02em; }
+.kind > .exercise-container { padding: 18px 20px 22px !important; text-align: center; }
+.kind > .exercise-container .gt-title { display: block; text-align: center; padding: 0; margin: 0 0 2px; background: none !important; color: var(--tone) !important; font-size: 15px; }
+.exercise-instruction { color: var(--k-muted) !important; font-weight: 400; }
+.exercise-question, .exercise-answer { font-weight: 700; letter-spacing: -.015em; text-align: center; }
+.exercise-type-answer input, #typeans { border: 0 !important; border-radius: 12px; font-size: 18px !important; }
+.exercise-gap-entry { border: 0 !important; background: var(--k-soft) !important; }
+.gt-container.lexin-container, .gt-container.source-container { padding: 14px 18px; }
+.gt-title { color: var(--k-muted) !important; font-size: 13px; font-weight: 600; letter-spacing: 0; text-align: center; }
+/* Rows with a thin line between them, the label grey. */
+.lexin-content dl { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--k-line); }
+.lexin-content dt { font-size: 13px; }
+.lexin-content hr { display: none; }
+.lexin-content table { border-radius: 10px; }
+.lexin-form-note, .lexin-form-note.described { background: var(--k-panel) !important; border-radius: 14px; }
+.lexin-form-play { border-color: transparent !important; background: var(--tint); }
+.dict-extra { border: 0; border-radius: 10px; }
+.info-link { border: 0; border-radius: 12px; padding: 10px 20px; font-weight: 600; }

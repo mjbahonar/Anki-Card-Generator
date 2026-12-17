@@ -144,7 +144,7 @@ FA = {
     'grouphelp.cards.type': 'معنی یا پرسش ← پاسخ تایپی؛ ستون Answer لازم است',
     'grouphelp.cards.sentence': 'جملهٔ پرسش ← ترجمهٔ گفتاری؛ ستون Answer لازم است',
     'grouphelp.cards.gap': 'ستون Input شامل […] یا [...] است؛ ستون Answer لازم است',
-    'grouphelp.cards.reverse': 'معنی در ستون Word و خود کلمه در ستون Answer؛ کارت دیکشنری‌اش پشت کارت می‌آید',
+    'grouphelp.cards.reverse': 'معنی در ستون Word و خود کلمه در ستون Answer (چند کلمه با ; بینشان: rask; fort)؛ کارت دیکشنری‌شان پشت کارت می‌آید',
     'grouphelp.cards.listen': 'جملهٔ نروژی در ستون Input؛ معنی انگلیسی اختیاری است',
     'grouphelp.audio.word': 'منبع تلفظ کلمه برای هر زبان ورودی',
 
@@ -236,7 +236,8 @@ FA = {
     'field.audio.directory': 'پوشهٔ صدا',
     'field.audio.cache': 'استفادهٔ دوباره از صداهای دانلودشده',
     'field.audio.english_accent': 'لهجهٔ انگلیسی',
-    'field.style.file': 'فایل سبک (CSS)',
+    'field.style.file': 'استایل کارت‌ها',
+    'help.style.file': 'ظاهر کارت‌ها. استایل همراه دک می‌رود: وارد کردن دکی با استایل دیگر، ظاهر همهٔ کارت‌های این برنامه را در Anki عوض می‌کند، قدیمی‌ها هم.',
     'field.info.enabled': 'نمایش بخش «درباره»',
     'field.info.text': 'متن',
     'field.info.link_text': 'متن پیوند',

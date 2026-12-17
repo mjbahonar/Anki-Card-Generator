@@ -256,6 +256,8 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 .deck-add input[type="text"] { flex: 1; min-width: 160px; }
 .deck-add input[type="number"] { width: 150px; max-width: none; }
 .changed-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+:root .segmented.style-pick { margin-bottom: 8px; flex-wrap: wrap; }
+.segmented.style-pick button { min-width: 84px; font-size: 14px; }
 .file-row { display: flex; gap: 6px; align-items: center; }
 .file-row input { flex: 1; }
 .file-status { display: block; font-size: 12px; margin-top: 4px; }

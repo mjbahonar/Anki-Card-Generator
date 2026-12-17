@@ -17,8 +17,8 @@ from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
 from app.parallel import connection_error, word_pause
 from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note, source_label
-from app.exercises import (LOOKUP_KINDS, complete_gap, direction, exercise_audio, language_settings, lookup_word, options,
-                           read_records, render_exercise)
+from app.exercises import (LOOKUP_KINDS, complete_gap, direction, exercise_audio, joined_rows, language_settings, lookup_records,
+                           lookup_word, options, read_records, render_exercise)
 from app.anki_exporter import write_import_csv
 from app import __version__ as VERSION
 
@@ -28,7 +28,9 @@ def read_words(config):
 
 
 def html_preview(rows, config):
-    css = config.resolve(config.section('style')['file']).read_text(encoding='utf-8')
+    from app.anki_exporter import kind_box
+    from app.card_style import read_style
+    css = read_style(config.resolve(config.section('style')['file']))
     for font in (config.path.parent / 'fonts').glob('*'):
         if font.is_file():
             css = css.replace(f'url("{font.name}")', f'url("{font.resolve().as_uri()}")')
@@ -38,9 +40,9 @@ def html_preview(rows, config):
         front = row.get('FrontField', html.escape(row['Words']))
         if row.get('Kind') == 'type':
             front += '<div class="exercise-type-answer" dir="' + row['AnswerDirection'] + '"><input aria-label="Your answer" placeholder="Your answer"></div>'
-        front_class = 'front' if row.get('Kind', 'normal') == 'normal' else 'exercise-preview-front'
-        cards.append('<article class="preview-card"><div class="' + front_class + '">' + front
-                     + '</div><hr>' + row_back(row, config) + '</article>')
+        kind, back = row.get('Kind', 'normal'), row_back(row, config)
+        front = '<div class="front">' + front + '</div>' if kind == 'normal' else kind_box(kind, front)
+        cards.append('<article class="preview-card">' + front + '<hr>' + (back if kind == 'normal' else kind_box(kind, back)) + '</article>')
     output = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     output += '<title>' + html.escape(config.section('anki')['deck_name']) + '</title><style>' + css + '</style><body>'
     import re
@@ -53,6 +55,7 @@ def html_preview(rows, config):
 
 def export_outputs(rows, config, stem, context, recovery=False):
     import pandas as pd
+    rows = joined_rows(rows, config)
     output = config.resolve(config.section('output')['directory'])
     columns = ['Words', 'Kind', 'Answer', 'Tags', 'Meaning', 'FrontField', 'BackField', 'Sound', *display_sources(config), 'Info']
     frame = pd.DataFrame(rows).reindex(columns=columns, fill_value='')
@@ -250,12 +253,13 @@ def run(config, context_factory=SourceContext, database_only=False):
     mismatch = language_mismatch(config, records)
     if mismatch:
         raise ConfigError(mismatch)
+    cards, records = records, lookup_records(records)  # Several words in one reverse card are looked up one by one.
     words, active = [lookup_word(record) for record in records], display_sources(config)
     for skipped_row in input_skips:
         print(f"SKIP Excel row {skipped_row['row']}: {skipped_row['message']}", flush=True)
     from app.run_summary import print_summary, summary_rows
     print(f'Anki Card Generator V{VERSION}', flush=True)
-    print_summary(summary_rows(config, records, database_only))
+    print_summary(summary_rows(config, cards, database_only))
     limit = config.section('runtime').get('source_timeout_seconds', 30)
     print(f'Source time budget: {limit}s' if limit else 'Source time budget: disabled', flush=True)
     if database_only:
@@ -831,6 +835,8 @@ def main(argv=None):
     modes.add_argument('--pack-audio', action='store_true',
                        help='Keep the recordings of each database\'s audio folder inside that database too, so the '
                             'database file alone holds them (the folders are left as they are)')
+    modes.add_argument('--export-styles', action='store_true',
+                       help='Write every card style whole into "Styles/For Anki", to paste into Anki by hand')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
     parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
     parser.add_argument('--database-only', action='store_true',
@@ -888,6 +894,11 @@ def main(argv=None):
                 return 0
             count = store.delete_word(args.clear_cache, args.source)
             print(f'Removed {count} cached results for {args.clear_cache!r} ({args.source or "all sources"}). Local media files retained.')
+            return 0
+        if args.export_styles:
+            from app.card_style import export_styles
+            for path in export_styles(args.config.resolve().parent / 'Styles'):
+                print(f'Saved: {path}')
             return 0
         if args.refresh_word is not None:
             return refresh_word(args.config, args.refresh_word, args.source, args.lexin_translation)

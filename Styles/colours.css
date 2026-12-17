@@ -1,0 +1,112 @@
+/* Style: Colours
+   A colour for every card type (after Norsk Trainer's cards): the question in a tinted box, the type as a pill.
+   Only what differs from cards.css is here; the program puts cards.css in place of the next line. */
+@import "cards.css";
+
+:root, :host {
+  --k-bg: #f1f4f6; --k-panel: #ffffff; --k-ink: #1f2f39; --k-muted: #586a75; --k-line: #dfe6ea; --k-soft: #eef2f5; --k-on: #ffffff;
+  --k-green: #1f7757; --k-green-bg: #dff4ea; --k-green-edge: #98d3b9;
+  --k-amber: #94600c; --k-amber-bg: #fdf0d5; --k-amber-edge: #ebca86;
+  --k-red: #b3423d; --k-red-bg: #fce9e6; --k-red-edge: #eeb5ae;
+  --k-teal: #0f6f7c; --k-teal-bg: #dcf2f4; --k-teal-edge: #93cdd5;
+  --k-blue: #14618f; --k-blue-bg: #e2f0fa; --k-blue-edge: #9ecbe6;
+  --k-good: #1f7757; --k-good-bg: #d5f0e3; --k-bad: #b3261e; --k-bad-bg: #fbdcd8;  /* Typed letters, in every style. */
+  --k-violet: #6b4a9e; --k-violet-bg: #efe8f9; --k-violet-edge: #c6b0e4;
+  --k-serif: "Iowan Old Style", "Charter", "Source Serif 4", Georgia, "Noto Serif", serif;
+  --k-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  color-scheme: dark;
+  --k-bg: #12191e; --k-panel: #1b252c; --k-ink: #e6edf1; --k-muted: #9db0bb; --k-line: #2f3d46; --k-soft: #25323a; --k-on: #10191f;
+  --k-green: #85d3b0; --k-green-bg: #193a2e; --k-green-edge: #387a60;
+  --k-amber: #f0c476; --k-amber-bg: #40311a; --k-amber-edge: #836635;
+  --k-red: #f3a39b; --k-red-bg: #452724; --k-red-edge: #8a4f49;
+  --k-teal: #86d0da; --k-teal-bg: #143840; --k-teal-edge: #327480;
+  --k-blue: #86c6ec; --k-blue-bg: #173448; --k-blue-edge: #336787;
+  --k-good: #85d3b0; --k-good-bg: #1c4233; --k-bad: #ffa79e; --k-bad-bg: #5a2621;
+  --k-violet: #c9b1ee; --k-violet-bg: #33274a; --k-violet-edge: #65508a;
+}
+
+/* One colour per card type. Dictionary cards (a vocabulary card's back) are green. */
+.front, .gt-container, .dc-container, .lexin-form-note { --tone: var(--k-green); --tint: var(--k-green-bg); --edge: var(--k-green-edge); }
+.kind-type, .kind-type * { --tone: var(--k-amber); --tint: var(--k-amber-bg); --edge: var(--k-amber-edge); }
+.kind-sentence, .kind-sentence * { --tone: var(--k-red); --tint: var(--k-red-bg); --edge: var(--k-red-edge); }
+.kind-gap, .kind-gap * { --tone: var(--k-teal); --tint: var(--k-teal-bg); --edge: var(--k-teal-edge); }
+.kind-listen, .kind-listen * { --tone: var(--k-blue); --tint: var(--k-blue-bg); --edge: var(--k-blue-edge); }
+.kind-reverse, .kind-reverse * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
+
+.card, body { background: var(--k-bg) !important; color: var(--k-ink); font-family: var(--k-sans); padding: 14px; -webkit-text-size-adjust: 100%; }
+hr#answer, .preview-card > hr { border: 0; height: 0; margin: 14px 0 0; }
+
+/* The question: a vocabulary word, or an exercise. */
+.front, .kind > .exercise-container { box-sizing: border-box; max-width: 640px !important; margin: 0 auto !important; padding: 26px 22px 28px !important;
+  border: 2px solid var(--edge) !important; border-radius: 22px !important; background: var(--tint) !important; box-shadow: none !important; }
+.front { font-family: var(--k-serif); font-size: clamp(30px, 8vw, 42px); line-height: 1.25; color: var(--k-ink); overflow-wrap: anywhere; }
+.front[dir="rtl"], .front [dir="rtl"], .front [lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.kind .gt-title { font-family: var(--k-sans); }
+.kind > .exercise-container .gt-title { display: inline-block; margin: 0 0 8px; padding: 5px 16px; border-radius: 99px; background: var(--tone) !important;
+  color: var(--k-on) !important; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.kind .gt-title:empty { display: none; }
+.kind .exercise-container .gt-separator { display: none; }
+.exercise-language { color: var(--k-muted) !important; font-size: 13.5px; margin: 0 0 14px; }
+.exercise-instruction { color: var(--tone) !important; font-size: 15px; font-weight: 600; margin: 6px 0; }
+.exercise-hint { color: var(--k-muted) !important; font-size: 15px; }
+.exercise-question, .exercise-answer { font-family: var(--k-serif); color: var(--k-ink) !important; font-size: clamp(24px, 6vw, 32px); font-weight: 500; line-height: 1.4; margin: 16px 0 6px; }
+.exercise-question[dir="rtl"], .exercise-answer[dir="rtl"], .exercise-meaning[dir="rtl"] { font-family: "Vazirmatn", Tahoma, sans-serif; line-height: 1.7; }
+
+/* The answer: the same colour on a plain card. */
+hr#answer ~ .kind > .exercise-container, .kind hr#answer ~ .exercise-container, .preview-card > hr ~ .kind > .exercise-container { background: var(--k-panel) !important; }
+hr#answer ~ .kind .exercise-answer, .preview-card > hr ~ .kind .exercise-answer { color: var(--tone) !important; margin-top: 0; }
+.exercise-meaning { color: var(--k-muted) !important; font-size: 19px; line-height: 1.5; }
+.exercise-gap { border-color: var(--tone) !important; }
+.exercise-gap-entry { color: var(--k-ink) !important; background: var(--k-panel) !important; border: 2px solid var(--edge) !important; border-radius: 10px; font-family: var(--k-serif); font-size: 18px; }
+.exercise-gap-solution { color: var(--tone) !important; background: var(--tint) !important; border-radius: 6px; padding: 1px 6px; }
+
+/* Typing the answer, and Anki's comparison of it. */
+.exercise-type-answer { max-width: 640px; padding: 0; margin: 14px auto 0; }
+.exercise-type-answer input, #typeans { box-sizing: border-box; width: 100%; padding: 13px 16px; border: 2px solid var(--edge) !important; border-radius: 12px;
+  background: var(--k-panel) !important; color: var(--k-ink) !important; font-family: var(--k-serif) !important; font-size: 22px !important; outline: none; }
+.exercise-type-answer input:focus { border-color: var(--tone) !important; }
+code#typeans { display: block; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; }
+.typeGood { color: var(--k-good); background: var(--k-good-bg); }
+.typeBad { color: var(--k-bad); background: var(--k-bad-bg); text-decoration: line-through; text-decoration-thickness: 1px; }
+.typeMissed { color: var(--k-ink); background: var(--k-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* Play buttons. */
+.replay-button svg { width: 50px; height: 50px; }
+.replay-button svg circle { fill: var(--tone); stroke: none; }
+.replay-button svg path { fill: var(--k-on); stroke: none; transform: scale(.6); transform-origin: 33px 32px; }
+.kind-listen .exercise-audio .replay-button svg { width: 88px; height: 88px; }
+.lexin-form-play { border-color: var(--edge) !important; color: var(--tone) !important; background: var(--k-panel); }
+
+/* Dictionary cards. */
+.gt-container, .dc-container { box-sizing: border-box; max-width: 640px; margin: 14px auto; padding: 18px 20px; border: 1px solid var(--k-line) !important;
+  border-radius: 18px; background: var(--k-panel) !important; box-shadow: none !important; }
+.lexin-container, .source-container[dir="ltr"], .dc-container, .exercise-container { font-family: var(--k-sans); }
+.gt-title { color: var(--tone) !important; font-size: 12.5px; letter-spacing: .06em; }
+.gt-separator { background: var(--k-line) !important; }
+.gt-text, .info-text, .lexin-content, .source-content, .dict-syn-def { color: var(--k-ink) !important; }
+.lexin-content dt { color: var(--k-muted) !important; }
+.lexin-content dd[lang="fa"] { font-family: "Vazirmatn", Tahoma, sans-serif; }
+.lexin-content .grunnform { font-family: var(--k-serif); font-size: 1.5em; font-weight: 600; color: var(--tone); }
+.lexin-content .pronunciation { color: var(--k-muted); margin-inline-start: 6px; }
+.lexin-content hr { border-top-color: var(--k-line) !important; }
+.lexin-content table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--k-line); border-radius: 12px; overflow: hidden; }
+.lexin-content th, .lexin-content td { border: 0 solid var(--k-line) !important; border-width: 0 1px 1px 0 !important; }
+.lexin-content th { background: var(--k-soft); color: var(--k-muted); }
+.lexin-form-note, .lexin-form-note.described { max-width: 640px; margin: 14px auto !important; border: 0 !important; background: var(--tint) !important; color: var(--k-ink) !important; }
+.lexin-form-note.described { box-sizing: border-box; padding: 12px 18px; border-radius: 14px; }
+.lexin-form-note::before { background: var(--tone); color: var(--k-on); }
+.lexin-form-note b, .lexin-form-note.described b { color: var(--tone) !important; }
+.lexin-form-note.described span { color: var(--k-muted) !important; }
+.dict-hw { font-family: var(--k-serif); font-weight: 600; }
+.info-link { background: var(--tint) !important; color: var(--tone) !important; border: 1px solid var(--edge); border-radius: 99px; }
+
+/* Dict.com and small labels: readable on this page, light and dark. */
+.dc-content .lex_ful_entr, .dc-content .lex_ful_coll2s, .dc-entry, .dc-phr-src { color: var(--tone); }
+.dc-content .lex_ful_tran, .dc-content .lex_ful_coll2t, .dc-trans-item, .dc-trans-direct, .dc-phr-tgt { color: var(--k-ink); }
+.dc-content .lex_ful_morf, .dc-morf { color: var(--k-muted); }
+.dc-content .adv-exp, .dict-shcut, .dict-pos-en { opacity: 1; }
+.dict-form { border-color: var(--k-line) !important; background: var(--k-soft) !important; }
+.dict-form b { color: var(--k-ink) !important; }
+.dict-form-label { color: var(--k-muted) !important; }

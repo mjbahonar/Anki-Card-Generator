@@ -375,13 +375,22 @@ function fileControl(field, id, value) {
   const fill = (files) => {
     state.info.input_files = files.input_files;
     state.info.style_files = files.style_files;
+    state.info.style_names = files.style_names;
     const list = kind === 'style' ? files.style_files : files.input_files;
     datalist.replaceChildren(...list.map((s) => el('option', { value: s })));
     status.className = 'file-status ' + (files.exists ? 'ok' : 'bad');
     status.textContent = files.exists ? t('file.found') : t('file.missing');
     if (files.exists && kind === 'input' && /\.txt$/i.test(input.value.trim())) status.textContent += ' · ' + t('file.text_note');
   };
+  // The styles of the Styles folder by name; the path under them is for a file of your own.
+  const styles = el('div', { class: 'segmented style-pick', role: 'group' });
+  const showStyles = () => styles.replaceChildren(...(state.info.style_files || []).map((file) => {
+    const on = input.value.trim().replace(/\\/g, '/') === file;
+    return el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), title: file, text: (state.info.style_names || {})[file] || file,
+      onclick: () => { input.value = file; setValue(field, file); showStyles(); check(); } });
+  }));
   const check = async () => {
+    if (kind === 'style') showStyles();
     try { fill(await api('GET', '/api/files?check=' + encodeURIComponent(input.value))); } catch (e) { status.textContent = e.error; }
   };
   let timer = null;
@@ -400,7 +409,7 @@ function fileControl(field, id, value) {
   const refresh = el('button', { type: 'button', class: 'icon-btn', title: t('file.refresh'), 'aria-label': t('file.refresh'),
     html: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>', onclick: check });
   check();
-  return el('div', { class: 'file-control' }, el('div', { class: 'file-row' }, input, browse, refresh), datalist, status);
+  return el('div', { class: 'file-control' }, kind === 'style' ? styles : null, el('div', { class: 'file-row' }, input, browse, refresh), datalist, status);
 }
 
 function chips(field) {
@@ -673,6 +682,7 @@ function renderDecks(group) {
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
     help ? el('div', { class: 'field-help', text: help }) : null);
   const tags = state.fields.get('anki.tags');
+  const style = state.fields.get('style.file');  // Also on the Appearance page.
   const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags'].includes(f.key));
   const changed = !same(active, [state.baseline.get('anki.deck_name'), state.baseline.get('anki.deck_id')]) || decksChanged();
   return el('div', { class: 'card' },
@@ -680,6 +690,7 @@ function renderDecks(group) {
     el('div', { class: 'card-body' },
       row(t('deck.active'), picker, t('deck.active_help')),
       tags ? renderField(tags) : null,
+      style ? renderField(style) : null,
       row(t('deck.saved'), rows, t('deck.saved_help')),
       row(t('deck.add'), el('div', { class: 'deck-add' }, newName, newId,
         el('button', { class: 'btn', text: t('deck.add_button'), onclick: add })), t('deck.add_help')),

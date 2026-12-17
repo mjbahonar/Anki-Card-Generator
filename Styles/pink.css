@@ -1,0 +1,34 @@
+/* Style: Pink
+   Rose paper, round boxes and round letters; every card type has its own shade.
+   Built on colours.css (and so on cards.css); the program puts its text in place of the next line. */
+@import "colours.css";
+
+:root, :host {
+  --k-bg: #fff1f6; --k-panel: #ffffff; --k-ink: #4a2333; --k-muted: #865a6b; --k-line: #f7d6e2; --k-soft: #fff0f5; --k-on: #ffffff;
+  --k-green: #b52d66; --k-green-bg: #ffdeea; --k-green-edge: #f5a3c1;
+  --k-amber: #a24d22; --k-amber-bg: #ffe7da; --k-amber-edge: #f5bb9c;
+  --k-red: #b92f3f; --k-red-bg: #ffe0e1; --k-red-edge: #f4aab0;
+  --k-teal: #8c3f93; --k-teal-bg: #f8e2fa; --k-teal-edge: #deafe3;
+  --k-blue: #5a55ad; --k-blue-bg: #e9e7fc; --k-blue-edge: #bdb8ee;
+  --k-violet: #74479f; --k-violet-bg: #f0e4fb; --k-violet-edge: #cfb3e9;
+  --k-serif: ui-rounded, "SF Pro Rounded", "Nunito", "Quicksand", "Segoe UI Variable Display", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+  --k-sans: ui-rounded, "SF Pro Rounded", "Nunito", "Quicksand", "Segoe UI Variable Text", "Segoe UI", Roboto, "Vazirmatn", sans-serif;
+}
+.nightMode, .night_mode, :root[data-theme='dark'] {
+  --k-bg: #22131a; --k-panel: #2f1b25; --k-ink: #fbe6ee; --k-muted: #cfa3b4; --k-line: #4c2e3b; --k-soft: #3a222d; --k-on: #2a121c;
+  --k-green: #ff9dc1; --k-green-bg: #4e2036; --k-green-edge: #94466a;
+  --k-amber: #ffb894; --k-amber-bg: #4b2a1d; --k-amber-edge: #8d5a42;
+  --k-red: #ffa3a8; --k-red-bg: #4f2026; --k-red-edge: #95474f;
+  --k-teal: #e8a9ee; --k-teal-bg: #43234a; --k-teal-edge: #7f4c88;
+  --k-blue: #bdb8ff; --k-blue-bg: #2d2a55; --k-blue-edge: #5c57a0;
+  --k-violet: #d7b5f7; --k-violet-bg: #3a2552; --k-violet-edge: #6f4f94;
+}
+.front, .kind > .exercise-container { border-radius: 32px !important; }
+.front { font-weight: 700; }
+.exercise-question, .exercise-answer { font-weight: 700; }
+.gt-container, .dc-container { border: 2px solid var(--k-line) !important; border-radius: 26px; }
+.lexin-form-note.described { border-radius: 22px; }
+.lexin-content .grunnform, .dict-hw { font-weight: 700; }
+.exercise-type-answer input, #typeans, .exercise-gap-entry { border-radius: 99px; }
+code#typeans { border-radius: 22px; }
+.lexin-form-play { border-color: transparent !important; background: var(--tint); }
