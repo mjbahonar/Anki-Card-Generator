@@ -45,9 +45,10 @@ Detailed verb meanings and explanations are based on **LEXIN**, a Norwegian lear
 
 ## Download
 
-**Anki deck:** [⬇️ Download Anki Deck](Norwegian%20Irregular%20Verbs.apkg?raw=1)
+**Anki deck:** [⬇️ Download Anki Deck](https://github.com/mjbahonar/Anki-Card-Generator/raw/refs/heads/main/Created%20Decks/Norwegian%20Irregular%20Verbs/Norwegian%20Irregular%20Verbs.apkg)
 
-**AnkiWeb:** [Add your AnkiWeb link here]
+
+**AnkiWeb:** [Add your AnkiWeb link here](https://ankiweb.net/shared/info/1268460783)
 
 ---
 
