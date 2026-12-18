@@ -7,6 +7,28 @@ from app.sources import SOURCE_SPECS, supported
 from app.exercises import EXERCISE_FIELDS, KINDS, meaning_html
 
 FIELDS = ['Word', 'FrontField', *SOURCE_SPECS, 'Info']
+# The note type of the decks in anki.compact_decks: every dictionary together in Back. Never rename, add or reorder a
+# field here: shared decks already have it.
+COMPACT_FIELDS = ['Word', 'Front', 'Back', 'Info']
+COMPACT_MODEL_ID = 1559328452
+COMPACT_MODEL_NAME = 'Vocabulary Compact'
+
+
+def is_compact(config):
+    """Does the deck in use have the four fields Word, Front, Back, Info instead of one for each dictionary?"""
+    settings = config.section('anki')
+    return settings['deck_id'] in settings.get('compact_decks', [])
+
+
+def vocabulary_model(config):
+    """(ID, name, fields, template) of the note type of normal cards."""
+    settings = config.section('anki')
+    if is_compact(config):
+        return COMPACT_MODEL_ID, COMPACT_MODEL_NAME, COMPACT_FIELDS, {
+            'name': 'Vocabulary', 'qfmt': '<div class="front">{{Front}}</div>',
+            'afmt': '{{FrontSide}}<hr id="answer">\n{{Back}}\n{{#Info}}{{Info}}{{/Info}}'}
+    return settings['model_id'], 'Unified Vocabulary V5', FIELDS, {
+        'name': 'Vocabulary', 'qfmt': '<div class="front">{{FrontField}}</div>', 'afmt': answer_template(config)}
 
 
 def display_sources(config):
@@ -32,10 +54,14 @@ def answer_template(config):
     return '{{FrontSide}}<hr id="answer">\n' + body + '\n{{#Info}}{{Info}}{{/Info}}'
 
 
+def vocabulary_back(row, config):
+    """A normal card's back without Info: the personal meaning, then every dictionary in its order."""
+    return meaning_html(row, config) + ''.join(str(row.get(name, '') or '') for name in display_sources(config))
+
+
 def row_back(row, config):
-    if row.get('Kind', 'normal') != 'normal':
-        return row.get('BackField', '') + str(row.get('Info', '') or '')
-    return meaning_html(row, config) + ''.join(str(row.get(name, '') or '') for name in display_sources(config)) + str(row.get('Info', '') or '')
+    back = vocabulary_back(row, config) if row.get('Kind', 'normal') == 'normal' else row.get('BackField', '')
+    return back + str(row.get('Info', '') or '')
 
 
 def exercise_model_id(kind, config):
@@ -54,6 +80,8 @@ def note_values(row, config):
     if row.get('Kind', 'normal') != 'normal':
         return [row['Identity'], html.escape(row['Words']), html.escape(row['Answer']), row['FrontField'],
                 row['BackField'], row.get('Sound', ''), row.get('Info', '')]
+    if is_compact(config):
+        return [html.escape(row['Words']), row['FrontField'], vocabulary_back(row, config), str(row.get('Info', '') or '')]
     values = {'Word': html.escape(row['Words']), 'FrontField': row['FrontField'],
               **{name: row.get(name, '') for name in SOURCE_SPECS}, 'Info': row.get('Info', '')}
     # Reuse the first displayed source field to keep the published schema intact.
@@ -70,6 +98,7 @@ def note_guid(row, config):
     import genanki
     settings = config.section('anki')
     kind = row.get('Kind', 'normal')
+    # The same for both structures: a compact deck never gets a second note for a word Anki already has in this deck.
     if kind != 'normal':
         return genanki.guid_for(exercise_model_id(kind, config), settings['deck_id'], row['Identity'])
     return genanki.guid_for(settings['model_id'], settings['deck_id'],
@@ -106,7 +135,7 @@ def write_import_csv(rows, path, config):
         writer = csv.writer(stream)
         for row, deck in zip(rows, deck_names(rows, config)):
             kind = row.get('Kind', 'normal')
-            name = 'Unified Vocabulary V5' if kind == 'normal' else exercise_model_name(kind)
+            name = vocabulary_model(config)[1] if kind == 'normal' else exercise_model_name(kind)
             values = note_values(row, config)
             writer.writerow([name, ' '.join(row.get('Tags', [])), note_guid(row, config), *([deck] if subdecks else []), *values, *([''] * (len(FIELDS) - len(values)))])
 
@@ -116,10 +145,9 @@ def generate_anki_package(rows, output_path, config, media_files):
     settings = config.section('anki')
     from app.card_style import read_style
     css = read_style(config.resolve(config.section('style')['file']))
-    model = genanki.Model(settings['model_id'], 'Unified Vocabulary V5',
-                         fields=[{'name': name} for name in FIELDS],
-                         templates=[{'name': 'Vocabulary', 'qfmt': '<div class="front">{{FrontField}}</div>',
-                                     'afmt': answer_template(config)}], css=css, sort_field_index=0)
+    model_id, model_name, fields, template = vocabulary_model(config)
+    model = genanki.Model(model_id, model_name, fields=[{'name': name} for name in fields], templates=[template],
+                          css=css, sort_field_index=0)
     decks = {settings['deck_name']: genanki.Deck(settings['deck_id'], settings['deck_name'])}
     exercise_models = {}
     references = set()

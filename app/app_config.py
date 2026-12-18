@@ -80,7 +80,7 @@ def load_config(path, check_files=True):
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
                      'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
-                    {'saved_decks', 'tags', 'subdecks', 'subdeck_tags'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
+                    {'saved_decks', 'tags', 'subdecks', 'subdeck_tags', 'compact_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
             raise ConfigError(f'Unknown setting in [{section}]: {set(data[section]) - set(keys) - optional}')
     if type(data['output'].get('skip_not_found', True)) is not bool:
@@ -163,6 +163,9 @@ def load_config(path, check_files=True):
         raise ConfigError('anki.subdecks must be true or false: a subdeck for each tag')
     if not isinstance(data['anki'].get('subdeck_tags', ''), str):
         raise ConfigError('anki.subdeck_tags must be text: the tags that make a subdeck, with commas between them')
+    compact = data['anki'].get('compact_decks', [])
+    if not isinstance(compact, list) or any(type(deck) is not int or not 1 <= deck <= 2**63 - 1 for deck in compact):
+        raise ConfigError('anki.compact_decks must be a list of deck IDs, such as [2059400452]')
     # Optional list of decks to switch between (name = deck_id); only deck_name/deck_id are used for output.
     saved = data['anki'].get('saved_decks', {})
     if not isinstance(saved, dict) or any(not name.strip() or type(deck) is not int or not 1 <= deck <= 2**63 - 1
@@ -208,6 +211,11 @@ def load_config(path, check_files=True):
             raise ConfigError(f'language.{key} must be a language code such as no, en or fa')
     if data['audio']['english_accent'] not in ['us', 'uk']:
         raise ConfigError('audio.english_accent must be us or uk')
+    from app.anki_exporter import COMPACT_MODEL_ID
+    base = data.get('practice', {}).get('model_id_base', 1559328500)
+    if compact and (data['anki']['model_id'] == COMPACT_MODEL_ID or type(base) is int and base <= COMPACT_MODEL_ID < base + 5):
+        raise ConfigError(f'anki.compact_decks: the compact note type needs ID {COMPACT_MODEL_ID} for itself; '
+                          'change anki.model_id or practice.model_id_base')
     if data['anki']['model_id'] in [1559328410, 1559328412, 1559328440, 1559328450]:
         raise ConfigError('The final V5 schema needs a new model_id (1559328451); do not reuse V3/V4/draft V5 IDs.')
     priority = data['audio']['priority']

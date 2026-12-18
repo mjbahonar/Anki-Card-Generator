@@ -652,10 +652,12 @@ function renderDecks(group) {
   const use = (deck) => { setValue(nameField, deck[0]); setValue(idField, deck[1]); render(); };
   const picker = el('select', { 'aria-label': t('deck.active'), onchange: (e) => use(state.decks[Number(e.target.value)]) },
     state.decks.map((deck, i) => el('option', { value: String(i), text: deck[0] + '  ·  ' + deck[1], selected: same(deck, active) })));
+  const compactDecks = JSON.parse(state.values.get('anki.compact_decks') || '[]');
   const rows = el('div', { class: 'deck-list' }, state.decks.map((deck, i) => {
     const inUse = same(deck, active);
     return el('div', { class: 'deck-row' + (inUse ? ' active' : '') },
       el('span', { class: 'deck-name', text: deck[0] }), el('code', { text: String(deck[1]) }),
+      compactDecks.includes(deck[1]) ? el('span', { class: 'badge info', text: t('deck.compact') }) : null,
       inUse ? el('span', { class: 'badge', text: t('deck.in_use') })
         : el('span', { class: 'deck-actions' },
           el('button', { class: 'btn ghost small', text: t('deck.use'), onclick: () => use(deck) }),
@@ -681,15 +683,27 @@ function renderDecks(group) {
   const row = (title, control, help) => el('div', { class: 'field' },
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
     help ? el('div', { class: 'field-help', text: help }) : null);
+  const compact = state.fields.get('anki.compact_decks');  // A list of deck IDs, shown as a switch for the active deck.
+  const compactIds = compact ? JSON.parse(state.values.get('anki.compact_decks') || '[]') : [];
+  const compactRow = compact ? row(fieldLabel(compact), el('label', { class: 'switch' },
+    el('input', { type: 'checkbox', id: 'deck-compact', 'aria-label': fieldLabel(compact), checked: compactIds.includes(active[1]), onchange: (e) => {
+      const ids = compactIds.filter((id) => id !== active[1]);
+      const next = '[' + (e.target.checked ? [...ids, active[1]] : ids).join(', ') + ']';
+      const before = state.baseline.get('anki.compact_decks') || '[]';  // Switched back: no change, whatever the order.
+      const sorted = (text) => JSON.stringify(JSON.parse(text).sort((a, b) => a - b));
+      setValue(compact, sorted(next) === sorted(before) ? before : next);
+      render();
+    } }), el('span')), t('help.anki.compact_decks')) : null;
   const tags = state.fields.get('anki.tags');
   const subdecks = [state.fields.get('anki.subdecks'), state.fields.get('anki.subdeck_tags')].filter(Boolean);
   const style = state.fields.get('style.file');  // Also on the Appearance page.
-  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags', 'subdecks', 'subdeck_tags'].includes(f.key));
+  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags', 'subdecks', 'subdeck_tags', 'compact_decks'].includes(f.key));
   const changed = !same(active, [state.baseline.get('anki.deck_name'), state.baseline.get('anki.deck_id')]) || decksChanged();
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: groupTitle(group) }), changed ? el('span', { class: 'changed-dot' }) : null),
     el('div', { class: 'card-body' },
       row(t('deck.active'), picker, t('deck.active_help')),
+      compactRow,
       tags ? renderField(tags) : null,
       subdecks.map(renderField),
       style ? renderField(style) : null,

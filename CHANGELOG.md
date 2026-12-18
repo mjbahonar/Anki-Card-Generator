@@ -1,5 +1,11 @@
 # Release notes
 
+## v5.28.0 — 2026-12-18
+
+- **Compact fields for a deck to share**: the decks in `anki.compact_decks` (optional; a switch for the active deck on the Output & deck page) make normal cards with only Word, Front, Back and Info, every dictionary together in Back, so AnkiWeb shows no empty columns. The cards look the same. Other decks keep their note type and identities. Check, every run and the run report say which fields a deck has.
+- Known limitations: notes already in Anki keep the note type they were imported with; turning the switch on for such a deck does not convert them (Anki's Change Note Type can).
+- Tested: 490 unit tests, `--check`, flash-cards' 58 tests; the same live Lexin and Dict.com deck made with both structures, every card (normal and all five exercise types) rendered from the `.apkg` pixel-identical, light and dark, with the same note identities; the switch checked in the settings window. Not imported into Anki or AnkiWeb itself.
+
 ## v5.27.0 — 2026-12-17
 
 - **A subdeck for each tag**: new `anki.subdecks` (optional, off by default; *A subdeck for each tag* on the Output & deck page) puts each card in a subdeck named after the first tag of its row, or else the first of `anki.tags`; `::` nests. `anki.subdeck_tags` limits it to the tags you list (`A1, Kapittel*`). Check and every run list the subdecks with their number of cards. Note identities do not change; cards already in Anki are updated but stay in the deck they are in.

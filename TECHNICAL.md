@@ -108,6 +108,8 @@ After the first import, keep the deck/model IDs fixed. Disabling or reordering s
 
 To switch between several decks, list them under `[anki.saved_decks]` as `"Deck name" = deck_id`. Only `deck_name` and `deck_id` decide where cards go; the list is a convenience for switching (the GUI shows it as a deck picker with add and remove). Each saved deck needs its own ID. The list is optional, so older configs remain valid.
 
+`anki.compact_decks = [2059400452]` (optional) lists the decks whose normal cards use the note type *Vocabulary Compact* (ID 1559328452) with the fields Word, Front, Back and Info, instead of *Unified Vocabulary V5* with a field for each dictionary. It is meant for decks to share: AnkiWeb and the editor then show no empty columns. Back holds the personal meaning and every enabled dictionary in order, so the card looks the same and switching dictionaries never changes the fields. Exercise cards have their own note types and are the same in both. In the GUI it is a switch for the active deck. Choose it before a deck's first import: note identities are the same in both structures, so Anki does not add a second note for a word it already has in the deck, but it does not turn existing notes into the other note type either.
+
 ```toml
 [anki]
 deck_name = "Norwegian Basics"

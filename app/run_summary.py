@@ -53,6 +53,11 @@ def _audio(config, records):
     return rows
 
 
+def fields_text(config):
+    from app.anki_exporter import COMPACT_FIELDS, is_compact
+    return f'compact: {", ".join(COMPACT_FIELDS)}' if is_compact(config) else 'full: one for each dictionary'
+
+
 def subdeck_text(config, records):
     """'off', or the subdecks of a run with their number of cards."""
     if not config.section('anki').get('subdecks', False):
@@ -111,6 +116,7 @@ def summary_rows(config, records, database_only=False):
         formats = config.section('output')['formats']
         rows.append(('Deck', f'{deck["deck_name"]} · ID {deck["deck_id"]}'
                      + ('' if 'apkg' in formats else ' · no .apkg file (output.formats)')))
+        rows.append(('Card fields', fields_text(config)))
         rows.append(('Subdecks', subdeck_text(config, records)))
         own = split_tags(deck.get('tags', ''))
         rows.append(('Deck tags', ', '.join(own) or 'none'))

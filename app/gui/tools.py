@@ -79,6 +79,12 @@ def merge_imported_settings(current_text, text, folder):
             label, number = f'{name.strip()} ({number})', number + 1
         decks.append([label, deck])
         added.append(label)
+    # How a deck's notes are built stays as it is here; only decks new to this computer follow the file.
+    known = {deck for _, deck in ours}
+    here, there = (_value(data, ('anki', 'compact_decks')) or [] for data in (current, imported))
+    compact = [deck for deck in there if deck not in known] + [deck for deck in here if deck in known]
+    if sorted(compact) != sorted(there):
+        changes.append({'path': ['anki', 'compact_decks'], 'value': compact})
     if added:
         changes.append({'path': list(config_doc.DECKS), 'decks': decks})
     if changes:

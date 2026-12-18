@@ -61,6 +61,7 @@ LONG_TEXT = {'info.text'}
 NAME_OR_INDEX = {'input.sheet', 'input.word_column'}
 # Numbers that may have decimals even when config.toml holds a whole number (5 minutes, then 0.5).
 DECIMAL = {'runtime.rate_limit_wait_minutes', 'runtime.word_delay_seconds'}
+DECK_IDS = 'anki.compact_decks'  # A list of numbers; the deck card shows it as a switch for the active deck.
 DECKS = ['anki', 'saved_decks']  # Saved deck names and IDs; deck_name/deck_id hold the active one.
 
 
@@ -109,7 +110,8 @@ def _field(path, item):
     if dotted in NAME_OR_INDEX and kind in ('int', 'str'):
         field['type'] = 'name_or_index'
         field['value'] = str(value)
-    if kind == 'raw':
+    if kind == 'raw' or dotted == DECK_IDS:
+        field['type'] = 'raw'
         field['value'] = json.dumps(value, ensure_ascii=False)
     if kind == 'str' and (dotted in LONG_TEXT or '\n' in value):
         field['type'] = 'text'
@@ -150,6 +152,7 @@ ADDED_SETTINGS = (
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
     ('anki', 'subdecks', False, "true = each card in a subdeck named after its first tag (its row's, else the one in tags)"),
     ('anki', 'subdeck_tags', '', 'With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag'),
+    ('anki', 'compact_decks', [], 'IDs of the decks whose normal cards have only Word, Front, Back, Info; choose before the first import'),
 )
 # Whole sections newer than some config.toml files, added after the named one: (section, key, after, lines).
 ADDED_TABLES = (
@@ -219,6 +222,14 @@ def _coerce(path, existing, value):
         if not text:
             raise EditError(f'{dotted} needs a name or a number (0 = first)')
         return int(text) if text.isdigit() else text
+    if dotted == DECK_IDS:
+        try:
+            value = json.loads(value) if isinstance(value, str) else value
+        except json.JSONDecodeError as exc:
+            raise EditError(f'{dotted}: {exc}') from exc
+        if not isinstance(value, list) or any(type(deck) is not int for deck in value):
+            raise EditError(f'{dotted} must be a list of deck IDs')
+        return value
     kind = _kind(existing, existing.unwrap() if hasattr(existing, 'unwrap') else existing)
     if dotted in DECIMAL and kind in ('int', 'float'):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
