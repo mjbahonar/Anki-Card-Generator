@@ -1,6 +1,6 @@
 # راهنمای فنی
 
-[شروع سریع](../README_fa.md) · [Technical guide](../TECHNICAL.md)
+[شروع سریع](../README_fa.md) · [آموزش](guide_fa.md) · [Technical guide](../TECHNICAL.md)
 
 جزئیات تنظیمات، منابع، تمرین‌ها، کش و نگهداری برنامه. برای ساخت اولین دک، از ریدمی شروع کن.
 

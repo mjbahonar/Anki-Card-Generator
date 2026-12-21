@@ -1,6 +1,6 @@
 # Technical guide
 
-[Getting started](README.md) · [راهنمای فنی فارسی](docs/technical_fa.md)
+[Getting started](README.md) · [Tutorial](docs/guide.md) · [راهنمای فنی فارسی](docs/technical_fa.md)
 
 Advanced configuration, source behavior, exercise rules, cache maintenance and development. For installation and your first deck, start with the README.
 
