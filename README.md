@@ -1,8 +1,8 @@
 <div align="center">
 
-# Anki Card Generator: Norwegian and English vocabulary decks
+# Anki Card Generator: vocabulary decks for any language
 
-**Turn an Excel or text word list into a complete Anki deck, with dictionary meanings, example sentences, inflection tables and pronunciation audio.**
+**Turn an Excel or text word list into a complete Anki deck, with meanings, pictures and pronunciation audio. For Norwegian and English also full dictionary entries, with example sentences and inflection tables.**
 
 [![Release](https://img.shields.io/github/v/release/mjbahonar/Anki-Card-Generator)](https://github.com/mjbahonar/Anki-Card-Generator/releases)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
@@ -16,11 +16,11 @@
 
 </div>
 
-Anki Card Generator is a free, open-source Python program for language learners. You write the words in Excel or a text file; it looks them up in the dictionaries you choose and makes an `.apkg` file for Anki and AnkiDroid. Use it to learn Norwegian (Bokmål or Nynorsk) with English, Persian or Ukrainian meanings, or to learn English.
+Anki Card Generator is a free, open-source Python program for language learners. You write the words in Excel or a text file; it looks them up in the dictionaries you choose and makes an `.apkg` file for Anki and AnkiDroid. Use it to learn Norwegian (Bokmål or Nynorsk) with English, Persian or Ukrainian meanings, to learn English, or for any other language with Google Translate.
 
 ## Features
 
-- **14 sources**, including Lexin, Bokmålsordboka, Oxford, Cambridge and Fastdic, for Norwegian and English words
+- **14 sources**, including Lexin, Bokmålsordboka, Oxford, Cambridge and Fastdic, for Norwegian and English words; Google Translate, pictures and text-to-speech for other languages
 - **Pronunciation** from dictionary recordings or Google text-to-speech
 - **Six card types**: vocabulary, typing, speaking, listening, fill in the blank and recall
 - **Seven card styles**, each in light and dark
@@ -77,6 +77,8 @@ Made with this program and ready to import:
 **Does it work with AnkiDroid and AnkiMobile?** The deck is a normal `.apkg` file, which Anki on the computer, AnkiDroid and AnkiMobile can all import.
 
 **Can I make Norwegian Anki cards with Persian meanings?** Yes. Choose Persian (or Ukrainian) as Lexin's translation language.
+
+**Can I use it for Spanish, German or another language?** Yes. Set the source language and turn on Google Translate, and pictures if you like; you can also write your own meanings in Excel. The full dictionaries are for Norwegian and English.
 
 **Can I use it for English words?** Yes, with Oxford, Cambridge, Fastdic and others. See the [tutorial](docs/guide.md#choose-languages-and-dictionaries).
 
