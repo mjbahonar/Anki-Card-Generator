@@ -124,6 +124,16 @@ class FormLinkTests(unittest.TestCase):
         self.assertIn('noun', found[1][0])
         self.assertTrue(found[1][1].startswith(entry('substantiv', NOUN)[:400]))
 
+    def test_dictionary_page_buttons_carry_no_code(self):
+        from app.form_notes import link_forms, page_links
+        content = describe_forms(entry('substantiv', '') + form_note('lyst', 'lyse') + entry('verb', ''))
+        self.assertIn('onclick', link_forms(content))
+        page = page_links(content)
+        self.assertIn('class="form-jump" data-to="1"', page)
+        self.assertIn('class="form-jump" data-to="2"', page)
+        self.assertNotRegex(page, 'class="form-jump" onclick')
+        self.assertEqual((page_links(''), page_links('plain card')), ('', 'plain card'))
+
     def test_nothing_to_choose_from_stays_as_it_is(self):
         from app.form_notes import link_forms
         for content in ('', 'plain card', describe_forms(form_note('gleder', 'glede') + entry('substantiv', NOUN)),

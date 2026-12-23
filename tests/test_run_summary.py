@@ -58,6 +58,30 @@ class RunSummaryTests(unittest.TestCase):
         self.assertNotIn('Deck tags', rows)
         self.assertTrue(rows['Database'].startswith('off'))
 
+    def test_speed_and_telegram(self):
+        self.data['runtime'].update(parallel_lookups=3, worker_proxies=['', 'http://me:secret@10.0.0.1:80', '', 'http://b:1'])
+        self.data['monitor'] = {'telegram_chat_id': '-1009', 'report_every_minutes': 15}
+        self.data['meaning'] = {'enabled': True, 'html': False}
+        rows = self.rows()
+        self.assertEqual((rows['Speed'], rows['Telegram'], rows['My meanings']),
+                         ('3 words at a time · 1 through a proxy', 'a report every 15 minutes', 'on'))
+        self.assertNotRegex(summary_text(rows.items()), 'secret|1009')
+        self.data['monitor'] = {}
+        self.data['runtime'].update(parallel_lookups=1, worker_proxies=[])
+        self.assertEqual((self.rows()['Speed'], self.rows()['Telegram']), ('one word at a time', 'off'))
+
+    def test_every_line_has_a_setting_to_go_to(self):
+        import re
+        script = (ROOT / 'app/gui/static/app.js').read_text(encoding='utf-8')
+        table = script[script.index('const FACT_SETTINGS'):script.index('function factLine')]
+        labels = {a or b for a, b in re.findall(r"(?m)^  (?:'([^']+)'|(\w+)): \[", table)}
+        source = (ROOT / 'app/run_summary.py').read_text(encoding='utf-8')
+        self.assertEqual(set(re.findall(r"\('([A-Z][a-z ]+)', ", source)), labels)
+        fields = {'.'.join(field['path']) for tab in config_doc.describe(ROOT / 'config.toml')['tabs']
+                  for group in tab['groups'] for field in group['fields']}
+        for key in re.findall(r"'([a-z_]+\.[a-z_.]+)'", table):
+            self.assertIn(key, fields)
+
     def test_form_offers_the_tags_of_an_older_settings_file(self):
         import re
         import tomlkit

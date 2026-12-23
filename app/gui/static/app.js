@@ -622,7 +622,7 @@ function renderSources(tab) {
       render();
     };
     const rank = on ? String(enabledOrder.indexOf(name) + 1) : '–';
-    const card = el('div', { class: 'source' + (on ? ' on' : '') },
+    const card = el('div', { class: 'source' + (on ? ' on' : ''), 'data-goto': 'sources.' + name },
       el('div', { class: 'source-head' },
         el('span', { class: 'source-rank', text: rank }),
         el('div', { class: 'source-text' },
@@ -680,7 +680,7 @@ function renderDecks(group) {
     use([name, id]);
   };
   newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-  const row = (title, control, help) => el('div', { class: 'field' },
+  const row = (title, control, help, key) => el('div', { class: 'field', 'data-goto': key },
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
     help ? el('div', { class: 'field-help', text: help }) : null);
   const compact = state.fields.get('anki.compact_decks');  // A list of deck IDs, shown as a switch for the active deck.
@@ -693,18 +693,18 @@ function renderDecks(group) {
       const sorted = (text) => JSON.stringify(JSON.parse(text).sort((a, b) => a - b));
       setValue(compact, sorted(next) === sorted(before) ? before : next);
       render();
-    } }), el('span')), t('help.anki.compact_decks')) : null;
-  const tags = state.fields.get('anki.tags');
+    } }), el('span')), t('help.anki.compact_decks'), 'anki.compact_decks') : null;
+  const tags = [state.fields.get('anki.tags'), state.fields.get('anki.show_tags')].filter(Boolean);
   const subdecks = [state.fields.get('anki.subdecks'), state.fields.get('anki.subdeck_tags')].filter(Boolean);
   const style = state.fields.get('style.file');  // Also on the Appearance page.
-  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags', 'subdecks', 'subdeck_tags', 'compact_decks'].includes(f.key));
+  const others = group.fields.filter((f) => !['deck_name', 'deck_id', 'tags', 'show_tags', 'subdecks', 'subdeck_tags', 'compact_decks'].includes(f.key));
   const changed = !same(active, [state.baseline.get('anki.deck_name'), state.baseline.get('anki.deck_id')]) || decksChanged();
   return el('div', { class: 'card' },
     el('div', { class: 'card-head' }, el('h2', { text: groupTitle(group) }), changed ? el('span', { class: 'changed-dot' }) : null),
     el('div', { class: 'card-body' },
-      row(t('deck.active'), picker, t('deck.active_help')),
+      row(t('deck.active'), picker, t('deck.active_help'), 'anki.deck_name'),
       compactRow,
-      tags ? renderField(tags) : null,
+      tags.map(renderField),
       subdecks.map(renderField),
       style ? renderField(style) : null,
       row(t('deck.saved'), rows, t('deck.saved_help')),
@@ -792,7 +792,7 @@ function renderTemplateCard() {
 // [monitor]: worker tests every few minutes during a run and progress reports to a Telegram group. Saved by
 // its own button (/api/monitor/save): the bot token goes to .env, the rest to config.toml.
 function renderTelegram() {
-  const card = el('div', { class: 'card telegram-card' });
+  const card = el('div', { class: 'card telegram-card', 'data-goto': 'monitor' });
   const status = el('div', { class: 'proxy-result', 'aria-live': 'polite' });
   const say = (kind, text) => { status.className = 'proxy-result ' + kind; status.textContent = text; };
   const number = (value) => el('input', { type: 'number', min: '0', max: '1440', step: '1', value: String(value), class: 'short' });
@@ -1077,6 +1077,13 @@ function resultSheet(html, css, rtl, word, db, terms) {
   sheet.append(content);
   root.append(style, sheet);
   root.addEventListener('click', (e) => {
+    const jump = e.target.closest('.form-jump, .form-back');  // The list of what the word can be, and back to it.
+    if (jump) {
+      const target = jump.classList.contains('form-back') ? jump.closest('.dict-sheet').querySelector('.lexin-form-note.described')
+        : jump.closest('.dict-sheet').querySelector(`.form-target[data-form="${jump.dataset.to}"]`);
+      if (target) target.scrollIntoView({ block: 'start' });
+      return;
+    }
     const button = e.target.closest('.lexin-form-play');
     if (!button) return;
     const audio = button.nextElementSibling;
@@ -2028,6 +2035,122 @@ async function start(kind, extra = {}) {
   }
 }
 
+// ---------------------------------------------------------------- from the log to a setting
+// Shows a setting ('input.file', 'sources.lexin', 'monitor'): its page, its section open, and marked for a moment.
+const GOTO_PLACES = { 'anki.deck_id': 'anki.deck_name', 'runtime.worker_proxies': 'runtime.parallel_lookups' };  // Shown together.
+function settingTab(key) {
+  const top = key.split('.')[0];
+  const tab = state.schema.tabs.find((item) => item.groups.some((g) => g.fields.some((f) => dotted(f.path) === key)))
+    || state.schema.tabs.find((item) => item.groups.some((g) => (g.path[0] || dotted(g.fields[0]?.path || [])) === top));
+  return tab ? tab.id : top === 'monitor' ? 'advanced' : null;  // Its card is there without a [monitor] section too.
+}
+function goToSetting(wanted) {
+  const place = GOTO_PLACES[wanted] || (wanted.startsWith('monitor.') ? 'monitor' : wanted);
+  const [top, name] = place.split('.');
+  const find = () => $(`#page [data-key="${CSS.escape(place)}"], #page [data-goto="${CSS.escape(place)}"]`)
+    || (top === 'sources' && $(`#page [data-goto="${CSS.escape('sources.' + name)}"]`));
+  const id = settingTab(place);
+  if (!id) return;
+  if (top === 'sources' && name && !state.open.has(name)) { state.open.add(name); if (state.tab === id) renderPage(); }
+  if (state.tab !== id && !find()) {  // A setting can be on two pages (the card style): stay on this one.
+    state.tab = id;
+    localStorage.setItem('gui.tab', id);
+    render();
+  }
+  const target = find() || $('#page');
+  const head = target.closest('.card')?.querySelector(':scope > .card-head');
+  if (head && folded.delete(foldKey(head))) sessionStorage.setItem('gui.folded', JSON.stringify([...folded]));
+  updateFolds();
+  // In the middle of the window; a tall section from its top.
+  const show = () => target.scrollIntoView({ block: target.offsetHeight > window.innerHeight * 0.6 ? 'start' : 'center' });
+  show();
+  if (!target.childElementCount) {  // The Telegram card is filled a moment later.
+    const filled = new MutationObserver(() => { filled.disconnect(); show(); });
+    filled.observe(target, { childList: true });
+  }
+  // On a small window the log lies over the page: it makes way when it hides the setting.
+  const box = target.getBoundingClientRect(), log = $('#log-panel').getBoundingClientRect();
+  if (box.left < log.right && box.right > log.left && box.top < log.bottom && box.bottom > log.top) showLog(false);
+  document.querySelectorAll('.goto-mark').forEach((node) => node.classList.remove('goto-mark'));
+  void target.offsetWidth;  // Starts the animation again on a second click.
+  if (target.id !== 'page') target.classList.add('goto-mark');
+  target.querySelector('.field-control :is(input, select, textarea), input, select, button')?.focus({ preventScroll: true });
+}
+const hasSetting = (key) => Boolean(state.fields.has(key) || key === 'monitor' || (key.startsWith('sources.') && state.order.includes(key.slice(8))));
+function settingLink(text, key) {
+  if (!key || !hasSetting(key)) return text;
+  const field = state.fields.get(key);
+  const name = key === 'monitor' ? t('telegram.title') : !field ? groupTitle({ path: key.split('.') })
+    : groupTitle({ path: field.path.slice(0, -1) }) + ' · ' + fieldLabel(field);
+  return el('button', { type: 'button', class: 'log-link', title: t('log.go', { name }), text, onclick: () => goToSetting(key) });
+}
+// text cut at the separators (kept as they are), each piece a link to the setting settingOf(piece) names.
+const linkPieces = (text, separator, settingOf) => text.split(separator)
+  .map((piece, i) => (i % 2 ? piece : settingLink(piece, settingOf(piece, i / 2))));
+function sourceSetting(title) {
+  const names = state.info.source_titles || {};
+  const name = title.startsWith('Lexin') ? 'lexin' : Object.keys(names).find((n) => title === names[n]);
+  return name ? 'sources.' + name : null;
+}
+function tagSetting(tag) {  // A card type's own tag, or else one from the input file.
+  const own = [...state.fields.keys()].find((key) => /^cards\.\w+\.tag$/.test(key)
+    && String(state.values.get(key)).trim().replace(/\s+/g, '_') === tag);
+  return own || 'input.file';
+}
+function audioSetting() {
+  const language = state.values.get('language.source');
+  const own = 'audio.word.' + (['nb', 'nn'].includes(language) && !hasSetting('audio.word.' + language) ? 'no' : language);  // As in a run.
+  return state.values.get('audio.enabled') === false ? 'audio.enabled' : hasSetting(own) ? own : 'audio.priority';
+}
+const kindSettings = (text) => linkPieces(text, /(, )/, (kind) => `cards.${kind}.audio`);
+// The lines of Check (app/run_summary.py): the setting of the name, and the pieces of the value with settings of their own.
+const FACT_SETTINGS = {
+  Words: ['input.max_words'],
+  Input: ['input.file', (text) => linkPieces(text, /( · )/, (piece, i) => (i === 0 ? 'input.file' : piece.startsWith('sheet ') ? 'input.sheet'
+    : piece === 'random order' ? 'input.order' : 'input.first_row'))],
+  Language: ['language.source', (text) => linkPieces(text, /( → )/, (_, i) => (i ? 'language.translation_target' : 'language.source'))],
+  Exercises: ['practice.question_language', (text) => linkPieces(text, /( → |, )/, (_, i) => (i % 2 ? 'practice.answer_language' : 'practice.question_language'))],
+  Dictionaries: ['dictionaries', (text) => linkPieces(text, /(, )/, sourceSetting)],
+  'Not used': ['dictionaries', (text) => {
+    const [, names, reason] = text.match(/^(.*?)( \(not for [^()]*\))?$/);
+    return [...linkPieces(names, /(, )/, sourceSetting), ...(reason ? [' ', settingLink(reason.trim(), 'language.source')] : [])];
+  }],
+  'Word audio': [audioSetting, (text) => {
+    const [, order, accent, silent] = text.match(/^(.*?)( \(\w+ accent\))?(?:; off for (.*))?$/);
+    return [settingLink(order, audioSetting()), ...(accent ? [' ', settingLink(accent.trim(), 'audio.english_accent')] : []),
+      ...(silent ? ['; off for ', ...kindSettings(silent)] : [])];
+  }],
+  'Exercise audio': ['audio.enabled', (text) => {
+    const [, voice, kinds] = text.match(/^(.*?)(?: \(([^()]*)\))?$/);
+    return [settingLink(voice, 'audio.enabled'), ...(kinds ? [' (', ...kindSettings(kinds), ')'] : [])];
+  }],
+  'My meanings': [() => (state.values.get('meaning.enabled') ? 'meaning.html' : 'meaning.enabled')],
+  Deck: ['anki.deck_name'],
+  'Card fields': ['anki.compact_decks'],
+  Subdecks: [() => (state.values.get('anki.subdecks') ? 'anki.subdeck_tags' : 'anki.subdecks')],
+  'Deck tags': ['anki.tags'],
+  'Card tags': ['cards.normal.tag', (text) => linkPieces(text, /(, )/, tagSetting)],
+  'Card style': ['style.file'],
+  Output: ['output.formats'],
+  Database: ['dictionary_cache.path', (text) => (text.startsWith('off') ? [settingLink(text, 'dictionary_cache.enabled')]
+    : linkPieces(text, /( · )/, (piece) => (piece.includes('(refresh)') ? 'dictionary_cache.refresh' : 'dictionary_cache.path')))],
+  Speed: ['runtime.parallel_lookups'],
+  Telegram: ['monitor'],
+};
+function factLine(label, text) {
+  const [setting, pieces] = FACT_SETTINGS[label] || [];
+  const key = typeof setting === 'function' ? setting() : setting;
+  const name = key === 'dictionaries' ? el('button', { type: 'button', class: 'log-link', title: t('log.go', { name: t('tab.dictionaries') }),
+    text: label, onclick: () => goToSetting('sources') }) : settingLink(label, key);
+  return el('span', { class: 'fact' }, el('span', { class: 'dim' }, name),
+    el('span', {}, pieces && text !== 'none' ? pieces(text) : settingLink(text, key)));
+}
+// A setting named in a message ("input.file: ..."): a link too.
+function withSettings(line) {
+  return line.split(/((?<![\w./\\])[a-z_]+(?:\.[a-z_]+)+(?![\w/\\]))/).map((piece, i) => (i % 2 ? settingLink(piece, piece) : piece))
+    .filter((piece) => piece !== '');
+}
+
 function appendLog(lines) {
   const log = $('#log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -2047,11 +2170,11 @@ function appendLog(lines) {
     const file = trimmed.match(/^Saved: .*[\\/]([^\\/]+)$/);
     const fact = line.match(/^  ([A-Z][a-z]+(?: [a-z]+)?) {2,}(\S.*)$/);  // The summary of Check: name and value.
     if (fact) {
-      log.append(el('span', { class: 'fact' }, el('span', { class: 'dim', text: fact[1] }), el('span', { text: fact[2] })), '\n');
+      log.append(factLine(fact[1], fact[2]), '\n');
       continue;
     }
     log.append(file ? el('span', { class: cls, text: 'Saved: ' + file[1], title: trimmed.slice(7) })
-      : cls ? el('span', { class: cls, text: line }) : line, '\n');
+      : cls ? el('span', { class: cls }, withSettings(line)) : line, '\n');
   }
   if (atBottom) log.scrollTop = log.scrollHeight;
 }

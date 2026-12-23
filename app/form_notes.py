@@ -239,3 +239,9 @@ def link_forms(content):
         out += [after[last:position], f'<div class="form-target" data-form="{number}">{arrow}</div>']
         last = position
     return ''.join(out) + after[last:]
+
+
+def page_links(content):
+    """link_forms for the settings GUI's Dictionary page. Its security policy runs no code inside the HTML, so a
+    button only says where it goes (data-to) and the page does it."""
+    return re.sub(r'(class="form-jump") onclick="[^"]*!==\'(\d+)\'[^"]*"', r'\1 data-to="\2"', link_forms(content) or '')

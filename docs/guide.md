@@ -62,6 +62,7 @@ See the [dictionary catalog](../TECHNICAL.md#dictionary-catalog) for all sources
 | `[anki.saved_decks]` | Several decks to switch between |
 | `anki.tags` | Tags for every card, such as `"Kapittel3, A2"`; `::` nests |
 | `anki.subdecks` | `true` puts each card in a subdeck named after its first tag |
+| `anki.show_tags` | `true` shows each card's tags at the bottom of its back |
 | `anki.subdeck_tags` | Only these tags make a subdeck, such as `"A1, Kapittel*"` |
 | `anki.compact_decks` | IDs of decks you want to share: their vocabulary cards have only Word, Front, Back and Info. Choose before the first import |
 | `style.file` | The [card style](../README.md#card-styles) |

@@ -175,6 +175,7 @@ STRINGS = {
         'look.mode.light': 'Light',
         'look.mode.dark': 'Dark',
         'look.mode_help': 'Like Windows follows the light or dark setting of this computer.',
+        'log.go': 'Go to: {name}',
         'log.empty': 'The run log appears here. Check tests the settings; Run makes the deck.',
 
         'field.enabled': 'Enabled',
@@ -207,6 +208,8 @@ STRINGS = {
         'field.anki.deck_name': 'Deck name',
         'field.anki.deck_id': 'Deck ID',
         'field.anki.model_id': 'Model ID',
+        'field.anki.show_tags': 'Show the tags on the card',
+        'help.anki.show_tags': 'Each card\'s tags in a small line at the bottom of its back, above Info. The tag of its card type (normal, gap …) is left out. The tags are always in Anki, on or off. Cards already in Anki change when the deck is made and imported again.',
         'field.anki.subdecks': 'A subdeck for each tag',
         'help.anki.subdecks': 'Each card goes to a subdeck named after the first tag of its row, or else the first tag above; :: nests (Norsk::Kapittel3). Cards without a tag stay in the deck itself. Cards already in Anki are updated but stay in the deck they are in.',
         'field.anki.subdeck_tags': 'Only these tags make a subdeck',

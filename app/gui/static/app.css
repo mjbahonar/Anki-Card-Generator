@@ -237,6 +237,12 @@ input[type="number"] { max-width: 180px; }
 #log .warn { color: #f5c26b; }
 #log .info { color: #7cc4f5; }
 #log .fact { display: inline-grid; grid-template-columns: 8.5em minmax(0, 1fr); width: 100%; vertical-align: top; }
+/* A line of Check goes to its setting, which is marked for a moment. */
+#log .log-link { display: inline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start;
+  white-space: inherit; overflow-wrap: anywhere; user-select: text; cursor: pointer; border-radius: 3px; text-decoration: underline transparent; text-underline-offset: 3px; }
+#log .log-link:hover, #log .log-link:focus-visible { text-decoration-color: currentColor; }
+.goto-mark { animation: goto-mark 2.4s ease-out; border-radius: 8px; }
+@keyframes goto-mark { 0%, 45% { background-color: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 20%, transparent); } }
 
 dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text);
   padding: 20px 22px; max-width: 440px; box-shadow: 0 24px 60px rgba(0, 0, 0, .3); }

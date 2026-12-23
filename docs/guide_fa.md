@@ -70,6 +70,7 @@ Google Translate و تصاویر با هر دو زبان کار می‌کنند.
 | <code dir="ltr">[anki.saved_decks]</code> | چند دک برای جابه‌جا شدن بینشان |
 | `anki.tags` | تگ همهٔ کارت‌ها، مثل <code dir="ltr">"Kapittel3, A2"</code>؛ <code dir="ltr">::</code> تگ تودرتو می‌سازد |
 | `anki.subdecks` | با `true` هر کارت در ساب‌دکی هم‌نام اولین تگش می‌رود |
+| `anki.show_tags` | با `true` تگ‌های هر کارت پایین پشت آن دیده می‌شود |
 | `anki.subdeck_tags` | فقط این تگ‌ها ساب‌دک می‌سازند، مثل <code dir="ltr">"A1, Kapittel*"</code> |
 | `anki.compact_decks` | شناسهٔ دک‌هایی که می‌خواهی به اشتراک بگذاری: کارت‌های لغتشان فقط Word، Front، Back و Info دارند. قبل از اولین وارد کردن انتخاب کن |
 | `style.file` | [ظاهر کارت](../README_fa.md) |

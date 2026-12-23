@@ -151,6 +151,7 @@ ADDED_SETTINGS = (
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
     ('cards.normal', 'form_links', True, 'lyst: a tap on "is the neuter form of lys" on the card goes to that entry; false = plain text'),
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
+    ('anki', 'show_tags', False, "true = each card's tags at the bottom of its back, without its type's own (normal)"),
     ('anki', 'subdecks', False, "true = each card in a subdeck named after its first tag (its row's, else the one in tags)"),
     ('anki', 'subdeck_tags', '', 'With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag'),
     ('anki', 'compact_decks', [], 'IDs of the decks whose normal cards have only Word, Front, Back, Info; choose before the first import'),

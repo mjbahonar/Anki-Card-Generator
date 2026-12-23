@@ -269,6 +269,11 @@
     background: #1a73e8;
 }
 
+/* ===== Tags at the bottom (anki.show_tags) ===== */
+.card-tags { max-width: 640px; margin: 18px auto 10px; text-align: center; font-size: 13px; line-height: 2; color: #5f6368; }
+.card-tag { display: inline-block; margin: 0 3px; padding: 0 9px; border: 1px solid; border-radius: 99px; overflow-wrap: anywhere; }
+.nightMode .card-tags, .night_mode .card-tags, :root[data-theme='dark'] .card-tags { color: #bdc1c6; }
+
 /* ===== Dict.com Block ===== */
 .dc-content { line-height: 1.7; }
 .dc-content .lex_ful_entr { font-size: 1.2em; font-weight: bold; color: #c0392b; }

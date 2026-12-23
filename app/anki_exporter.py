@@ -48,6 +48,22 @@ def info_html(config):
             + html.escape(info['link_text']) + '</a></div></div></div>')
 
 
+def tags_html(row, config):
+    """With anki.show_tags, the card's tags in a line at the end of its back, without its type's own tag (normal)."""
+    if not config.section('anki').get('show_tags', False):
+        return ''
+    from app.exercises import options
+    own = options(config, row.get('Kind', 'normal'))['tag']
+    tags = ''.join(f'<span class="card-tag">{html.escape(tag)}</span>' for tag in row.get('Tags', []) if tag != own)
+    return f'<div class="card-tags" dir="ltr">{tags}</div>' if tags else ''
+
+
+def card_footer(row, config):
+    """The Info field: the tags, then Info, which stays last. No field or template of its own, so every note type,
+    also the ones already in Anki, can show them."""
+    return tags_html(row, config) + info_html(config)
+
+
 def answer_template(config):
     body = '\n'.join('{{#' + name + '}}{{' + name + '}}{{/' + name + '}}'
                      for name in (display_sources(config) or [next(iter(SOURCE_SPECS))]))

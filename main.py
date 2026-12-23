@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from app.anki_exporter import display_sources, generate_anki_package, info_html, row_back
+from app.anki_exporter import display_sources, generate_anki_package, card_footer, row_back
 from app.app_config import ConfigError, load_config
 from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_audio
 from app.parallel import connection_error, word_pause
@@ -348,7 +348,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                 report.word(number, word, record['Kind'])
                 errors_before, rows_before = len(context.errors), len(rows)
                 try:
-                    row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': info_html(config)}
+                    row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': card_footer(record, config)}
                     if row['Kind'] not in LOOKUP_KINDS and database_only:
                         line('»', 'Skipped', f'{row["Kind"]} exercise: nothing to look up (database only)')
                         report.skip('Exercise row (database only)')

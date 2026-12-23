@@ -1,5 +1,16 @@
 # Release notes
 
+## v5.30.0 — 2026-12-23
+
+- **Go from the log to a setting**: in the settings window, every line of Check (and of the summary a run starts with) goes to its setting when clicked: the page opens and the setting is marked for a moment. A line with several values has a link for most of them: each dictionary, the file, the sheet and the rows, both languages, each tag. A setting named in an error message (`input.file`) is a link too.
+- Check also says whether your own meanings are used, how many words are looked up at once, and how often Telegram gets a report (never the address of a proxy or the group's ID).
+- **Tags on the card**: new `anki.show_tags` (optional, off by default; *Show the tags on the card* on the Output & deck page) shows each card's tags at the bottom of its back, above Info, without its card type's own tag. Fields, templates and note identities do not change; cards already in Anki get the line when they are made and imported again.
+- **Dictionary page**: the list of what a word can be (*lyst*: a noun, the neuter of *lys*, the past participle of *å lyse*) goes to each entry when clicked, and ↑ goes back, as on cards since 5.29.0.
+- **Lexin's voice before Google's for an inflected form**: *gleder* looked up as a word of its own now plays Lexin's recording from the inflection table when Lexin has no headword recording. Cards already in Anki keep their recording until they are made and imported again.
+- **README**: for any language, not only Norwegian and English, and how to ask for a language or dictionary or share a deck.
+- Known limitations: tags changed later inside Anki do not change the line on the card. The buttons that go to an entry and the tags line were seen in a browser, not yet inside Anki or AnkiDroid.
+- Tested: 514 unit tests, `--check`, flash-cards' 58 tests; every link of a Check clicked in a browser at desktop and phone size; the list of *lyst* on the Dictionary page; the tags line in all seven card styles, light and dark.
+
 ## v5.29.0 — 2026-12-23
 
 - **Go to an entry from the list on top of the card**: on a card whose word can be several things (*lyst*: a noun, the past participle of *å lyse*, the neuter of *lys*), a tap on a line of the list goes to its entry, and ↑ there goes back. Also on reverse cards. Optional `cards.normal.form_links` (on by default; *Tap a form to go to its entry* on the Cards page) turns it off. Fields and note identities do not change; cards already in Anki get it when they are made and imported again.

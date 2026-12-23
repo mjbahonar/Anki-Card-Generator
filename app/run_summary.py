@@ -77,6 +77,23 @@ def subdeck_text(config, records):
         f' · without {such}, in the deck itself: {rest}' if rest and parts else '')
 
 
+def _speed(config):
+    """'3 words at a time · 2 through a proxy'; a proxy's address is never written."""
+    from app.parallel import worker_count
+    workers = worker_count(config)
+    proxies = sum(bool(str(url).strip()) for url in list(config.section('runtime').get('worker_proxies', []))[:workers])
+    return (f'{workers} words' if workers > 1 else 'one word') + ' at a time' + (f' · {proxies} through a proxy' if proxies else '')
+
+
+def _telegram(config):
+    monitor = config.data.get('monitor', {})
+    if not str(monitor.get('telegram_chat_id', '')).strip():
+        return 'off'
+    every = monitor.get('report_every_minutes', 15)
+    return f'a report every {every:g} minutes' if every else 'only start, end and problems'
+
+
+# A new line here needs its setting in FACT_SETTINGS (app/gui/static/app.js), where a click on it goes.
 def summary_rows(config, records, database_only=False):
     """[(label, text)] about the input, languages, dictionaries, audio, deck, tags and database."""
     from app.anki_exporter import display_sources
@@ -108,6 +125,8 @@ def summary_rows(config, records, database_only=False):
         rows.append(('Not used', ', '.join(_source_title(config, source) for source in unused)
                      + f' (not for {language_name(config, language["source"])})'))
     rows += _audio(config, records)
+    meaning = config.data.get('meaning', {})
+    rows.append(('My meanings', ('on, read as HTML' if meaning.get('html') else 'on') if meaning.get('enabled', True) else 'off'))
 
     if database_only:
         rows.append(('Deck', 'none (database only)'))
@@ -133,6 +152,8 @@ def summary_rows(config, records, database_only=False):
                      + (' · saved words are looked up again (refresh)' if cache.get('refresh') else '')))
     else:
         rows.append(('Database', 'off: every word is looked up online'))
+    rows.append(('Speed', _speed(config)))
+    rows.append(('Telegram', _telegram(config)))
     return rows
 
 

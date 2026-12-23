@@ -433,6 +433,9 @@ class GuiApp:
                     break
         if any(s['status'] == 'ok' for s in result['sources']):
             result['suggestions'] = []
+        from app.form_notes import page_links
+        for source in result['sources']:
+            source['html'] = page_links(source['html'])
         others = result.pop('other_lexins', [])
         if others:  # In the background, so the result shows at once.
             threading.Thread(target=self._save_other_lexins, args=(result['word'], others), daemon=True).start()
@@ -492,6 +495,7 @@ class GuiApp:
 
     def search_card(self, database, ref):
         from app import search_index
+        from app.form_notes import page_links
         found = search_index.card(self.search_database(database), ref)
         if found is None:
             return None
@@ -499,6 +503,7 @@ class GuiApp:
         style = self.resolve(settings.get('style', {}).get('file', 'Styles/cards.css'))
         found['css'] = read_style(style) if style.is_file() else ''
         found['db'] = database
+        found['html'] = page_links(found['html'])
         if not found.get('audio'):
             from app.app_config import database_audio_dir
             root = self.resolve(settings.get('audio', {}).get('directory', 'Audio') or 'Audio')
@@ -581,7 +586,8 @@ class GuiApp:
                 'config_path': str(self.config_path), 'app_version': __version__,
                 'schema': config_doc.describe(self.config_path), 'input_files': self.input_files(),
                 'style_files': self.style_files(), 'style_names': self.style_names(),
-                'cache_sources': list(SOURCE_SPECS), 'job': self.job_state()}
+                'cache_sources': list(SOURCE_SPECS), 'source_titles': {name: spec.title for name, spec in SOURCE_SPECS.items()},
+                'job': self.job_state()}
 
     def open_folder(self, what):
         settings = self._settings()
