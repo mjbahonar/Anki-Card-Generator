@@ -86,6 +86,11 @@ python main.py --gui
 | [لغت‌های NTNU NOW1](Created%20Decks/NTNU-NOW1/readme.md) | ۱۲۸۴ لغت نروژی، به ترتیب درس | [<code dir="ltr">.apkg</code>](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/NTNU-NOW1/NOW1.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/630357078) |
 | [فعل‌های بی‌قاعدهٔ نروژی](Created%20Decks/Norwegian%20Irregular%20Verbs/readme.md) | ۷۲ فعل، از پرکاربردترین | [<code dir="ltr">.apkg</code>](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/Norwegian%20Irregular%20Verbs/Norwegian%20Irregular%20Verbs.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/1268460783) |
 
+## درخواست‌ها و دک‌های شما
+
+- **زبان یا دیکشنری دیگری می‌خواهی؟** [یک Issue باز کن](https://github.com/mjbahonar/Anki-Card-Generator/issues/new) و نام زبان یا آدرس دیکشنری را بنویس.
+- **با این برنامه دک ساخته‌ای؟** اگر دوست داشتی، [یک Issue باز کن](https://github.com/mjbahonar/Anki-Card-Generator/issues/new) و فایل <code dir="ltr">.apkg</code> (به‌صورت zip) یا لینکش را بفرست تا آن را در دک‌های آمادهٔ بالا بگذاریم.
+
 ## پرسش‌ها
 
 **روی گوشی هم کار می‌کند؟** خروجی یک فایل معمولی <code dir="ltr">.apkg</code> است که انکی کامپیوتر، AnkiDroid و AnkiMobile آن را وارد می‌کنند.

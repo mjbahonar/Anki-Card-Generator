@@ -72,6 +72,11 @@ Made with this program and ready to import:
 | [NTNU NOW1 vocabulary](Created%20Decks/NTNU-NOW1/readme.md) | 1284 Norwegian words, by lesson | [`.apkg`](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/NTNU-NOW1/NOW1.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/630357078) |
 | [Norwegian irregular verbs](Created%20Decks/Norwegian%20Irregular%20Verbs/readme.md) | 72 verbs, most frequent first | [`.apkg`](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/Norwegian%20Irregular%20Verbs/Norwegian%20Irregular%20Verbs.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/1268460783) |
 
+## Requests and shared decks
+
+- **Want another language or dictionary?** [Open an issue](https://github.com/mjbahonar/Anki-Card-Generator/issues/new) with the language or the dictionary's address.
+- **Made a deck with this program?** If you would like to share it, [open an issue](https://github.com/mjbahonar/Anki-Card-Generator/issues/new) and attach the `.apkg` file (zipped) or a link to it, and we can add it to the ready-made decks above.
+
 ## Questions
 
 **Does it work with AnkiDroid and AnkiMobile?** The deck is a normal `.apkg` file, which Anki on the computer, AnkiDroid and AnkiMobile can all import.

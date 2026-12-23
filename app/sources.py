@@ -545,7 +545,7 @@ class SourceContext:
             return soup
 
     def audio_language(self, provider):
-        if provider == 'lexin':
+        if provider in ('lexin', 'lexin_table'):
             variant = self.config.section('sources').get('lexin', {}).get(
                 'variant', 'nynorsk' if self.language == 'nn' else 'bokmal')
             return 'nn' if variant == 'nynorsk' or (variant == 'both' and self.language == 'nn') else 'no'
@@ -1355,6 +1355,9 @@ def select_audio(word, number, ctx, spoken=None):
                 if word not in ctx.lexin_audio_attempted:
                     ctx.lexin(word, number, audio=True)
                 sound = ctx.lexin_results.get(word, ('', ''))[1]
+                if not sound:
+                    # Lexin says this very form in an inflection table (gleder): its recording before the next provider.
+                    sound = ctx.cached_audio(spoken, 'lexin_table')
                 if not sound:
                     if 'lexin-form-note' in ctx.lexin_results.get(word, ('', ''))[0]:
                         continue  # Inflected form: Lexin's recording says the base word; the next provider says the form.
