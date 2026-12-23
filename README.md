@@ -1,8 +1,8 @@
 <div align="center">
 
-# Anki Card Generator
+# Anki Card Generator: Norwegian and English vocabulary decks
 
-**Turn a simple word list into a complete Anki deck, with dictionary meanings, examples and pronunciation.**
+**Turn an Excel or text word list into a complete Anki deck, with dictionary meanings, example sentences, inflection tables and pronunciation audio.**
 
 [![Release](https://img.shields.io/github/v/release/mjbahonar/Anki-Card-Generator)](https://github.com/mjbahonar/Anki-Card-Generator/releases)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
@@ -12,11 +12,11 @@
 
 [Quick start](#quick-start) · [Tutorial](docs/guide.md) · [Ready-made decks](#ready-made-decks) · [Release notes](CHANGELOG.md)
 
-<img src="docs/images/cards.png" alt="A card made from the word bok: the front, and the back in light and dark mode" width="820">
+<img src="docs/images/cards.png" alt="Anki flashcard for the Norwegian word bok: the front, and the back with its meaning, inflection table and audio in light and dark mode" width="820">
 
 </div>
 
-You write the words in Excel or a text file. The program looks them up in the dictionaries you choose and makes an `.apkg` file for Anki and AnkiDroid.
+Anki Card Generator is a free, open-source Python program for language learners. You write the words in Excel or a text file; it looks them up in the dictionaries you choose and makes an `.apkg` file for Anki and AnkiDroid. Use it to learn Norwegian (Bokmål or Nynorsk) with English, Persian or Ukrainian meanings, or to learn English.
 
 ## Features
 
@@ -24,6 +24,7 @@ You write the words in Excel or a text file. The program looks them up in the di
 - **Pronunciation** from dictionary recordings or Google text-to-speech
 - **Six card types**: vocabulary, typing, speaking, listening, fill in the blank and recall
 - **Seven card styles**, each in light and dark
+- **Inflected forms**: *gikk* finds *gå*, and a word that can be several things lists them all; tap one to go to its entry
 - **Settings window** in English and Persian, so you don't have to edit files
 - **Saved lookups**: a word that was found once is not downloaded again
 
@@ -50,17 +51,17 @@ python main.py --gui
 
 The default settings are for Norwegian words with English meanings from Lexin. For English words or other dictionaries, see the [tutorial](docs/guide.md#choose-languages-and-dictionaries).
 
-<img src="docs/images/settings-window.png" alt="The Dictionaries page of the settings window" width="820">
+<img src="docs/images/settings-window.png" alt="Settings window of Anki Card Generator with the list of dictionaries" width="820">
 
 ## Card types
 
 Set the `Type` column of a row to turn it into an exercise. [How to write each type](docs/guide.md#exercise-cards)
 
-<img src="docs/images/exercises.png" alt="Exercise cards: reverse, type, gap, sentence and listen" width="100%">
+<img src="docs/images/exercises.png" alt="Anki exercise cards: recall, typing, fill in the blank, speaking and listening" width="100%">
 
 ## Card styles
 
-<img src="docs/images/card-styles.png" alt="The same card in the seven styles, and Colours in dark mode" width="820">
+<img src="docs/images/card-styles.png" alt="The same Anki card in seven card styles, and one of them in dark mode" width="820">
 
 ## Ready-made decks
 
@@ -70,6 +71,16 @@ Made with this program and ready to import:
 | --- | --- | --- |
 | [NTNU NOW1 vocabulary](Created%20Decks/NTNU-NOW1/readme.md) | 1284 Norwegian words, by lesson | [`.apkg`](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/NTNU-NOW1/NOW1.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/630357078) |
 | [Norwegian irregular verbs](Created%20Decks/Norwegian%20Irregular%20Verbs/readme.md) | 72 verbs, most frequent first | [`.apkg`](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/Norwegian%20Irregular%20Verbs/Norwegian%20Irregular%20Verbs.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/1268460783) |
+
+## Questions
+
+**Does it work with AnkiDroid and AnkiMobile?** The deck is a normal `.apkg` file, which Anki on the computer, AnkiDroid and AnkiMobile can all import.
+
+**Can I make Norwegian Anki cards with Persian meanings?** Yes. Choose Persian (or Ukrainian) as Lexin's translation language.
+
+**Can I use it for English words?** Yes, with Oxford, Cambridge, Fastdic and others. See the [tutorial](docs/guide.md#choose-languages-and-dictionaries).
+
+**Do I need an account or an API key?** No.
 
 ## Documentation
 

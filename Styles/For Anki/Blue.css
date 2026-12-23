@@ -441,6 +441,14 @@
 .nightMode .lexin-form-note.described span, .night_mode .lexin-form-note.described span,
 :root[data-theme='dark'] .lexin-form-note.described span { color: #98a09e; }
 
+/* The list of everything a word can be: a tap on a line goes to its entry, the arrow there goes back. */
+.form-jump { display: inline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit;
+  cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; -webkit-appearance: none; appearance: none; }
+.form-jump:hover, .form-jump:focus-visible { text-decoration-style: solid; }
+.form-target { position: relative; height: 0; max-width: 640px; margin: 0 auto; }
+.form-back { position: absolute; z-index: 1; top: 0; right: 6px; width: 34px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 8px;
+  background: rgba(127, 127, 127, .2); color: inherit; font: 700 16px/30px sans-serif; text-align: center; cursor: pointer; }
+
 /* Dictionary card design (Fastdic, Oxford): headword, forms, coloured part-of-speech groups.
    --c text and accent, --b soft background, --l lines; one set per part of speech, light and dark. */
 .dict-v2 { --c: #5f6368; --b: #eef0f2; --l: #c9cdd2; }

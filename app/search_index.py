@@ -324,14 +324,14 @@ def backup_path(path):
     return path.with_name(f'{path.stem}.before-search-index{path.suffix}')
 
 
-def back_up(path):
-    """Copy the database before its index is first built (SQLite's backup, safe while others write).
-    Returns the copy's path, or None when one is there already."""
-    target = backup_path(path)
+def back_up(path, target=None):
+    """Copy the database (before its index is first built, unless target names another copy) with SQLite's
+    backup, safe while others write. Returns the copy's path, or None when one is there already."""
+    target = Path(target) if target else backup_path(path)
     if target.exists():
         return None
     if shutil.disk_usage(Path(path).parent).free < Path(path).stat().st_size * 1.2:
-        raise OSError(f'Not enough free disk space to back up {Path(path).name} before indexing it')
+        raise OSError(f'Not enough free disk space to back up {Path(path).name}')
     partial = target.with_name(target.name + '.partial')
     partial.unlink(missing_ok=True)
     source = sqlite3.connect(Path(path), timeout=30)

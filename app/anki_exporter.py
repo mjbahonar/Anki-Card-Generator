@@ -54,9 +54,18 @@ def answer_template(config):
     return '{{FrontSide}}<hr id="answer">\n' + body + '\n{{#Info}}{{Info}}{{/Info}}'
 
 
+def card_content(row, name, config):
+    """A dictionary's part of a card. With cards.normal.form_links, the list of everything the word can be goes to
+    its entries when tapped."""
+    from app.exercises import options
+    from app.form_notes import link_forms
+    content = str(row.get(name, '') or '')
+    return link_forms(content) if options(config, 'normal').get('form_links', True) else content
+
+
 def vocabulary_back(row, config):
     """A normal card's back without Info: the personal meaning, then every dictionary in its order."""
-    return meaning_html(row, config) + ''.join(str(row.get(name, '') or '') for name in display_sources(config))
+    return meaning_html(row, config) + ''.join(card_content(row, name, config) for name in display_sources(config))
 
 
 def row_back(row, config):
@@ -83,7 +92,7 @@ def note_values(row, config):
     if is_compact(config):
         return [html.escape(row['Words']), row['FrontField'], vocabulary_back(row, config), str(row.get('Info', '') or '')]
     values = {'Word': html.escape(row['Words']), 'FrontField': row['FrontField'],
-              **{name: row.get(name, '') for name in SOURCE_SPECS}, 'Info': row.get('Info', '')}
+              **{name: card_content(row, name, config) for name in SOURCE_SPECS}, 'Info': row.get('Info', '')}
     # Reuse the first displayed source field to keep the published schema intact.
     # With all sources disabled, the existing first source field holds only meaning.
     active = display_sources(config)

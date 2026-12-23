@@ -1,8 +1,8 @@
 <div align="center" dir="rtl">
 
-# Anki Card Generator
+# Anki Card Generator: ساخت فلش‌کارت انکی نروژی و انگلیسی
 
-**یک فهرست سادهٔ لغت را به دک کامل Anki تبدیل کن؛ همراه با معنی دیکشنری، مثال و تلفظ.**
+**فهرست لغت اکسل یا متنی را به دک کامل انکی (Anki) تبدیل کن؛ همراه با معنی دیکشنری، جملهٔ مثال، جدول صرف و تلفظ صوتی.**
 
 [![Release](https://img.shields.io/github/v/release/mjbahonar/Anki-Card-Generator)](https://github.com/mjbahonar/Anki-Card-Generator/releases)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
@@ -12,13 +12,13 @@
 
 [شروع سریع](#quick-start) · [آموزش](docs/guide_fa.md) · [دک‌های آماده](#decks) · [یادداشت انتشار](CHANGELOG.md)
 
-<img src="docs/images/cards.png" alt="کارت لغت bok: روی کارت، و پشت کارت در حالت روشن و تیره" width="820">
+<img src="docs/images/cards.png" alt="فلش‌کارت انکی برای لغت نروژی bok: روی کارت، و پشت کارت با معنی، جدول صرف و تلفظ در حالت روشن و تیره" width="820">
 
 </div>
 
 <div dir="rtl">
 
-لغت‌ها را در اکسل یا یک فایل متنی می‌نویسی. برنامه آن‌ها را در دیکشنری‌هایی که انتخاب کرده‌ای پیدا می‌کند و یک فایل <code dir="ltr">.apkg</code> برای Anki و AnkiDroid می‌سازد.
+Anki Card Generator یک برنامهٔ رایگان و متن‌باز پایتون برای یادگیری زبان است. لغت‌ها را در اکسل یا یک فایل متنی می‌نویسی؛ برنامه آن‌ها را در دیکشنری‌هایی که انتخاب کرده‌ای پیدا می‌کند و یک فایل <code dir="ltr">.apkg</code> برای Anki و AnkiDroid می‌سازد. به درد یادگیری نروژی (بوکمول یا نینوشک) با معنی فارسی، انگلیسی یا اوکراینی، و یادگیری انگلیسی می‌خورد.
 
 ## امکانات
 
@@ -26,6 +26,7 @@
 - **تلفظ** با صدای ضبط‌شدهٔ دیکشنری یا صدای گوگل
 - **شش نوع کارت**: لغت، نوشتن، گفتن، شنیدن، جای خالی و یادآوری
 - **هفت ظاهر** برای کارت‌ها، هر کدام روشن و تیره
+- **شکل‌های صرف‌شده**: *gikk* مدخل *gå* را پیدا می‌کند، و کلمه‌ای که چند چیز است همه را فهرست می‌کند؛ روی هر کدام بزنی به مدخلش می‌روی
 - **پنجرهٔ تنظیمات** به فارسی و انگلیسی، بدون نیاز به ویرایش فایل
 - **ذخیرهٔ نتیجه‌ها**: لغتی که یک بار پیدا شده دوباره دانلود نمی‌شود
 
@@ -76,7 +77,7 @@ python main.py --gui
 
 <a id="decks"></a>
 
-## دک‌های آماده
+## دک‌های آمادهٔ انکی
 
 با همین برنامه ساخته شده‌اند و آمادهٔ وارد کردن‌اند:
 
@@ -84,6 +85,16 @@ python main.py --gui
 | --- | --- | --- |
 | [لغت‌های NTNU NOW1](Created%20Decks/NTNU-NOW1/readme.md) | ۱۲۸۴ لغت نروژی، به ترتیب درس | [<code dir="ltr">.apkg</code>](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/NTNU-NOW1/NOW1.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/630357078) |
 | [فعل‌های بی‌قاعدهٔ نروژی](Created%20Decks/Norwegian%20Irregular%20Verbs/readme.md) | ۷۲ فعل، از پرکاربردترین | [<code dir="ltr">.apkg</code>](https://github.com/mjbahonar/Anki-Card-Generator/raw/main/Created%20Decks/Norwegian%20Irregular%20Verbs/Norwegian%20Irregular%20Verbs.apkg) · [AnkiWeb](https://ankiweb.net/shared/info/1268460783) |
+
+## پرسش‌ها
+
+**روی گوشی هم کار می‌کند؟** خروجی یک فایل معمولی <code dir="ltr">.apkg</code> است که انکی کامپیوتر، AnkiDroid و AnkiMobile آن را وارد می‌کنند.
+
+**می‌توانم کارت نروژی با معنی فارسی بسازم؟** بله. زبان ترجمهٔ Lexin را فارسی بگذار.
+
+**برای لغت انگلیسی هم هست؟** بله، با Oxford، Cambridge، Fastdic و چند دیکشنری دیگر. [آموزش](docs/guide_fa.md#languages) را ببین.
+
+**حساب کاربری یا کلید API می‌خواهد؟** نه.
 
 ## راهنماها
 

@@ -1847,7 +1847,7 @@ function renderCacheTools() {
           onclick: async () => { if (await confirmBox(t('cache.offline_confirm'))) start('refresh_offline'); },
         })),
         el('div', { class: 'field-help', text: t('cache.offline_desc') })),
-      renderLexinCopy(), renderNotFoundAudio()));
+      renderLexinCopy(), renderLexinAudio(), renderNotFoundAudio()));
 }
 
 // Recordings of words no dictionary has: first count them, then delete them after a confirmation.
@@ -1902,9 +1902,27 @@ function renderLexinCopy() {
     el('div', { class: 'field-help', text: t('cache.lexin_desc') }));
 }
 
+// Lexin's own recordings for the inflection tables already saved, word by word in alphabetical order.
+function renderLexinAudio() {
+  const which = el('select', { 'aria-label': t('cache.lexin_audio_which') },
+    ['all', 'missing', 'input'].map((v) => el('option', { value: v, text: t('cache.lexin_audio_' + v) })));
+  return el('div', { class: 'field' },
+    el('div', { class: 'field-label' }, el('label', { text: t('cache.lexin_audio_title') })),
+    el('div', { class: 'cache-row' }, which, el('button', {
+      class: 'btn', text: t('cache.lexin_audio_fetch'), disabled: state.job.running, 'data-idle': true,
+      onclick: async () => {
+        const what = t('cache.lexin_audio_' + which.value);
+        if (await confirmBox(t('cache.lexin_audio_confirm', { what }))) start('fetch_lexin_audio', { which: which.value });
+      },
+    })),
+    el('div', { class: 'field-help', text: t('cache.lexin_audio_desc') }));
+}
+
+const PARALLEL_JOBS = ['run', 'fetch_lexin', 'fetch_lexin_audio']; // As in server.py: workers can change while they run.
+
 function finishText(job) {
   if (job.returncode === 0) return t('status.done');
-  if (job.returncode === 2 && job.kind === 'run') return t('status.stopped');
+  if (job.returncode === 2 && PARALLEL_JOBS.includes(job.kind)) return t(job.kind === 'run' ? 'status.stopped' : 'status.fetch_stopped');
   return t('status.failed', { code: job.returncode });
 }
 
@@ -1914,14 +1932,14 @@ function refreshChrome() {
   const progress = state.job.progress;
   const invalid = state.invalid.size > 0;
   // During a run only the parallel lookups card can be saved; the run uses it from the next word.
-  const savable = !running || (['run', 'fetch_lexin'].includes(state.job.kind) && workersOnly());
+  const savable = !running || (PARALLEL_JOBS.includes(state.job.kind) && workersOnly());
   $('#save').disabled = !count || !savable || invalid || state.busy;
   $('#revert').disabled = !count || !savable || state.busy;
   $('#run').hidden = running;
   $('#run-db').hidden = running;
   $('#stop').hidden = !running;
   $('#skip').hidden = !(running && state.job.kind === 'run' && progress && !state.job.stopping);
-  const parallel = running && ['run', 'fetch_lexin'].includes(state.job.kind) && !state.job.stopping && state.job.workers;
+  const parallel = running && PARALLEL_JOBS.includes(state.job.kind) && !state.job.stopping && state.job.workers;
   $('#workers-box').hidden = !parallel;
   if (parallel && document.activeElement !== $('#workers')) $('#workers').value = String(state.job.workers);
   $('#run').disabled = invalid || state.busy;
@@ -1951,7 +1969,7 @@ function refreshChrome() {
     dot.className = 'dot dirty';
     $('#status').textContent = t('status.unsaved', { count });
   } else if (state.job.kind && state.job.returncode) {
-    dot.className = state.job.returncode === 2 && state.job.kind === 'run' ? 'dot dirty' : 'dot bad';
+    dot.className = state.job.returncode === 2 && PARALLEL_JOBS.includes(state.job.kind) ? 'dot dirty' : 'dot bad';
     $('#status').textContent = finishText(state.job);
   } else {
     dot.className = 'dot';

@@ -272,10 +272,12 @@ class MonitorFixTests(unittest.TestCase):
     def test_the_fetch_progress_word_is_the_word_only(self):
         import io
         from app.gui import server
-        job = server.Job('fetch_lexin', type('P', (), {'stdout': io.StringIO(
-            '[3/9] FAIL  strikke | Page.goto: closed' + chr(10) + '[4/9] OK    stripet' + chr(10)), 'wait': lambda self: 0})())
-        job.read()
-        self.assertEqual(job.progress, {'current': 4, 'total': 9, 'word': 'stripet'})
+        for kind in ('fetch_lexin', 'fetch_lexin_audio'):
+            job = server.Job(kind, type('P', (), {'stdout': io.StringIO(
+                '[3/9] FAIL  strikke | Page.goto: closed' + chr(10) + '[4/9] OK    stripet' + chr(10)), 'wait': lambda self: 0})())
+            job.read()
+            self.assertEqual(job.progress, {'current': 4, 'total': 9, 'word': 'stripet'})
+            self.assertIn(kind, server.PARALLEL_JOBS)
 
 
 if __name__ == '__main__':

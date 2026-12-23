@@ -282,6 +282,8 @@ For Norwegian input, a leading `å`, `en`, `ei` or `et` and a final `!` or `.` a
 
 `[cards.normal] show_markers` (default `true`) shows the text as written on the card front; `false` shows only the word (`skål`, `kjøpe`). The note identity always uses the text as written, so toggling it updates the same notes. Audio follows the front: Lexin's recording of the word when Lexin has it, otherwise text-to-speech of what the card shows.
 
+`[cards.normal] form_links` (optional, default `true`): when the list on top of a card has several lines (*lyst is a word itself*, *lyst is the neuter form of lys*), each line is a button that scrolls to its entry, and ↑ there goes back (`link_forms` in `app/form_notes.py`). It is added only when a card is made, normal cards and the backs of reverse cards; saved results, the Dictionary page and `app.api` keep plain text. The buttons are inline JavaScript because links to `#…` do not work inside Anki, and they use no ids, so several cards can be on one page. `false` keeps plain text.
+
 ### Shared Lexin entries and offline inflected forms
 
 Each Lexin entry (for example *gå*, verb) is stored once, compressed, in the `entries` table, together with the original page HTML. A Lexin result's `content` keeps its `gikk → gå` notes and holds an `<!--entry:ID-->` placeholder per entry; it is expanded when read, so cards get exactly the HTML that was fetched. `gikk`, `gått` and `går` therefore share one copy of *gå* instead of storing it three times. `entry_forms` indexes every form in every stored entry's inflection table.
@@ -313,6 +315,10 @@ Each language is saved separately: its results have their own cache key (English
 The Dictionary page has a dictionary picker: the dictionaries on in the settings, or any single one (Lexin once per language), on or off. The choice is remembered in the browser.
 
 **Lexin in other languages** (Database page) and `python main.py --fetch-lexin persian` (or `ukrainian`) look up every Lexin base word saved in English (the headwords of saved entries: *hus*, not *husene*) in that language too and save it, text only (an inflected form shows its base word's entry, which is then found saved, or answered offline from the form index): no recordings are downloaded, the Norwegian ones are shared by file name, and table play buttons are added for recordings already saved. Words already saved in that language are skipped, so Stop and a later start go on where it stopped. **Fetch all offline answers again** refreshes each offline answer in its own language. The Database overview counts Lexin per language (one row each, with its own **Recheck not found**); the language is read from the cache key.
+
+### Lexin's recordings for saved tables
+
+**Lexin recordings for inflection tables** (Database page) and `python main.py --fetch-lexin-audio missing` fetch Lexin's own recordings for the forms of saved inflection tables that have none; `input` does it for the words of the input file (base words and inflected forms) and `all` for every saved word, and both also replace Google's recordings. Words are taken in alphabetical order; the database is first copied, once, to `<name>.before-lexin-audio.sqlite3`. `--limit 200` stops choosing words after about 200 forms. Each base word's page is opened once and its play buttons clicked in turn, muted and at 16 times the speed, because Lexin's player takes a click during playback as "stop". A form is saved as `lexin_table_no_…mp3` in the database's audio folder and in the database, and its cell is updated in every Lexin translation; the entry keeps its ID and nothing else in it changes. A replaced Google recording stays in the database. Forms Lexin does not give keep what they have. The parallel lookups, proxies and pause of the settings apply, and Stop (Ctrl+C) and a later start go on where it stopped. Cards already in Anki get the recordings when the deck is made and imported again.
 
 ### Inflected forms in Lexin
 

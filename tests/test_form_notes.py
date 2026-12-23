@@ -96,5 +96,76 @@ class DescribeFormsTests(unittest.TestCase):
         self.assertEqual(describe_forms(''), '')
 
 
+class FormLinkTests(unittest.TestCase):
+    @staticmethod
+    def linked(content):
+        """[(line, text right after the place it goes to)]"""
+        import re
+        from app.form_notes import link_forms
+        card = link_forms(describe_forms(content))
+        lines = re.findall(r"!=='(\d+)'.*?this\.blur\(\)\">(.*?)</button>", card)
+        places = dict(re.findall(r'data-form="(\d+)">(?:<button.*?</button>)?</div>(?=(.{0,400}))', card, re.S))
+        return [(re.sub('<[^>]+>', '', line), places[number]) for number, line in lines]
+
+    def test_each_line_goes_to_its_entry(self):
+        own = entry('substantiv', '')
+        verb = entry('verb', '<table><tr><th>perfektum partisipp</th></tr><tr><td>lyst</td></tr></table>')
+        found = self.linked(own * 2 + form_note('lyst', 'lyse') + verb + form_note('lyst', 'lysne') + entry('verb', ''))
+        self.assertEqual([line.split(' (')[0] for line, _ in found], [
+            'lyst is a word itself: noun', 'lyst is the past participle form of å lyse', 'lyst is a form of lysne'])
+        self.assertTrue(found[0][1].startswith(own))
+        self.assertTrue(found[1][1].startswith(form_note('lyst', 'lyse')))
+        self.assertTrue(found[2][1].startswith(form_note('lyst', 'lysne')))
+
+    def test_two_word_classes_of_one_base_word(self):
+        found = self.linked(form_note('gleder', 'glede') + entry('verb', VERB) + entry('substantiv', NOUN))
+        self.assertIn('verb', found[0][0])
+        self.assertTrue(found[0][1].startswith(entry('verb', VERB)[:400]))
+        self.assertIn('noun', found[1][0])
+        self.assertTrue(found[1][1].startswith(entry('substantiv', NOUN)[:400]))
+
+    def test_nothing_to_choose_from_stays_as_it_is(self):
+        from app.form_notes import link_forms
+        for content in ('', 'plain card', describe_forms(form_note('gleder', 'glede') + entry('substantiv', NOUN)),
+                        form_note('gledelig', 'glede')):
+            self.assertEqual(link_forms(content), content)
+
+    def test_the_switch_and_both_card_structures(self):
+        import tomllib
+        from pathlib import Path
+        from app.anki_exporter import note_values, vocabulary_back
+        from app.app_config import Config, ConfigError
+        from app.exercises import render_exercise, validate_cards
+        path = Path(__file__).resolve().parents[1] / 'config.toml'
+        content = describe_forms(entry('substantiv', '') + form_note('lyst', 'lyse') + entry('verb', ''))
+        for value, expected in ((None, True), (True, True), (False, False)):
+            data = tomllib.loads(path.read_text(encoding='utf-8'))
+            data['sources']['lexin']['enabled'] = True
+            data['language']['source'] = 'no'
+            data['cards']['normal'].pop('form_links', None)
+            if value is not None:
+                data['cards']['normal']['form_links'] = value
+            row = {'Kind': 'normal', 'Words': 'lyst', 'FrontField': 'lyst', 'lexin': content}
+            for compact in ([], [data['anki']['deck_id']]):
+                data['anki']['compact_decks'] = compact
+                config = Config(path, data)
+                self.assertEqual('form-jump' in vocabulary_back(row, config), expected)
+                self.assertEqual('form-jump' in ''.join(note_values(row, config)), expected)
+            card = render_exercise({**row, 'Kind': 'reverse', 'Words': 'desire', 'Answer': 'lyst'}, config)
+            self.assertEqual('form-jump' in card['BackField'], expected)
+            self.assertEqual(row['lexin'], content)  # The looked-up result itself never changes.
+        data['cards']['normal']['form_links'] = 'yes'
+        with self.assertRaises(ConfigError):
+            validate_cards(data)
+
+    def test_the_settings_window_offers_it_to_older_files(self):
+        import tomlkit
+        from app.gui import config_doc
+        text = '[cards]\n[cards.normal]\ntag = "normal"\n\n# Next\n[cards.type]\ntag = "type"\n'
+        shown = tomlkit.dumps(config_doc._with_added(tomlkit.parse(text)))
+        self.assertIs(tomlkit.parse(shown)['cards']['normal']['form_links'], True)
+        self.assertLess(shown.index('form_links'), shown.index('# Next'))
+
+
 if __name__ == '__main__':
     unittest.main()

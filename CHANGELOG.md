@@ -1,5 +1,15 @@
 # Release notes
 
+## v5.29.0 — 2026-12-23
+
+- **Go to an entry from the list on top of the card**: on a card whose word can be several things (*lyst*: a noun, the past participle of *å lyse*, the neuter of *lys*), a tap on a line of the list goes to its entry, and ↑ there goes back. Also on reverse cards. Optional `cards.normal.form_links` (on by default; *Tap a form to go to its entry* on the Cards page) turns it off. Fields and note identities do not change; cards already in Anki get it when they are made and imported again.
+- **Lexin's own recordings for saved inflection tables**: `python main.py --fetch-lexin-audio missing|input|all` (optionally `--limit N`) fetches them for forms without a recording, for the input file's words, or for everything, and puts them in the saved tables of every Lexin translation, word by word in alphabetical order. The Database page has a button for it, with the live log, Stop and the number of parallel lookups. The database is backed up the first time. Google's recordings are replaced on the cards but stay in the database.
+- **Fixed**: opening the Database page of a big database blocked every save for minutes (*database is locked*); the overview now reads in short parts, and saves wait up to a minute for a busy database.
+- **Fixed**: with *Table audio* on, Lexin gave a recording only for a word's first form (its player takes a click during playback as "stop"), so the rest came from Google. The imperative (`les!`) never got a play button, whichever recording it had.
+- **README** says more clearly what the program is for, with a few common questions, in English and Persian.
+- Known limitations: Lexin does not give a recording for every form; those keep what they have. The buttons that go to an entry were tried in a browser, not yet inside Anki or AnkiDroid.
+- Tested: 505 unit tests, `--check`, flash-cards' 58 tests; the list on top of the card checked on 1,500 saved Lexin words and in a browser at phone size, light and dark; fetching recordings run with five workers on a full copy of a 1.8 GB database.
+
 ## v5.28.0 — 2026-12-18
 
 - **Compact fields for a deck to share**: the decks in `anki.compact_decks` (optional; a switch for the active deck on the Output & deck page) make normal cards with only Word, Front, Back and Info, every dictionary together in Back, so AnkiWeb shows no empty columns. The cards look the same. Other decks keep their note type and identities. Check, every run and the run report say which fields a deck has.

@@ -146,9 +146,10 @@ def _groups(table, path):
 
 
 # Settings newer than some config.toml files (an older or imported one): shown, and written on the next save,
-# with their default value. (section, key, default, comment)
+# with their default value. (section, key, default, comment); a section can be a sub-table: cards.normal.
 ADDED_SETTINGS = (
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
+    ('cards.normal', 'form_links', True, 'lyst: a tap on "is the neuter form of lys" on the card goes to that entry; false = plain text'),
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
     ('anki', 'subdecks', False, "true = each card in a subdeck named after its first tag (its row's, else the one in tags)"),
     ('anki', 'subdeck_tags', '', 'With subdecks = true: only these tags make one, with commas between them ("A1, Kapittel*"); empty = every tag'),
@@ -174,7 +175,9 @@ def _with_added(doc):
             tables.add(key, tomlkit.parse(lines)[section][key])
             tables[key].value.body.extend(tail or [(None, tomlkit.nl())])
     for section, key, default, comment in ADDED_SETTINGS:
-        table = doc.get(section)
+        table = doc
+        for part in section.split('.'):
+            table = table.get(part) if hasattr(table, 'get') else None
         if isinstance(table, Table) and key not in table:
             item = tomlkit.item(default)
             item.comment(comment)

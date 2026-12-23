@@ -654,6 +654,81 @@ def fetch_lexin(config_path, translation):
         return 0
     config.data['sources']['lexin']['translation'] = translation
     print(f'Saving {len(words)} base words in Lexin {translation.title()} (text only) ...', flush=True)
+
+    def fetch(lookup, word):
+        item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
+        return item.status, item.message, item.cached
+
+    code, counts = fetch_each(config, words, fetch)
+    if code:
+        return code
+    print(f'Done: {counts["ok"]} saved, {counts["empty"]} not in Lexin {translation.title()}, {counts["fail"]} failed.', flush=True)
+    return 0 if not counts['fail'] else 1
+
+
+def fetch_lexin_audio(config_path, which, limit=None):
+    """Lexin's own recordings for the inflection tables already saved. which: missing (forms with no
+    recording), input (the words of the input file, Google's recordings replaced too) or all. limit: stop
+    choosing words after about this many forms. A form Lexin does not give keeps what it has; a later start
+    goes on where this one stopped."""
+    from app import api
+    from app.dictionary_cache import DictionaryCache
+    from app.lexin_scraper import fetch_form_audio, split_lookup
+    config = load_config(config_path, check_files=which == 'input')
+    if not config.data.get('dictionary_cache', {}).get('enabled', True):
+        print('The dictionary cache is disabled; there are no saved tables.')
+        return 1
+    if 'lexin' not in api.enabled_sources(config):
+        print('Lexin is not enabled in config.toml (and the source language must be Norwegian).')
+        return 1
+    store = DictionaryCache(config.resolve(config.data['dictionary_cache']['path']))
+    setting = config.section('sources')['lexin'].get('variant', 'bokmal')
+    words = None
+    if which == 'input':
+        words = {split_lookup(record['Answer'] if record['Kind'] == 'reverse' else record['Words'], 'no')[0]
+                 for record in lookup_records(read_records(config)[0]) if record['Kind'] in LOOKUP_KINDS}
+    found = store.lexin_forms(('bokmal', 'nynorsk') if setting == 'both' else (setting,), which == 'missing', words)
+    items, total = {}, 0
+    for key, item in sorted(found.items()):
+        if limit is not None and total >= limit:
+            break
+        items[key] = item
+        total += sum(len(forms) for forms in item['forms'].values())
+    if not items:
+        print('Every form already has a recording.' if which == 'missing' else
+              'Every form already has a Lexin recording.')
+        return 0
+    from app.search_index import back_up
+    backup = store.path.with_name(f'{store.path.stem}.before-lexin-audio{store.path.suffix}')
+    if not backup.exists():
+        print(f'Backing up {store.path.name} to {backup.name} (once) ...', flush=True)
+        back_up(store.path, backup)
+    print(f'Fetching Lexin recordings: {total} forms of {len(items)} words ...', flush=True)
+    tally, lock = Counter(), threading.Lock()
+
+    def fetch(lookup, key):
+        context, tried = lookup._context, Counter()
+        for language, forms in items[key]['forms'].items():
+            with context.page() as page:
+                sounds, failed = fetch_form_audio(items[key]['word'], forms, page, context.audio_dir, language,
+                                                  context.timeout, context.register_audio)
+            store.set_form_sounds(key, language, sounds, context.audio_dir)
+            tried.update(saved=len(sounds), missed=len(failed), absent=len(forms) - len(sounds) - len(failed))
+        with lock:
+            tally.update(tried)
+        status = 'ok' if tried['saved'] else 'fail' if tried['missed'] else 'empty'
+        return status, f'Lexin gave none of {tried["missed"]} recordings', False
+
+    code, counts = fetch_each(config, list(items), fetch)
+    print(f'{"So far" if code else "Done"}: {tally["saved"]} recordings saved, {tally["missed"]} not given, '
+          f'{tally["absent"]} without a play button in Lexin; {counts["fail"]} words failed.', flush=True)
+    return code or (1 if counts['fail'] else 0)
+
+
+def fetch_each(config, words, fetch):
+    """fetch(lookup, word) -> (status, message, cached) for every word, on the configured parallel workers and
+    proxies. Returns (exit code, words by status); 2 when stopped, 1 when no connection works."""
+    from app import api
     from app.parallel import (LiveProxies, WorkerHealth, apply_proxy, requested_workers, shown_proxy, switch_proxy,
                               worker_count)
     from app.sources import SourceContext
@@ -709,8 +784,7 @@ def fetch_lexin(config_path, translation):
                         halt.wait(0.5)
                         continue
                     try:
-                        item = lookup.word(word, sources=['lexin'], audio=False).source('lexin')
-                        status, message, cached = item.status, item.message, item.cached
+                        status, message, cached = fetch(lookup, word)
                     except Exception as exc:
                         status, message, cached = 'fail', str(exc), False
                     proxy_now = getattr(lookup._context, 'proxy', '')
@@ -762,13 +836,12 @@ def fetch_lexin(config_path, translation):
         for thread in threads.values():
             thread.join(120)
         print(f"Stopped after {state['done']} of {len(words)} words; start again to go on.", flush=True)
-        return 2
+        return 2, counts
     if state['unreachable']:
         print(f'Stopped: {MAX_FAILS_IN_ROW} words failed in a row on every connection, so Lexin cannot be reached '
               '(is the internet connected?). Failed words are not saved; start again later to go on.', flush=True)
-        return 1
-    print(f'Done: {counts["ok"]} saved, {counts["empty"]} not in Lexin {translation.title()}, {counts["fail"]} failed.', flush=True)
-    return 0 if not counts['fail'] else 1
+        return 1, counts
+    return 0, counts
 
 
 def refresh_word(config_path, word, source=None, translation=None):
@@ -825,6 +898,9 @@ def main(argv=None):
                        help='Look up every answer built offline from saved entries again in Lexin')
     modes.add_argument('--fetch-lexin', metavar='LANGUAGE', choices=['persian', 'ukrainian'],
                        help='Save the words saved from Lexin (English) in Lexin Persian or Ukrainian too (text only)')
+    modes.add_argument('--fetch-lexin-audio', metavar='WHICH', choices=['missing', 'input', 'all'],
+                       help="Lexin's own recordings for the saved inflection tables: missing (forms without any), "
+                            "input (the input file's words, Google's replaced too) or all")
     modes.add_argument('--upgrade-cache', action='store_true',
                        help='Store saved Lexin entries once and compressed (a backup is made first)')
     modes.add_argument('--split-audio', action='store_true',
@@ -839,6 +915,7 @@ def main(argv=None):
                        help='Write every card style whole into "Styles/For Anki", to paste into Anki by hand')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
     parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
+    parser.add_argument('--limit', type=int, metavar='N', help='With --fetch-lexin-audio, about this many forms')
     parser.add_argument('--database-only', action='store_true',
                         help='Run: look the words up and save them in the dictionary database, but make no deck or '
                              'other files (only the run report)')
@@ -857,9 +934,11 @@ def main(argv=None):
     if args.source and args.clear_cache is None and args.refresh_word is None:
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
-                               or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin
+                               or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin or args.fetch_lexin_audio
                                or args.upgrade_cache or args.split_audio or args.build_search_index or args.pack_audio):
         parser.error('--database-only is a kind of run; it cannot be combined with another mode')
+    if args.limit is not None and (not args.fetch_lexin_audio or args.limit < 1):
+        parser.error('--limit requires --fetch-lexin-audio and a number above 0')
     if args.dry_run and not args.split_audio:
         parser.error('--dry-run requires --split-audio')
     if args.lexin_translation and (args.refresh_word is None or args.source != 'lexin'):
@@ -933,6 +1012,8 @@ def main(argv=None):
             return 0
         if args.refresh_offline:
             return refresh_offline(args.config)
+        if args.fetch_lexin_audio:
+            return fetch_lexin_audio(args.config, args.fetch_lexin_audio, args.limit)
         if args.fetch_lexin:
             return fetch_lexin(args.config, args.fetch_lexin)
         config = load_config(args.config)

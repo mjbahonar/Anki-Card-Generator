@@ -308,6 +308,10 @@ STRINGS = {
                                           'The card structure is the same; each card shows one language.',
         'field.sources.lexin.entries': 'Results checked for the exact word',
         'field.cards.normal.show_markers': 'Show å / en / ei / et on the card',
+        'field.cards.normal.form_links': 'Tap a form to go to its entry',
+        'help.cards.normal.form_links': 'For a word that can be several things (lyst: a noun, the neuter of lys, the past participle of å lyse): '
+                                        'a tap on a line of the list on top goes to its entry, and ↑ there goes back. Also on reverse cards. '
+                                        'Off: plain text. Cards already in Anki change when they are made and imported again.',
         'file.browse': 'Browse…',
         'file.refresh': 'Refresh the file list and check the file again',
         'file.found': '✓ File found',
@@ -418,6 +422,19 @@ STRINGS = {
                             'the Norwegian ones are shared. Words already saved in that language are skipped, so Stop '
                             'and a later start go on where it stopped.',
         'cache.lexin_confirm': 'Look up the saved Lexin words in {name} and save them? This needs internet and can take a while.',
+        'cache.lexin_audio_title': 'Lexin recordings for inflection tables',
+        'cache.lexin_audio_which': 'Which forms',
+        'cache.lexin_audio_all': 'All saved words',
+        'cache.lexin_audio_missing': 'Forms without sound',
+        'cache.lexin_audio_input': 'Input file words',
+        'cache.lexin_audio_fetch': 'Get the recordings from Lexin',
+        'cache.lexin_audio_desc': "Goes through the words saved from Lexin in alphabetical order and gets Lexin's own "
+                                  '(computer-made) voice for the forms in their tables. All saved words and '
+                                  'Input file words also replace Google recordings. The database is backed up the '
+                                  'first time. Forms that already have a Lexin recording are skipped, so Stop and a later '
+                                  'start go on where it stopped; a whole database takes many hours. A form Lexin does not '
+                                  "give keeps Google's recording. Uses the parallel lookups and proxies of the settings.",
+        'cache.lexin_audio_confirm': 'Get recordings from Lexin: {what}? This needs internet and can take a long time; you can stop at any moment.',
         'cache.confirm': 'Delete all cached results for {source}? They are fetched again the next time this dictionary is used.',
 
         'action.save': 'Save',
@@ -511,6 +528,7 @@ STRINGS = {
         'status.stopping': 'Stopping — finished words are being saved…',
         'status.done': 'Finished',
         'status.failed': 'Finished with errors (exit code {code})',
+        'status.fetch_stopped': 'Stopped — everything fetched so far is saved; start again to go on',
         'status.stopped': 'Stopped — finished words were saved as a partial file',
         'status.progress': 'Word {current} of {total}: {word}',
 

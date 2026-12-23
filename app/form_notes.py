@@ -144,20 +144,26 @@ def _own_sentence(word, content):
 
 
 def _note_lines(word, base, body):
-    """The sentences of one note, from the entries under it; [] when they do not list the word."""
+    """{sentence: position of the first entry it is about} of one note, from the entries under it (body); {} when
+    they do not list the word."""
     key = _key(html.unescape(word))
-    found = {}  # (labels, is it a verb) -> word class; glede is a noun and a verb, and gleder a form of both.
-    for entry in body.split(LEXIN_ENTRY)[1:]:
+    found = {}  # (labels, is it a verb) -> (word class, position); glede is a noun and a verb, and gleder a form of both.
+    for start, following in _spans([m.start() for m in re.finditer(re.escape(LEXIN_ENTRY), body)], len(body)):
+        entry = body[start:following]
         labels = _lexin_labels(entry, key)
         if labels:
             name = _word_class(entry)
-            found.setdefault((tuple(labels), name == 'verb'), WORD_CLASSES.get(name, ''))
+            found.setdefault((tuple(labels), name == 'verb'), (WORD_CLASSES.get(name, ''), start))
     if not found:
         labels = _listed_labels(body, key)
         if labels:
-            found[tuple(labels), False] = ''
-    return [_sentence(word, base, labels, word_class if len(found) > 1 else '', verb)
-            for (labels, verb), word_class in found.items()]
+            found[tuple(labels), False] = ('', 0)
+    return {_sentence(word, base, labels, word_class if len(found) > 1 else '', verb): start
+            for (labels, verb), (word_class, start) in found.items()}
+
+
+def _spans(starts, end):
+    return list(zip(starts, starts[1:] + [end]))
 
 
 def _block(lines):
@@ -185,3 +191,51 @@ def describe_forms(content):
     for note, sentences in zip(notes, lines):
         everything += sentences or [_sentence(*note.groups(), [])]
     return _block(dict.fromkeys(everything)) + content
+
+
+# On cards: a line of the list goes to its entry, and an arrow there goes back. The places are found from the element
+# that was clicked, never by an id: a page can hold several cards. Links to #... do not work inside Anki. The focus is
+# given up, so the space bar still answers the card.
+LIST = re.compile(r'<div class="lexin-form-note described" dir="ltr">((?:<div>(?:(?!</div>).)*</div>)+)</div>', re.S)
+LINE = re.compile(r'<div>(.*?)</div>', re.S)
+JUMP = ("var e=this.closest('.lexin-form-note');do e=e.nextElementSibling;"
+        "while(e?e.getAttribute('data-form')!=='%d':false);if(e)e.scrollIntoView();this.blur()")
+BACK = ("var e=this.closest('.form-target');do e=e.previousElementSibling;"
+        "while(e?!e.classList.contains('described'):false);if(e)e.scrollIntoView();this.blur()")
+
+
+def link_forms(content):
+    """describe_forms' content with every line of its list a button that goes to the entry it is about. A list of one
+    line stays as it is: its entry is right below it."""
+    found = LIST.search(content or '')
+    lines = LINE.findall(found.group(1)) if found else []
+    if len(lines) < 2:
+        return content
+    after = content[found.end():]
+    notes = list(NOTE.finditer(after))
+    places = {}  # Line -> position in after.
+    if notes:
+        for note, (start, end) in zip(notes, _spans([n.start() for n in notes], len(after))):
+            word, base = note.groups()
+            body = after[note.end():end]
+            first = body.find(LEXIN_ENTRY)
+            for sentence, position in (_note_lines(word, base, body) or {_sentence(word, base, []): 0}).items():
+                # The note above the first entry belongs to it.
+                places[sentence] = start if position <= max(first, 0) else note.end() + position
+    else:  # One base word: describe_forms wrote the list in place of its note.
+        word, base = (re.search(rf'<{tag}>(.*?)</{tag}>', lines[0], re.S) for tag in ('strong', 'b'))
+        if word and base:
+            places = _note_lines(word.group(1), base.group(1), after)
+    positions = [places.get(f'<div>{line}</div>', 0) for line in lines]  # The word's own entries come first.
+    numbers = {position: number for number, position in enumerate(sorted(set(positions)), 1)}
+    if len(numbers) < 2:
+        return content
+    linked = ''.join(f'<div><button type="button" class="form-jump" onclick="{JUMP % numbers[position]}">{line}</button></div>'
+                     for line, position in zip(lines, positions))
+    out, last = [content[:found.start()], '<div class="lexin-form-note described" dir="ltr">', linked, '</div>'], 0
+    for position, number in numbers.items():
+        arrow = (f'<button type="button" class="form-back" aria-label="Back to the list" onclick="{BACK}">↑</button>'
+                 if position else '')  # The first entry is right below the list.
+        out += [after[last:position], f'<div class="form-target" data-form="{number}">{arrow}</div>']
+        last = position
+    return ''.join(out) + after[last:]

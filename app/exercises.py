@@ -176,11 +176,11 @@ def validate_cards(data):
     if not isinstance(cards, dict) or set(cards) - set(KINDS):
         raise ConfigError('cards supports ' + ', '.join(KINDS))
     for kind, settings in cards.items():
-        allowed = {'title', 'instruction', 'audio', 'tag'} | ({'show_markers'} if kind == 'normal' else set())
+        allowed = {'title', 'instruction', 'audio', 'tag'} | ({'show_markers', 'form_links'} if kind == 'normal' else set())
         if not isinstance(settings, dict) or set(settings) - allowed:
             raise ConfigError(f'Invalid cards.{kind} setting')
         for key, value in settings.items():
-            if key in ('audio', 'show_markers'):
+            if key in ('audio', 'show_markers', 'form_links'):
                 if type(value) is not bool:
                     raise ConfigError(f'cards.{kind}.{key} must be true or false')
             elif not isinstance(value, str) or (key not in ('instruction', 'title') and not value.strip()):
@@ -450,13 +450,13 @@ def render_exercise(row, config, parts=None):
     back += '<div class="exercise-audio">' + row.get('Sound', '') + '</div></div>'
     row['BackField'] = meaning_html(row, config) + back
     if kind == 'reverse':  # The word and its recording first, then its dictionary card as on a normal card's back.
-        from app.anki_exporter import display_sources
+        from app.anki_exporter import card_content, display_sources
         if parts:  # All the words on top, each with its recording; then their dictionary cards, word by word.
             back = '<div class="gt-container exercise-container">' + ''.join(
                 f'<div class="exercise-answer" dir="{direction(alang)}" lang="{alang}">{html.escape(part["Answer"])}</div>'
                 f'<div class="exercise-audio">{part.get("Sound", "")}</div>' for part in parts) + '</div>'
         row['BackField'] = back + meaning_html(row, config) + ''.join(
-            str(part.get(name, '') or '') for part in parts or [row] for name in display_sources(config))
+            card_content(part, name, config) for part in parts or [row] for name in display_sources(config))
     row['Identity'] = identity(row, config)
     row['AnswerDirection'] = direction(alang)
     return row

@@ -223,7 +223,8 @@ class DictionaryCache:
 
     def connect(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=10)
+        # A big database can be busy for many seconds (parallel workers, the search indexer, the overview).
+        db = sqlite3.connect(self.path, timeout=60)
         try:
             db.execute('PRAGMA foreign_keys = ON')
             db.executescript('''
@@ -352,14 +353,33 @@ class DictionaryCache:
             if dates:
                 info['oldest'] = min(s['oldest'] for s in dates)
                 info['newest'] = max(s['newest'] for s in dates)
-            for kind, files, size in db.execute(
-                    'SELECT kind, COUNT(*), SUM(LENGTH(data)) FROM (SELECT DISTINCT m.kind, a.digest, a.data '
-                    'FROM result_media m JOIN assets a USING(digest)) GROUP BY kind ORDER BY kind'):
-                info['media'].append({'kind': kind, 'files': files, 'bytes': size or 0})
-            info['media_bytes'] = db.execute('SELECT COALESCE(SUM(LENGTH(data)), 0) FROM assets').fetchone()[0]
+            # In short reads: while one runs nothing can be saved, and a database can hold 100,000 recordings.
+            sizes = dict(self._in_parts(db, 'assets', 'digest, LENGTH(data)'))
+            kinds = {}
+            for kind, digest in self._in_parts(db, 'result_media', 'kind, digest'):
+                kinds.setdefault(kind, set()).add(digest)
+            for kind in sorted(kinds):
+                found = [sizes[digest] for digest in kinds[kind] if digest in sizes]
+                info['media'].append({'kind': kind, 'files': len(found), 'bytes': sum(found)})
+            info['media_bytes'] = sum(sizes.values())
         finally:
             db.close()
         return info
+
+    READ_ROWS = 2000
+
+    @classmethod
+    def _in_parts(cls, db, table, columns):
+        """Every row of a big table, read a part at a time so that others can save in between."""
+        last = 0
+        while True:
+            rows = db.execute(f'SELECT rowid, {columns} FROM {table} WHERE rowid > ? ORDER BY rowid LIMIT ?',
+                              (last, cls.READ_ROWS)).fetchall()
+            if not rows:
+                return
+            last = rows[-1][0]
+            for row in rows:
+                yield row[1:]
 
     @staticmethod
     def _filter(query='', source=None, status=None):
@@ -1045,6 +1065,79 @@ class DictionaryCache:
         finally:
             db.close()
         return [words[key] for key in sorted(words)]
+
+    def lexin_forms(self, languages=('bokmal',), only_missing=True, words=None):
+        """Forms of saved Lexin inflection tables without Lexin's own recording: {headword key: {'word',
+        'forms': {language: forms}}}. only_missing: just those with no recording at all, not Google's.
+        words: only entries that are, or have in their table, one of these words."""
+        from app.lexin_scraper import table_forms
+        found = {}
+        if not self.path.is_file():
+            return found
+        db = self.connect()
+        try:
+            query = "SELECT id, headword, headword_key, variant, html FROM entries WHERE source = 'lexin'"
+            if words is not None:
+                ids = {i for word in words for i, in
+                       db.execute('SELECT entry_id FROM entry_forms WHERE form = ?', (normalize_headword(word),))}
+            for entry, headword, key, variant, blob in db.execute(query + ' ORDER BY saved_at, id'):
+                language = variant.partition('-')[0]
+                if language not in languages or not key or (words is not None and entry not in ids):
+                    continue
+                for form, filename in table_forms(unpack(blob)):
+                    if not filename or (not only_missing and not filename.startswith('lexin_table_')):
+                        item = found.setdefault(key, {'word': headword.strip(), 'forms': {}})
+                        item['forms'].setdefault(language, set()).add(form)
+        finally:
+            db.close()
+        return found
+
+    def set_form_sounds(self, headword_key, language, sounds, folder):
+        """Put recordings (form -> file name in folder) in the saved tables of a headword, in every Lexin
+        translation. The entry keeps its ID, so results and cards that show it need no change. A Google
+        recording that is replaced stays in the database (sound_files). Returns the number of cells changed."""
+        from app.lexin_scraper import with_form_sounds
+        changed = 0
+        db = self.connect()
+        try:
+            with db:
+                query = "SELECT id, variant, html FROM entries WHERE source = 'lexin' AND headword_key = ?"
+                # By the form index, which holds nearly every headword too: entries has no index on its own.
+                rows = db.execute(query + ' AND id IN (SELECT entry_id FROM entry_forms WHERE form = ?)',
+                                  (headword_key, headword_key)).fetchall()
+                for entry, variant, blob in rows or db.execute(query, (headword_key,)).fetchall():
+                    if variant.partition('-')[0] != language:
+                        continue
+                    html, added, dropped, cells = with_form_sounds(unpack(blob), sounds)
+                    if not added:
+                        continue
+                    changed += cells
+                    db.execute('UPDATE entries SET html = ? WHERE id = ?', (pack(html), entry))
+                    keys = [key for key, in db.execute('SELECT key FROM result_entries WHERE entry_id = ?', (entry,))]
+                    for name in added:
+                        data = (Path(folder) / name).read_bytes()
+                        digest = hashlib.sha256(data).hexdigest()
+                        db.execute('INSERT INTO assets VALUES(?,?) ON CONFLICT(digest) DO NOTHING', (digest, data))
+                        db.execute("INSERT OR REPLACE INTO entry_media VALUES(?,?,'audio',?)", (entry, name, digest))
+                        db.executemany("INSERT OR REPLACE INTO result_media VALUES(?,?,'audio',?)",
+                                       [(key, name, digest) for key in keys])
+                    for name in dropped:
+                        if name in html:
+                            continue
+                        # Kept under its name before its last link goes, so it can always be taken back.
+                        db.execute('INSERT OR IGNORE INTO sound_files(filename, digest) '
+                                   'SELECT filename, digest FROM entry_media WHERE entry_id = ? AND filename = ?',
+                                   (entry, name))
+                        db.execute('DELETE FROM entry_media WHERE entry_id = ? AND filename = ?', (entry, name))
+                        for key in keys:  # Unless the word's own recording or another entry of the result plays it.
+                            content, sound = db.execute('SELECT content, sound FROM results WHERE key = ?',
+                                                        (key,)).fetchone()
+                            if name not in sound and name not in (self._expand(db, content) or name):
+                                db.execute("DELETE FROM result_media WHERE key = ? AND filename = ? "
+                                           "AND kind = 'audio'", (key, name))
+        finally:
+            db.close()
+        return changed
 
     def form_index(self):
         """[inflected form, base word, variant] for every indexed form that is not the base word itself."""

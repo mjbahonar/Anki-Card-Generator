@@ -142,19 +142,10 @@ def render_lexin_entry(entry_html, variant='bokmal', table_sounds=None, translat
         if node.get('lang') in RTL_LANGUAGES:
             node['dir'] = 'rtl'  # Persian and other right-to-left translations.
     for span in soup.select('.ordbank-table.desktop td > div > span'):
-        form = normalize_headword(span.get_text(' ', strip=True))
+        form = form_key(span.get_text())
         filename = (table_sounds or {}).get(form)
         if filename:
-            audio = soup.new_tag('audio', preload='none', src=filename)
-            audio['class'] = ['lexin-form-audio']
-            audio['aria-label'] = 'Pronunciation: ' + span.get_text(' ', strip=True)
-            span.insert_after(audio)
-            button = soup.new_tag('button', type='button')
-            button['class'] = ['lexin-form-play']
-            button['aria-label'] = audio['aria-label']
-            button['onclick'] = 'var a=this.nextElementSibling;a.currentTime=0;a.play().catch(function(){});'
-            button.string = '▶'
-            audio.insert_before(button)
+            span.insert_after(BeautifulSoup(form_player(span.get_text(' ', strip=True), filename), 'html.parser'))
     title = 'Nynorsk' if variant == 'nynorsk' else 'Bokmål'
     target = LEXIN_TRANSLATIONS.get(translation, (str(translation).title(),))[0]
     return (f'<div class="gt-container lexin-container"><div class="gt-title">Lexin · {title}–{target}</div>'
@@ -196,6 +187,124 @@ def save_lexin_audio(response, word, audio_directory=None, copy_to=None, languag
     return f'[sound:{filename}]'
 
 
+# Lexin's player takes a click during playback as "stop", so the next form's click asked for no recording.
+# Muted and at 16 times the speed, a recording is over before the next click.
+QUICK_PLAYBACK = ('const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () '
+                  '{ this.muted = true; this.playbackRate = 16; return play.apply(this, arguments); };')
+TABLE_BUTTONS = '.ordbank-table.desktop td .tts-btn'
+
+
+def click_for_recording(button, page, wait):
+    """Click one play button and return the response with its MP3."""
+    with page.expect_response(lambda response: '.mp3' in response.url.lower() and 'leseweb.dk/' in response.url,
+                              timeout=wait) as pending:
+        button.click(timeout=wait)
+    return pending.value
+
+
+def fetch_form_audio(word, wanted, page, audio_directory, variant='bokmal', timeout_seconds=20, on_media=None):
+    """Lexin's own recordings of a word's inflected forms (--fetch-lexin-audio); no text is saved.
+
+    wanted: the normalized forms. Returns ({form: file name}, forms Lexin has a button for but did not give).
+    A form with no button on the page is in neither. A page that does not open raises."""
+    language = 'nn' if variant == 'nynorsk' else 'no'
+    timeout = timeout_seconds * 1000
+    page.add_init_script(QUICK_PLAYBACK)
+    page.goto(f'https://lexin.oslomet.no/#/findwords/message.{variant}-english?q=' + quote(str(word), safe=''),
+              wait_until='domcontentloaded', timeout=timeout)
+    results = page.locator('.search-table dd[data-type="LEM"]')
+    no_results = page.locator('div.text-danger', has_text='Ingen treff')
+    results.or_(no_results).first.wait_for(timeout=timeout)
+    page.locator('ul.search-table details').evaluate_all('(nodes) => nodes.forEach(node => node.open = true)')
+    buttons = page.locator('ul.search-table ' + TABLE_BUTTONS)
+    texts = buttons.evaluate_all("(nodes) => nodes.map(n => (n.parentElement.querySelector('span') || n).innerText)")
+    sounds, failed = {}, []
+    for index, text in enumerate(texts):
+        form = ' '.join(text.split())
+        key = form_key(form)
+        if key not in wanted or key in sounds or key in failed:
+            continue
+        for attempt in range(2):  # A click that only stopped the player is followed by one that plays.
+            try:
+                response = click_for_recording(buttons.nth(index), page, min(4000, timeout))
+                tag = save_lexin_audio(response, form, audio_directory, '', language, 'lexin_table')
+            except Exception:
+                continue
+            sounds[key] = tag[7:-1]
+            if on_media:
+                on_media(Path(audio_directory) / sounds[key])
+            break
+        else:
+            failed.append(key)
+            page.wait_for_timeout(1500)  # A late answer must not be taken for the next form's.
+            if len(failed) >= 3 and not sounds:
+                raise RuntimeError('Lexin gives no recordings now')
+    return sounds, failed
+
+
+FORM_CELL = re.compile(r'(<td\b[^>]*>)(.*?)(</td>)', re.S)
+FORM_PLAYER = re.compile(r'<button\b[^>]*\blexin-form-play\b.*?</button>\s*<audio\b[^>]*\bsrc="([^"]+)"[^>]*></audio>', re.S)
+
+
+def form_key(text):
+    """A table form as it is compared: "les!" also when its "!" has its own tag (<span>les<em>!</em></span>)."""
+    return normalize_headword(' '.join(text.split()))
+
+
+def cell_form(cell):
+    """(form, its recording's file name or '') of one table cell; ('', '') for a cell without a form."""
+    if '<span' not in cell or '</div>' not in cell:
+        return '', ''
+    player = FORM_PLAYER.search(cell)
+    text = FORM_PLAYER.sub('', cell)
+    form = form_key(html.unescape(re.sub(r'<!--.*?-->|<[^>]+>', '', text, flags=re.S)))
+    if not any(letter.isalpha() for letter in form):
+        return '', ''
+    return form, player.group(1) if player else ''
+
+
+def table_forms(markup):
+    """(form, its recording's file name or '') for every cell of a saved entry's inflection table. Read
+    without parsing the page: a whole database is searched this way."""
+    for match in FORM_CELL.finditer(markup):
+        form, name = cell_form(match.group(2))
+        if form:
+            yield form, name
+
+
+def form_player(label, filename):
+    """The play button and recording of one form."""
+    label = html.escape('Pronunciation: ' + label)
+    return (f'<button aria-label="{label}" class="lexin-form-play" onclick="var a=this.nextElementSibling;'
+            'a.currentTime=0;a.play().catch(function(){});" type="button">▶</button>'
+            f'<audio aria-label="{label}" class="lexin-form-audio" preload="none" src="{html.escape(filename)}"></audio>')
+
+
+def with_form_sounds(markup, sounds):
+    """A saved entry with these recordings (form -> file name) in its table; the rest stays as it is.
+    Returns (entry, names added, names replaced, cells changed)."""
+    added, replaced, changed = set(), set(), 0
+
+    def cell(match):
+        nonlocal changed
+        content = match.group(2)
+        form, old = cell_form(content)
+        name = sounds.get(form)
+        if not name or name == old:
+            return match.group(0)
+        added.add(name)
+        changed += 1
+        player = form_player(form, name)
+        if old:
+            replaced.add(old)
+            content = FORM_PLAYER.sub(lambda _: player, content, count=1)
+        else:
+            end = content.rindex('</div>')
+            content = content[:end] + player + content[end:]
+        return match.group(1) + content + match.group(3)
+    return FORM_CELL.sub(cell, markup), added, replaced, changed
+
+
 def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_error=None,
                          on_media=None, cache=True, fallback=None, cached_fallback=None, native_state=None,
                          fetch=True):
@@ -205,11 +314,11 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
     speech_off = False  # Google refused this connection (429): no more forms of this word are asked.
     native_state = native_state if native_state is not None else {'unavailable': False}
     entry.locator('details').evaluate_all('(nodes) => nodes.forEach(node => node.open = true)')
-    buttons = entry.locator('.ordbank-table.desktop td .tts-btn')
+    buttons = entry.locator(TABLE_BUTTONS)
     for index in range(buttons.count()):
         button = buttons.nth(index)
         form = button.locator('xpath=..').locator('span').first.inner_text().strip()
-        key = normalize_headword(form)
+        key = form_key(form)
         if not key or key in sounds:
             continue
         directory = Path(audio_directory) if audio_directory else Path(__file__).resolve().parents[1] / 'Audio'
@@ -237,10 +346,8 @@ def download_table_audio(entry, page, audio_directory, language, timeout_ms, on_
                     # Once this word's table service fails, avoid repeating a timeout
                     # for every remaining form. Original cached files still take priority.
                     wait = min(1500 if fallback else 3000, timeout_ms())
-                    with page.expect_response(lambda response: '.mp3' in response.url.lower() and 'leseweb.dk/' in response.url,
-                                              timeout=wait) as pending:
-                        button.click(timeout=wait)
-                    save_lexin_audio(pending.value, form, directory, '', language, 'lexin_table')
+                    save_lexin_audio(click_for_recording(button, page, wait), form, directory, '', language,
+                                     'lexin_table')
                 except Exception:
                     native_state['unavailable'] = True
                     raise
@@ -301,6 +408,7 @@ def scrape_and_process_lexin(word, word_number, page, *, download_audio=True,
     contents, seen_entries = [], set()
     sound_tag = ''
     try:
+        page.add_init_script(QUICK_PLAYBACK)
         page.goto(f'https://lexin.oslomet.no/#/findwords/message.{variant}-{translation}?q=' + quote(str(word), safe=''),
                   wait_until='domcontentloaded', timeout=timeout_ms())
         results = page.locator('.search-table ' + lemma_selector)

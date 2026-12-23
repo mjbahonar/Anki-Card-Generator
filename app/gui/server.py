@@ -41,7 +41,7 @@ FETCH_STATUS = re.compile(r'^(?:OK|EMPTY|FAIL)\s+(.*?)(?: \| .*)?$')  # --fetch-
 MAX_LINES = 20000
 
 
-PARALLEL_JOBS = ('run', 'fetch_lexin')  # Jobs whose parallel lookups can change while they run.
+PARALLEL_JOBS = ('run', 'fetch_lexin', 'fetch_lexin_audio')  # Jobs whose parallel lookups can change while they run.
 WORKER_SETTINGS = (['runtime', 'parallel_lookups'], ['runtime', 'worker_proxies'])
 
 
@@ -108,7 +108,7 @@ class Job:
             line = line.rstrip('\r\n')
             match = PROGRESS.match(line.strip())
             if match:
-                status = FETCH_STATUS.match(match[3]) if self.kind == 'fetch_lexin' else None
+                status = FETCH_STATUS.match(match[3]) if self.kind.startswith('fetch_lexin') else None
                 self.progress = {'current': int(match[1]), 'total': int(match[2]),
                                  'word': status[1] if status else match[3]}
             self.add_line(line)
@@ -751,6 +751,10 @@ def make_handler(app, port_holder):
                         if body.get('translation') not in ('persian', 'ukrainian'):
                             raise ValueError('Unknown Lexin language')
                         extra = ['--fetch-lexin', body['translation']]
+                    elif kind == 'fetch_lexin_audio':
+                        if body.get('which') not in ('missing', 'input', 'all'):
+                            raise ValueError('Unknown choice of forms')
+                        extra = ['--fetch-lexin-audio', body['which']]
                     elif kind == 'upgrade_cache':
                         extra = ['--upgrade-cache']
                     elif kind == 'clear_cache':
