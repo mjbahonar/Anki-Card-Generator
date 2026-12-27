@@ -27,25 +27,25 @@ def _source_title(config, name):
 
 def _audio(config, records):
     """(label, text) rows: the order headword recordings are tried in, and the voice of exercise cards."""
-    from app.exercises import LOOKUP_KINDS, card_languages, language_name, options
+    from app.exercises import WORD_AUDIO_KINDS, card_languages, language_name, options
     from app.sources import word_audio_priority
     audio, language = config.section('audio'), config.section('language')['source']
     if not audio['enabled']:
         return [('Word audio', 'off')]
     kinds = list(dict.fromkeys(record['Kind'] for record in records))
     rows = []
-    if any(kind in LOOKUP_KINDS for kind in kinds) or not kinds:
+    if any(kind in WORD_AUDIO_KINDS for kind in kinds) or not kinds:
         norwegian = language in ('no', 'nb', 'nn')
         usable = [name for name in word_audio_priority(config)
                   if name == 'google_tts' or (norwegian if name == 'lexin' else language == 'en')]
         order = ' → '.join(PROVIDERS.get(name, name) for name in usable) or 'none'
         if any(name in ('fastdic', 'oxford', 'cambridge') for name in usable):
             order += f' ({audio["english_accent"].upper()} accent)'
-        silent = [kind for kind in kinds if kind in LOOKUP_KINDS and not options(config, kind)['audio']]
+        silent = [kind for kind in kinds if kind in WORD_AUDIO_KINDS and not options(config, kind)['audio']]
         if silent:
-            order = 'off' if len(silent) == len([k for k in kinds if k in LOOKUP_KINDS]) else f'{order}; off for {", ".join(silent)}'
+            order = 'off' if len(silent) == len([k for k in kinds if k in WORD_AUDIO_KINDS]) else f'{order}; off for {", ".join(silent)}'
         rows.append(('Word audio', f'{language_name(config, language)}: {order}'))
-    spoken = [kind for kind in kinds if kind not in LOOKUP_KINDS]
+    spoken = [kind for kind in kinds if kind not in WORD_AUDIO_KINDS]
     if spoken:
         voiced = [kind for kind in spoken if options(config, kind)['audio']]
         languages = dict.fromkeys(language_name(config, card_languages(config, kind)[1]) for kind in voiced)
@@ -126,7 +126,9 @@ def summary_rows(config, records, database_only=False):
                      + f' (not for {language_name(config, language["source"])})'))
     rows += _audio(config, records)
     meaning = config.data.get('meaning', {})
-    rows.append(('My meanings', ('on, read as HTML' if meaning.get('html') else 'on') if meaning.get('enabled', True) else 'off'))
+    title = str(meaning.get('title', 'meaning')).strip()
+    rows.append(('My meanings', ('on, read as HTML' if meaning.get('html') else 'on')
+                 + ('' if title == 'meaning' else f' · title "{title}"' if title else ' · title none') if meaning.get('enabled', True) else 'off'))
 
     if database_only:
         rows.append(('Deck', 'none (database only)'))

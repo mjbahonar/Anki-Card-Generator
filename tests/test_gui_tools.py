@@ -68,8 +68,8 @@ class SettingsTests(Folder):
         result = tools.import_settings(self.config, other)
         data = tomllib.loads(self.config.read_text(encoding='utf-8'))
         self.assertEqual(data['output']['filename_prefix'], 'theirs')  # The rest comes from the file.
-        self.assertEqual(data['anki']['saved_decks'], {'Shared': 9, '504': 1504, '504 (2)': 504, 'Same': 11, 'Active': 777})
-        self.assertEqual(result['decks'], ['504 (2)', 'Same', 'Active'])
+        self.assertEqual(data['anki']['saved_decks'], {'504': 504, 'Shared': 9, 'Same': 11, 'Active': 777, '504 (2)': 1504})
+        self.assertEqual(result['decks'], ['504 (2)'])
         self.assertEqual(data['input']['file'], 'mine.xlsx')  # Theirs does not exist on this computer.
         self.assertEqual(data['runtime']['worker_proxies'], ['', 'socks5://127.0.0.1:1'])
         self.assertNotEqual(data['anki']['model_id'], 42)
@@ -78,6 +78,25 @@ class SettingsTests(Folder):
         again = tools.import_settings(self.config, self.config.read_text(encoding='utf-8'))
         self.assertEqual((again['decks'], again['kept'], again['ids']), ([], [], []))  # Nothing to merge twice.
 
+
+    def test_import_takes_the_deck_in_use_and_leaves_the_saved_decks_alone(self):
+        from app.gui import config_doc
+        text = self.config.read_text(encoding='utf-8')
+
+        def with_decks(name, deck, decks):
+            return config_doc.apply_changes(text, [{'path': ['anki', 'deck_name'], 'value': name}, {'path': ['anki', 'deck_id'], 'value': deck},
+                                                   {'path': ['anki', 'saved_decks'], 'decks': decks}])
+        ours = [['A', 1], ['B', 2], ['Added later', 3]]
+        for file, used, listed in (
+                (with_decks('B', 2, [['A', 1], ['B', 2]]), ('B', 2), dict(ours)),  # An older copy of these settings.
+                (with_decks('Old name', 2, [['Old name', 2]]), ('B', 2), dict(ours)),  # The same deck by another name.
+                (with_decks('A', 9, [['A', 9]]), ('A (2)', 9), {**dict(ours), 'A (2)': 9}),  # Another deck called A.
+                (with_decks('New', 7, [['Other', 8]]), ('New', 7), {**dict(ours), 'Other': 8, 'New': 7})):
+            self.config.write_text(with_decks('A', 1, ours), encoding='utf-8')
+            tools.import_settings(self.config, file)
+            anki = tomllib.loads(self.config.read_text(encoding='utf-8'))['anki']
+            self.assertEqual((anki['deck_name'], anki['deck_id']), used)
+            self.assertEqual(list(anki['saved_decks'].items()), list(listed.items()))
 
     def test_import_of_an_older_file_keeps_the_telegram_settings(self):
         import re

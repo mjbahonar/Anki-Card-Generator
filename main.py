@@ -18,7 +18,7 @@ from app.sources import SOURCE_SPECS, SourceContext, dictionary_content, select_
 from app.parallel import connection_error, word_pause
 from app.console_report import NO_ENTRY, ConsoleReport, audio_line, concise, line, note, source_label
 from app.exercises import (LOOKUP_KINDS, complete_gap, direction, exercise_audio, joined_rows, language_settings, lookup_records,
-                           lookup_word, options, read_records, render_exercise)
+                           lookup_word, options, read_records, render_exercise, split_answers)
 from app.anki_exporter import write_import_csv
 from app import __version__ as VERSION
 
@@ -225,6 +225,33 @@ def front_word(word, config):
     return split_lookup(word, config.section('language')['source'])[0]
 
 
+def direct_answers(row, number, context, config):
+    """Fill a direct card's answers, from its Answer cell or else the saved Lexin words, and their recordings. False
+    when there is no answer, so no card."""
+    from app.answers import saved_answers
+    from app.lexin_scraper import split_lookup
+    if not row['Answer']:
+        try:
+            row['Answer'] = '; '.join(saved_answers(config, row['Words']))
+        except ValueError as exc:
+            context.issue(row['Words'], 'direct', exc)
+            line('✗', 'Left out', str(exc))
+            return False
+        line('✓', 'Answers', row['Answer'] + ' · from the saved Lexin words')
+    row['Sounds'] = []
+    for answer in split_answers(row['Answer']):
+        sound = ''
+        if config.section('audio')['enabled'] and options(config, 'direct')['audio']:
+            try:
+                with context.source_budget():
+                    sound = select_audio(split_lookup(answer, config.section('language')['source'])[0], number, context, spoken=answer)
+            except Exception as exc:
+                context.issue(answer, 'audio', exc)
+        row['Sounds'].append(sound)
+    row['Sound'] = ' '.join(filter(None, row['Sounds']))
+    return True
+
+
 def output_stem(config, now=None):
     """Input workbook name first, then the prefix and timestamp."""
     import re
@@ -328,12 +355,14 @@ def run(config, context_factory=SourceContext, database_only=False):
                 fresh = fresh or getattr(helper, 'audio_downloads', 0) != downloads
             return fresh
         prefetcher = Prefetcher(config, normal, prefetch, context_factory, workers)
+    completed = 0  # Records the run is through with, in their order.
     retry_later = []  # (row, source, word, number, report entry): a dictionary failed (HTTP 429, connection ...).
     try:
         with keep_awake, StopRequest() as stop:
             context.skip_check = stop.check_skip
             context.stop_check = stop.check  # Also during a wait after HTTP 429.
             for number, record in enumerate(records, 1):
+                completed = number - 1
                 stop.check()
                 stop.skip_done()  # A Skip that came after the previous word finished has nothing left to skip.
                 word = lookup_word(record)  # For a reverse card the word in Answer; its front asks the meaning.
@@ -355,8 +384,13 @@ def run(config, context_factory=SourceContext, database_only=False):
                         continue
                     if row['Kind'] not in LOOKUP_KINDS:
                         previous = len(context.errors)
+                        downloads = getattr(context, 'audio_downloads', 0)
                         row['Sound'] = ''
-                        if config.section('audio')['enabled'] and options(config, row['Kind'])['audio']:
+                        if row['Kind'] == 'direct':
+                            if not direct_answers(row, number, context, config):
+                                report.skip('No answer found; left out')
+                                continue
+                        elif config.section('audio')['enabled'] and options(config, row['Kind'])['audio']:
                             text = word if row['Kind'] == 'listen' else row['Answer']
                             if row['Kind'] == 'gap':
                                 text = complete_gap(word, row['Answer'])
@@ -380,8 +414,8 @@ def run(config, context_factory=SourceContext, database_only=False):
                         if every and number % every == 0 and not database_only:
                             _, failed = export_outputs(rows, config, stem + '_recovery', context, recovery=True)
                             recovery_failures.extend(failed)
-                        if number < len(words):
-                            time.sleep(word_pause(config))
+                        if number < len(words) and (row['Kind'] != 'direct' or getattr(context, 'audio_downloads', 0) != downloads):
+                            time.sleep(word_pause(config))  # Not after a direct card that only used saved recordings.
                         continue
                     rows.append(row)
                     worker_one = f'worker 1 ({shown_proxy(context.proxy)})'
@@ -494,6 +528,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                     continue
                 if number < len(words) and fresh:  # Only after asking a site; saved results need no pause.
                     time.sleep(word_pause(config))
+            completed = len(records)
             retry_refused(retry_later, config, context, report, stop)
     except KeyboardInterrupt:
         interrupted = True
@@ -528,6 +563,8 @@ def run(config, context_factory=SourceContext, database_only=False):
         return 2 if interrupted else 1
     paths, failures = (([], []) if database_only else
                        export_outputs(rows, config, stem + ('_partial' if interrupted or fatal else ''), context))
+    if paths and not database_only:
+        mark_last_row(config, records, completed, {number for _, _, _, number, _ in retry_later}, interrupted or fatal)
     failures.extend(recovery_failures)
     if context.errors:
         error_path = config.resolve(config.section('output')['directory']) / f'{stem}_errors.json'
@@ -547,6 +584,30 @@ def run(config, context_factory=SourceContext, database_only=False):
             print(f'  FAIL export report: {concise(exc)}', flush=True)
     report.finish(rows, context.errors, paths, failures, partial=interrupted or fatal)
     return 2 if interrupted else (1 if failures or fatal else 0)
+
+
+def mark_last_row(config, records, completed, failing, partial):
+    """Remember the last row this run made a card of (app.input_progress; coloured in the workbook with
+    input.mark_last_row), so the next run can start below it. A stopped run in random order has no last row, and the
+    words it stopped at because their dictionary failed do not count. Never makes the run fail: the deck is saved."""
+    if partial:
+        if config.section('input').get('order', 'excel') == 'random':
+            print('  A run in random order was stopped, so there is no last row to continue from.', flush=True)
+            return
+        while completed in failing:
+            completed -= 1
+    if not completed:
+        return
+    from app.input_progress import remember
+    # A direct card may also have answers from a row further down; a stopped run did not do the rows in between.
+    row, word = max((item['LastRow'] if 'LastRow' in item and not partial else (item['InputRow'], item['Words'])
+                     for item in records[:completed]), key=lambda place: place[0])
+    try:
+        text = remember(config, row, word)
+    except Exception as exc:
+        text = f'WARN  The last row done ({row}) could not be remembered: {concise(exc)}'
+    encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
+    print(text.encode(encoding, 'replace').decode(encoding), flush=True)
 
 
 def upgrade_cache(config_path):

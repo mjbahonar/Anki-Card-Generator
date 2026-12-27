@@ -33,7 +33,7 @@
 .kind-sentence, .kind-sentence * { --tone: var(--k-red); --tint: var(--k-red-bg); --edge: var(--k-red-edge); }
 .kind-gap, .kind-gap * { --tone: var(--k-teal); --tint: var(--k-teal-bg); --edge: var(--k-teal-edge); }
 .kind-listen, .kind-listen * { --tone: var(--k-blue); --tint: var(--k-blue-bg); --edge: var(--k-blue-edge); }
-.kind-reverse, .kind-reverse * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
+.kind-reverse, .kind-reverse *, .kind-direct, .kind-direct * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
 
 .card, body { background: var(--k-bg) !important; color: var(--k-ink); font-family: var(--k-sans); padding: 14px; -webkit-text-size-adjust: 100%; }
 hr#answer, .preview-card > hr { border: 0; height: 0; margin: 14px 0 0; }

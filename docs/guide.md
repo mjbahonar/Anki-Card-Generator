@@ -36,6 +36,10 @@ A `.txt` file with one word per line also works (`input.file = "words.txt"`), fo
 
 To use part of the list, set `input.max_words` (`3` for a small trial, `0` for all) or `input.first_row` and `input.last_row`.
 
+**File info**, next to the file on the Input page, shows how many words the file has, its first and last word, how far it is already done, and rows with a problem.
+
+To add words to the same file over time, write the new ones below the old ones, press **Continue after the last word done** (Input page) and run; only the new words are made. Every run that makes a deck is remembered, for workbooks and text files. With `input.mark_last_row` on, that row also turns green in the workbook; if the workbook is open in Excel then, it is coloured the next time you press the button.
+
 ## Choose languages and dictionaries
 
 Set `language.source` to the language of your words, then turn on dictionaries for that language. Changing the language does not turn dictionaries on.
@@ -96,9 +100,11 @@ To update a deck, change the list, run again and import the new file. Keep the d
 | `gap` | Jeg bor i [...]. | Oslo | Filling in the blank |
 | `listen` | Jeg liker å lese bøker. | I like reading books. (optional) | Listening, then seeing the text |
 | `reverse` | to read | lese | Recalling the word; the back is its dictionary card |
+| `direct` | know | å vite; å kjenne (optional) | Recalling the words; the back has only them |
 
 - For several blanks in one `gap` card, write one answer per line in the cell (Alt+Enter in Excel).
 - For several words on one `reverse` card, put `;` between them: *fast* → `rask; fort`.
+- A `direct` card works without an answer too: leave `Answer` empty and the program takes the words from the Lexin words you have saved (*know* → *å vite, å kjenne, å kunne*). The log shows what it chose; write `Answer` yourself when you want other words.
 - Set the exercise languages in `[practice]`.
 
 More rules: [exercise cards](../TECHNICAL.md#exercise-cards).

@@ -34,3 +34,5 @@ __pycache__/
 /Configs/
 /Lexin word list/
 /GUI.bat
+# The shortcut "Add to Start menu.bat" makes: it holds the folders of this computer
+/Anki Card Generator.lnk

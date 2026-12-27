@@ -12,7 +12,7 @@ import openpyxl
 import main
 from app.app_config import Config, ConfigError, load_config
 from app.anki_exporter import exercise_model_id, note_guid
-from app.exercises import joined_rows, lookup_records, KINDS, card_languages, read_records, render_exercise
+from app.exercises import meaning_html, joined_rows, lookup_records, KINDS, card_languages, read_records, render_exercise
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +22,9 @@ class InputCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir=ROOT / 'Output')
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
+        store = patch('app.input_progress._store', return_value=self.folder / 'marks' / 'input_marks.json')  # Not the user's own.
+        store.start()
+        self.addCleanup(store.stop)
         data = tomllib.loads((ROOT / 'config.toml').read_text(encoding='utf-8'))
         data['language']['source'] = 'no'
         data['practice'].update(question_language='en', answer_language='nb')
@@ -172,6 +175,30 @@ class ReverseTests(InputCase):
         self.assertEqual(order, sorted(order))
         self.assertEqual(back.count('own note'), 1)
 
+    def test_a_tap_on_one_of_several_words_goes_to_its_cards(self):
+        def back(answers):
+            self.sheet([['fast', 'reverse', '', answers]])
+            rows = [{**r, 'lexin': f'<div class="gt-container">card of {r["Answer"]}</div>'} for r in lookup_records(read_records(self.config)[0])]
+            card, = joined_rows([render_exercise(row, self.config) for row in rows], self.config)
+            return card['BackField']
+        several = back('rask; fort')
+        for number, word in ((1, 'rask'), (2, 'fort')):
+            self.assertRegex(several, rf"class=\"form-jump\" onclick=\"[^\"]*data-word'\)!=='{number}'[^\"]*\">{word}</button>")
+            self.assertLess(several.index(f'data-word="{number}"'), several.index(f'card of {word}'))
+        self.assertNotIn('form-jump', back('rask'))
+        self.assertNotIn('↑', several)  # Phones show a box for it.
+        self.data['cards']['normal']['form_links'] = False
+        self.assertNotIn('form-jump', back('rask; fort'))
+
+    def test_the_heading_of_the_personal_meaning_is_a_setting(self):
+        row = {'Meaning': 'x', 'Words': 'bok'}
+        self.assertIn('<div class="gt-title">meaning</div>', meaning_html(row, self.config))
+        self.data.setdefault('meaning', {})['title'] = 'فارسی <1>'
+        self.assertIn('<div class="gt-title" dir="auto">فارسی &lt;1&gt;</div>', meaning_html(row, self.config))
+        self.data['meaning']['title'] = ' '
+        self.assertNotIn('gt-title', meaning_html(row, self.config))
+        self.assertNotIn('gt-separator', meaning_html(row, self.config))
+
     def test_a_word_added_later_updates_the_same_card(self):
         guids = []
         for answer in ('rask', 'rask; fort', 'fort'):
@@ -203,8 +230,8 @@ class ReverseTests(InputCase):
 
     def test_earlier_model_ids_are_unchanged(self):
         base = self.data['practice'].get('model_id_base', 1559328500)
-        self.assertEqual([exercise_model_id(k, self.config) - base for k in KINDS[1:]], [0, 1, 2, 3, 4])
-        self.assertEqual(KINDS[1:], ('type', 'sentence', 'gap', 'listen', 'reverse'))
+        self.assertEqual([exercise_model_id(k, self.config) - base for k in KINDS[1:]], [0, 1, 2, 3, 4, 5])
+        self.assertEqual(KINDS[1:], ('type', 'sentence', 'gap', 'listen', 'reverse', 'direct'))
 
 
 class OlderSettingsTests(unittest.TestCase):
@@ -212,7 +239,7 @@ class OlderSettingsTests(unittest.TestCase):
         import re
         from app.gui import config_doc
         text = (ROOT / 'config.toml').read_text(encoding='utf-8')
-        older = re.sub(r'(?s)\[cards\.reverse\].*?\n\n', '', text)
+        older = re.sub(r'(?s)\[cards\.(reverse|direct)\].*?\n\n', '', text)
         self.assertNotIn('cards.reverse', older)
         path = Path(tempfile.mkdtemp()) / 'config.toml'
         path.write_text(older, encoding='utf-8')
@@ -220,7 +247,8 @@ class OlderSettingsTests(unittest.TestCase):
         self.assertIn(['cards', 'reverse'], groups)
         saved = config_doc.apply_changes(older, [{'path': ['cards', 'reverse', 'title'], 'value': 'Back to front'}])
         self.assertEqual(tomllib.loads(saved)['cards']['reverse']['title'], 'Back to front')
-        self.assertIn('audio = true                   # Pronunciation on the back only\n\n# ====', saved)
+        self.assertIn('audio = true                   # Pronunciation on the back only\n\n[cards.direct]', saved)
+        self.assertIn('on the back only\n\n# ====', saved)
 
 
 if __name__ == '__main__':

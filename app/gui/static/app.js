@@ -307,9 +307,36 @@ function renderField(field) {
   const help = t('help.' + key, {}, field.help);
   const row = el('div', { class: 'field', 'data-key': key },
     el('div', { class: 'field-label' }, el('label', { for: id, text: fieldLabel(field) }), el('span', { class: 'key', text: key })),
-    el('div', { class: 'field-control' }, control(field, id)),
+    el('div', { class: 'field-control' }, control(field, id), key === 'input.first_row' ? continueButton() : null),
     help ? el('div', { class: 'field-help', text: help }) : null);
   return row;
+}
+
+// First row = the one below the last row a run did (app/input_progress.py).
+function continueButton() {
+  const status = el('span', { class: 'hint', 'aria-live': 'polite' });
+  const button = el('button', { type: 'button', class: 'btn small', text: t('mark.continue'), title: t('mark.continue_help'), onclick: async () => {
+    button.disabled = true;
+    const value = (key) => state.values.get('input.' + key);
+    try {
+      const mark = await api('POST', '/api/input/mark', { ...inputForm(), last_row: value('last_row') });
+      if (!mark.row) status.textContent = t('mark.none');
+      else if (!mark.after) status.textContent = t('mark.finished', { row: mark.row, word: mark.word });
+      else {
+        const first = state.fields.get('input.first_row'), last = state.fields.get('input.last_row');
+        markInvalid('input.first_row', false);
+        setValue(first, mark.next);
+        $('#f-input-first-row').value = String(mark.next);
+        if (last && value('last_row') && value('last_row') < mark.next) {  // An end above the start would stop the run.
+          markInvalid('input.last_row', false);
+          setValue(last, 0);
+          $('#f-input-last-row').value = '0';
+        }
+        status.textContent = t('mark.found', { row: mark.row, word: mark.word, next: mark.next, count: mark.after });
+      }
+    } catch (e) { status.textContent = e.error || String(e); } finally { button.disabled = false; }
+  } });
+  return el('div', { class: 'mark-row' }, button, status);
 }
 
 function control(field, id) {
@@ -367,6 +394,31 @@ function textControl(field, id, value) {
   return el('div', {}, input, el('datalist', { id: listId }, suggestions.map((s) => el('option', { value: s }))));
 }
 
+// The word list as the form has it now, saved or not.
+const inputForm = () => Object.fromEntries(['file', 'sheet', 'word_column', 'header', 'deduplicate'].map((key) => [key, state.values.get('input.' + key)]));
+
+// What is in the chosen word list, under its path.
+function fileInfo(info) {
+  const place = (item) => t(info.text ? 'info.line' : 'info.row', { row: item.row, word: item.word });
+  const counts = (items) => {
+    const all = Object.entries(items).sort((a, b) => b[1] - a[1]);
+    return all.slice(0, 15).map(([name, count]) => `${name} (${count})`).join(' · ') + (all.length > 15 ? ' …' : '');
+  };
+  const rows = [['info.words', String(info.words)]];
+  if (info.first) rows.push(['info.first', place(info.first)], ['info.last', place(info.last)]);
+  rows.push(['info.done', info.mark ? place(info.mark) : t('info.no_mark')]);
+  if (info.mark) rows.push(['info.new', String(info.new)]);
+  if (info.duplicates) rows.push(['info.duplicates', String(info.duplicates)]);
+  if (info.words && !info.text) rows.push(['info.kinds', counts(info.kinds)]);
+  if (Object.keys(info.tags).length) rows.push(['info.tags', counts(info.tags)]);
+  if (info.meanings) rows.push(['info.meanings', String(info.meanings)]);
+  if (info.sheets.length > 1) rows.push(['info.sheet', info.sheet + ' · ' + t('info.all_sheets', { names: info.sheets.join(', ') })]);
+  if (info.skipped) rows.push(['info.skipped', [String(info.skipped), ...info.problems.map((p) => place(p) + ': ' + p.message),
+    ...(info.skipped > info.problems.length ? ['…'] : [])].join('\n')]);
+  return el('dl', { class: 'file-info' }, rows.flatMap(([key, value]) => [
+    el('dt', { text: t(key) }), el('dd', { dir: 'auto', class: key === 'info.skipped' ? 'bad' : '', text: value })]));
+}
+
 function fileControl(field, id, value) {
   const kind = field.extensions.includes('.css') ? 'style' : 'input';
   const listId = id + '-list';
@@ -389,6 +441,16 @@ function fileControl(field, id, value) {
     return el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), title: file, text: (state.info.style_names || {})[file] || file,
       onclick: () => { input.value = file; setValue(field, file); showStyles(); check(); } });
   }));
+  const about = el('div', { 'aria-live': 'polite' });
+  const infoButton = kind === 'input' ? el('button', { type: 'button', class: 'btn small', text: t('info.button'), title: t('info.button_help'), onclick: async () => {
+    infoButton.disabled = true;
+    const form = inputForm();
+    about.replaceChildren(el('span', { class: 'hint', text: t('info.reading') }));
+    try {
+      const info = await api('POST', '/api/input/info', form);
+      if (form.file === state.values.get('input.file')) about.replaceChildren(fileInfo(info));  // Else another file was chosen meanwhile.
+    } catch (e) { about.replaceChildren(el('span', { class: 'file-status bad', text: e.error || String(e) })); } finally { infoButton.disabled = false; }
+  } }) : null;
   const check = async () => {
     if (kind === 'style') showStyles();
     try { fill(await api('GET', '/api/files?check=' + encodeURIComponent(input.value))); } catch (e) { status.textContent = e.error; }
@@ -396,20 +458,20 @@ function fileControl(field, id, value) {
   let timer = null;
   const input = el('input', {
     id, type: 'text', value, spellcheck: 'false', list: listId,
-    oninput: (e) => { setValue(field, e.target.value); clearTimeout(timer); timer = setTimeout(check, 350); },
+    oninput: (e) => { setValue(field, e.target.value); about.replaceChildren(); clearTimeout(timer); timer = setTimeout(check, 350); },
   });
   const browse = el('button', { type: 'button', class: 'btn small', text: t('file.browse'), onclick: async () => {
     browse.disabled = true;
     try {
       const result = await api('POST', '/api/browse', { kind, current: input.value });
-      if (result.path) { input.value = result.path; setValue(field, result.path); }
+      if (result.path) { input.value = result.path; setValue(field, result.path); about.replaceChildren(); }
       await check();
     } catch (e) { banner('error', e.error); } finally { browse.disabled = false; }
   } });
   const refresh = el('button', { type: 'button', class: 'icon-btn', title: t('file.refresh'), 'aria-label': t('file.refresh'),
     html: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>', onclick: check });
   check();
-  return el('div', { class: 'file-control' }, kind === 'style' ? styles : null, el('div', { class: 'file-row' }, input, browse, refresh), datalist, status);
+  return el('div', { class: 'file-control' }, kind === 'style' ? styles : null, el('div', { class: 'file-row' }, input, browse, infoButton, refresh), datalist, status, about);
 }
 
 function chips(field) {
@@ -653,23 +715,48 @@ function renderDecks(group) {
   const picker = el('select', { 'aria-label': t('deck.active'), onchange: (e) => use(state.decks[Number(e.target.value)]) },
     state.decks.map((deck, i) => el('option', { value: String(i), text: deck[0] + '  ·  ' + deck[1], selected: same(deck, active) })));
   const compactDecks = JSON.parse(state.values.get('anki.compact_decks') || '[]');
-  const rows = el('div', { class: 'deck-list' }, state.decks.map((deck, i) => {
+  // Tiles: a click uses the deck. With many of them, a box above finds one by name or ID.
+  const tiles = el('div', { class: 'deck-grid' }, state.decks.map((deck, i) => {
     const inUse = same(deck, active);
-    return el('div', { class: 'deck-row' + (inUse ? ' active' : '') },
-      el('span', { class: 'deck-name', text: deck[0] }), el('code', { text: String(deck[1]) }),
-      compactDecks.includes(deck[1]) ? el('span', { class: 'badge info', text: t('deck.compact') }) : null,
-      inUse ? el('span', { class: 'badge', text: t('deck.in_use') })
-        : el('span', { class: 'deck-actions' },
-          el('button', { class: 'btn ghost small', text: t('deck.use'), onclick: () => use(deck) }),
-          el('button', { class: 'btn ghost small', text: t('deck.remove'), onclick: async () => {
-            if (!(await confirmBox(t('deck.remove_confirm', { name: deck[0] })))) return;
-            state.decks = state.decks.filter((_, j) => j !== i);
-            render();
-          } })));
+    return el('div', { class: 'deck-tile' + (inUse ? ' active' : ''), 'data-find': (deck[0] + ' ' + deck[1]).toLowerCase() },
+      el('button', { type: 'button', class: 'deck-use', 'aria-pressed': String(inUse), title: inUse ? deck[0] : t('deck.use') + ': ' + deck[0],
+        onclick: () => { if (!inUse) use(deck); } },
+      el('span', { class: 'deck-name', dir: 'auto', text: deck[0] }),
+      el('span', { class: 'deck-meta' }, el('code', { text: String(deck[1]) }),
+        compactDecks.includes(deck[1]) ? el('span', { text: t('deck.compact') }) : null,
+        inUse ? el('span', { class: 'deck-now', text: '✓ ' + t('deck.in_use') }) : null)),
+      inUse ? null : el('button', { type: 'button', class: 'deck-remove', text: '✕', title: t('deck.remove'), 'aria-label': t('deck.remove') + ' ' + deck[0],
+        onclick: async () => {
+          if (!(await confirmBox(t('deck.remove_confirm', { name: deck[0] })))) return;
+          state.decks = state.decks.filter((_, j) => j !== i);
+          render();
+        } }));
   }));
+  const none = el('div', { class: 'hint', hidden: true, text: t('deck.find_none') });
+  const find = state.decks.length > 8 ? el('input', { type: 'search', class: 'deck-find', placeholder: t('deck.find'), 'aria-label': t('deck.find'),
+    oninput: (e) => {
+      const text = e.target.value.trim().toLowerCase();
+      for (const tile of tiles.children) tile.hidden = !tile.dataset.find.includes(text);
+      none.hidden = [...tiles.children].some((tile) => !tile.hidden);
+    } }) : null;
   const nextId = Math.max(0, ...state.decks.map((d) => d[1])) + 1;
   const newName = el('input', { type: 'text', placeholder: t('deck.name'), 'aria-label': t('deck.name') });
   const newId = el('input', { type: 'number', value: String(nextId), step: '1', min: '1', 'aria-label': t('deck.id') });
+  // The ID and the name are checked against the saved decks while they are typed.
+  const idState = el('span', { class: 'hint', 'aria-live': 'polite' });
+  const checkNew = () => {
+    const other = state.decks.find((d) => d[1] === Number(newId.value));
+    const taken = state.decks.some((d) => d[0] === newName.value.trim());
+    idState.textContent = other ? t('deck.id_used', { name: other[0] }) : taken ? t('deck.name_used') : newId.value ? t('deck.id_free') : '';
+    idState.classList.toggle('bad', Boolean(other || taken));
+    addButton.disabled = Boolean(other || taken);
+  };
+  const randomId = el('button', { type: 'button', class: 'btn', text: '🎲 ' + t('deck.random'), title: t('deck.random_help'), onclick: () => {
+    let id;
+    do id = 2 ** 30 + crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 30; while (state.decks.some((d) => d[1] === id));
+    newId.value = String(id);
+    checkNew();
+  } });
   const add = () => {
     const name = newName.value.trim();
     const id = Number(newId.value);
@@ -679,6 +766,9 @@ function renderDecks(group) {
     state.decks = [...state.decks, [name, id]];
     use([name, id]);
   };
+  const addButton = el('button', { class: 'btn', text: t('deck.add_button'), onclick: add });
+  newName.addEventListener('input', checkNew);
+  newId.addEventListener('input', checkNew);
   newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
   const row = (title, control, help, key) => el('div', { class: 'field', 'data-goto': key },
     el('div', { class: 'field-label' }, el('label', { text: title })), el('div', { class: 'field-control' }, control),
@@ -707,9 +797,10 @@ function renderDecks(group) {
       tags.map(renderField),
       subdecks.map(renderField),
       style ? renderField(style) : null,
-      row(t('deck.saved'), rows, t('deck.saved_help')),
-      row(t('deck.add'), el('div', { class: 'deck-add' }, newName, newId,
-        el('button', { class: 'btn', text: t('deck.add_button'), onclick: add })), t('deck.add_help')),
+      el('div', { class: 'field deck-saved' },
+        el('div', { class: 'deck-saved-head' }, el('label', { text: `${t('deck.saved')} (${state.decks.length})` }), find),
+        tiles, none, el('div', { class: 'field-help', text: t('deck.saved_help') })),
+      row(t('deck.add'), el('div', { class: 'deck-add' }, newName, newId, randomId, addButton, idState), t('deck.add_help')),
       others.map(renderField)));
 }
 
@@ -2124,7 +2215,8 @@ const FACT_SETTINGS = {
     const [, voice, kinds] = text.match(/^(.*?)(?: \(([^()]*)\))?$/);
     return [settingLink(voice, 'audio.enabled'), ...(kinds ? [' (', ...kindSettings(kinds), ')'] : [])];
   }],
-  'My meanings': [() => (state.values.get('meaning.enabled') ? 'meaning.html' : 'meaning.enabled')],
+  'My meanings': [() => (state.values.get('meaning.enabled') ? 'meaning.html' : 'meaning.enabled'), (text) => text.split(/( · title .*)$/).filter(Boolean)
+    .map((piece) => settingLink(piece, piece.startsWith(' · title') ? 'meaning.title' : state.values.get('meaning.enabled') ? 'meaning.html' : 'meaning.enabled'))],
   Deck: ['anki.deck_name'],
   'Card fields': ['anki.compact_decks'],
   Subdecks: [() => (state.values.get('anki.subdecks') ? 'anki.subdeck_tags' : 'anki.subdecks')],
@@ -2163,7 +2255,7 @@ function appendLog(lines) {
     else if (trimmed.startsWith('–')) cls = 'dim';
     else if (trimmed.startsWith('♪')) cls = 'info';
     else if (trimmed.startsWith('!') || trimmed.startsWith('»') || trimmed.startsWith('WARN')) cls = 'warn';
-    else if (/^(OK|EMPTY)\b/.test(trimmed) || /^Status: COMPLETED$/.test(trimmed) || trimmed.startsWith('Saved:') || trimmed.startsWith('Configuration OK') || trimmed.startsWith('Removed ')) cls = 'ok';
+    else if (/^(OK|EMPTY)\b/.test(trimmed) || /^Status: COMPLETED$/.test(trimmed) || trimmed.startsWith('Saved:') || trimmed.startsWith('Marked row') || trimmed.startsWith('Done up to row') || trimmed.startsWith('Configuration OK') || trimmed.startsWith('Removed ')) cls = 'ok';
     else if (/^(FAIL|FAILED|SKIP|Cannot|Run failed|Run stopped|Traceback)\b/.test(trimmed) || /^\w+(Error|Exception):/.test(trimmed)) cls = 'bad';
     else if (/^=+$/.test(trimmed)) cls = /^=+$/.test(trimmed) ? 'dim rule' : 'dim';
     // "Saved: <path>" shows the file name; the whole path is in its tooltip.

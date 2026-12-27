@@ -35,6 +35,14 @@
 .nightMode .exercise-type-answer input, .night_mode .exercise-type-answer input, :root[data-theme='dark'] .exercise-type-answer input { color: #e8eaed; background: #242424; border-color: #404040; }
 .nightMode .exercise-gap, .night_mode .exercise-gap, :root[data-theme='dark'] .exercise-gap { border-color: #d4eaff; }
 @media (max-width: 600px) { .exercise-question, .exercise-answer { font-size: 1.3em; } }
+/* Direct reverse: only the answers, one line each with its recording. */
+.direct-card .direct-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 6px; }
+.direct-card .direct-row + .direct-row { border-top: 1px solid rgba(127, 127, 127, .25); }
+.direct-card .direct-row .exercise-answer { margin: 0 !important; text-align: start; min-width: 0; }
+.direct-card .direct-row .exercise-audio { flex: none; margin: 0 !important; }
+.gt-container.direct-answers { padding-top: 14px !important; padding-bottom: 14px !important; }
+.direct-card.direct-one .direct-row { justify-content: center; }
+.direct-article { opacity: .55; font-weight: 400; }
 .card, body { font-family: "Vazirmatn", Tahoma, sans-serif; margin: 0; padding: 12px; }
 .front { font-size: 1.5em; text-align: center; padding: 12px; }
 .front audio { display: block; max-width: 100%; margin: 8px auto; }
@@ -454,6 +462,8 @@
 .form-target { position: relative; height: 0; max-width: 640px; margin: 0 auto; }
 .form-back { position: absolute; z-index: 1; top: 0; right: 6px; width: 34px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 8px;
   background: rgba(127, 127, 127, .2); color: inherit; font: 700 16px/30px sans-serif; text-align: center; cursor: pointer; }
+.form-back svg { display: block; margin: 0 auto; }
+.form-target + .lexin-form-note { padding-right: 46px !important; }  /* Room for the arrow, in every style. */
 
 /* Dictionary card design (Fastdic, Oxford): headword, forms, coloured part-of-speech groups.
    --c text and accent, --b soft background, --l lines; one set per part of speech, light and dark. */
@@ -601,7 +611,7 @@
 .kind-sentence, .kind-sentence * { --tone: var(--k-red); --tint: var(--k-red-bg); --edge: var(--k-red-edge); }
 .kind-gap, .kind-gap * { --tone: var(--k-teal); --tint: var(--k-teal-bg); --edge: var(--k-teal-edge); }
 .kind-listen, .kind-listen * { --tone: var(--k-blue); --tint: var(--k-blue-bg); --edge: var(--k-blue-edge); }
-.kind-reverse, .kind-reverse * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
+.kind-reverse, .kind-reverse *, .kind-direct, .kind-direct * { --tone: var(--k-violet); --tint: var(--k-violet-bg); --edge: var(--k-violet-edge); }
 
 .card, body { background: var(--k-bg) !important; color: var(--k-ink); font-family: var(--k-sans); padding: 14px; -webkit-text-size-adjust: 100%; }
 hr#answer, .preview-card > hr { border: 0; height: 0; margin: 14px 0 0; }

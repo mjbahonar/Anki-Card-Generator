@@ -11,7 +11,7 @@ from app.gui import config_doc
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 TEMPLATE_HEADERS = ['Word', 'Type', 'Tag', 'Answer', 'Meaning']
-CARD_TYPES = ['normal', 'type', 'listen', 'sentence', 'gap', 'reverse']
+CARD_TYPES = ['normal', 'type', 'listen', 'sentence', 'gap', 'reverse', 'direct']
 
 
 # Settings ------------------------------------------------------------------
@@ -35,10 +35,10 @@ def _value(data, path):
 
 
 def merge_imported_settings(current_text, text, folder):
-    """The imported settings (text) merged with the current ones: decks saved here and not in the file are
-    added to anki.saved_decks (the active deck too); local paths that do not exist on this computer, the
+    """The imported settings (text) merged with the current ones. The file says which deck is in use; the saved
+    decks of this computer all stay, with their names and order, and the file's other decks come after them. Local paths that do not exist on this computer, the
     worker proxies when the file has none, and the Anki model IDs keep this computer's values.
-    Returns (merged text, {'decks': added deck names, 'kept': dotted settings kept, 'ids': IDs that differed})."""
+    Returns (merged text, {'decks': names of the file's decks new here, 'kept': dotted settings kept, 'ids': IDs that differed})."""
     try:
         current = tomllib.loads(current_text)
     except tomllib.TOMLDecodeError:
@@ -65,27 +65,38 @@ def merge_imported_settings(current_text, text, folder):
     for path in FIXED_IDS:
         if keep(path):
             ids.append('.'.join(path))
-    decks = [[name, deck] for name, deck in (_value(imported, ('anki', 'saved_decks')) or {}).items()]
-    ours = list((_value(current, ('anki', 'saved_decks')) or {}).items())
-    active = (_value(current, ('anki', 'deck_name')), _value(current, ('anki', 'deck_id')))
-    if isinstance(active[0], str) and active[0].strip() and type(active[1]) is int and active[1] >= 1:
-        ours.append(active)
-    added = []
-    for name, deck in ours:
-        if type(deck) is not int or any(deck == d for _, d in decks):
-            continue  # Already in the file (by deck ID, whatever its name there).
-        names, label, number = {n for n, _ in decks}, name.strip(), 2
-        while label in names:  # Another deck has this name in the file.
+    def saved(data):
+        """[[name, ID]] of the saved decks and the one in use, each ID once."""
+        found = list((_value(data, ('anki', 'saved_decks')) or {}).items())
+        found.append((_value(data, ('anki', 'deck_name')), _value(data, ('anki', 'deck_id'))))
+        decks = []
+        for name, deck in found:
+            if isinstance(name, str) and name.strip() and type(deck) is int and deck >= 1 and all(deck != d for _, d in decks):
+                decks.append([name, deck])
+        return decks
+
+    ours = saved(current)
+    decks, added = [], []
+    for name, deck in [*ours, *saved(imported)]:
+        if any(deck == d for _, d in decks):
+            continue  # Here already (by deck ID, whatever its name in the file).
+        names, label, number = {n for n, _ in decks}, name, 2
+        while label in names:  # Another deck here has this name.
             label, number = f'{name.strip()} ({number})', number + 1
         decks.append([label, deck])
-        added.append(label)
+        if [name, deck] not in ours:
+            added.append(label)
+    used = _value(imported, ('anki', 'deck_id'))
+    label = next((name for name, deck in decks if deck == used), None)
+    if label is not None and label != _value(imported, ('anki', 'deck_name')):
+        changes.append({'path': ['anki', 'deck_name'], 'value': label})  # The deck in use, by its name here.
     # How a deck's notes are built stays as it is here; only decks new to this computer follow the file.
     known = {deck for _, deck in ours}
     here, there = (_value(data, ('anki', 'compact_decks')) or [] for data in (current, imported))
     compact = [deck for deck in there if deck not in known] + [deck for deck in here if deck in known]
     if sorted(compact) != sorted(there):
         changes.append({'path': ['anki', 'compact_decks'], 'value': compact})
-    if added:
+    if decks != [list(item) for item in (_value(imported, ('anki', 'saved_decks')) or {}).items()]:
         changes.append({'path': list(config_doc.DECKS), 'decks': decks})
     if changes:
         text = config_doc.apply_changes(text, changes)
@@ -119,7 +130,7 @@ def import_settings(config_path, text):
     current = config_path.read_bytes() if config_path.is_file() else b''
     try:
         text, merged = merge_imported_settings(current.decode('utf-8', errors='replace'), text, config_path.parent)
-    except (config_doc.EditError, ValueError, TypeError) as exc:
+    except (config_doc.EditError, ValueError, TypeError, AttributeError) as exc:
         raise ValueError(f'These settings cannot be used: {exc}') from exc
     check = config_path.with_name('.' + config_path.name + '.import-check.toml')
     try:
@@ -160,7 +171,8 @@ def template_bytes(folder):
                 ['listen', 'Both word and answer in the destination language'],
                 ['sentence', 'Word in English and answer in the destination language'],
                 ['gap', 'A sentence with [...] and its missing word(s) in Answer'],
-                ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), or several (rask; fort), looked up in the dictionaries']):
+                ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), or several (rask; fort), looked up in the dictionaries'],
+                ['direct', 'The meaning (know); the back has only the words. Answer: å vite; å kjenne, or empty to take them from the saved Lexin words']):
         help_sheet.append(row)
     stream = io.BytesIO()
     book.save(stream)

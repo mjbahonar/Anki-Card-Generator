@@ -148,6 +148,8 @@ def _groups(table, path):
 # Settings newer than some config.toml files (an older or imported one): shown, and written on the next save,
 # with their default value. (section, key, default, comment); a section can be a sub-table: cards.normal.
 ADDED_SETTINGS = (
+    ('input', 'mark_last_row', False, 'true = after a run, the last row it did is coloured green in the workbook'),
+    ('meaning', 'title', 'meaning', 'Heading over the personal meaning on the card back; empty = no heading'),
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
     ('cards.normal', 'form_links', True, 'lyst: a tap on "is the neuter form of lys" on the card goes to that entry; false = plain text'),
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),
@@ -164,10 +166,18 @@ instruction = "What is this in {answer_language}?"
 tag = "reverse"
 audio = true                   # Pronunciation on the back only
 '''),
+    ('cards', 'direct', 'reverse', '''[cards.direct]                 # Word = the meaning ("know"), Answer = its words ("å vite; å kjenne") or empty: found in the saved Lexin words
+title = ""
+instruction = ""
+tag = "direct"
+audio = true                   # Pronunciation of every answer, on the back only
+'''),
 )
 
 
 def _with_added(doc):
+    if 'input' in doc and 'language' not in doc:  # Another program's file (flash-cards saves its cards.toml through this module).
+        return doc
     for section, key, after, lines in ADDED_TABLES:
         tables = doc.get(section)
         if isinstance(tables, Table) and key not in tables and isinstance(tables.get(after), Table):

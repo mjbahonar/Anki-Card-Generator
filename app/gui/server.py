@@ -23,6 +23,7 @@ import time
 import tomllib
 from urllib.parse import parse_qs, unquote
 import webbrowser
+import zipfile
 
 from app.app_config import ConfigError
 from app.card_style import read_style, style_name
@@ -258,6 +259,40 @@ class GuiApp:
         if check is not None:
             state['exists'] = bool(check.strip()) and self.resolve(check.strip()).is_file()
         return state
+
+    def input_form(self, body):
+        """(path, input settings) of the word list as the form has it, saved or not."""
+        number = lambda value: int(value) if str(value).strip().isdigit() else str(value)  # As config_doc saves it.
+        file = str(body.get('file') or '').strip()
+        path = self.resolve(file)
+        if not path.is_file():
+            raise ValueError(f'File not found: {path.name}')
+        return path, {'file': file, 'sheet': number(body.get('sheet', 0)), 'word_column': number(body.get('word_column', 0)),
+                      'header': bool(body.get('header', True)), 'deduplicate': bool(body.get('deduplicate', True))}
+
+    def input_info(self, body):
+        """What is in the word list the form names (app.input_info)."""
+        from app.app_config import Config, load_config
+        from app.input_info import input_info
+        path, form = self.input_form(body)
+        saved = load_config(self.config_path, check_files=False)
+        try:
+            return input_info(Config(saved.path, {**saved.data, 'input': {**saved.section('input'), **form}}))
+        except PermissionError:
+            raise ValueError(f'{path.name} cannot be read now; close it in Excel') from None
+
+    def last_mark(self, body):
+        """How far the runs got in the word list the form names (app.input_progress)."""
+        from app.app_config import Config
+        from app.input_progress import progress
+        path, form = self.input_form(body)
+        try:
+            last_row = str(body.get('last_row') or 0)
+            return progress(Config(self.config_path, {'input': form}), int(last_row) if last_row.isdigit() else 0)
+        except PermissionError:
+            raise ValueError(f'{path.name} cannot be read now; close it in Excel') from None
+        except (KeyError, zipfile.BadZipFile) as exc:
+            raise ValueError(f'{path.name} cannot be read: {exc}') from None
 
     def style_files(self):
         folder = self.config_path.parent
@@ -861,6 +896,10 @@ def make_handler(app, port_holder):
                 if self.path == '/api/dictionary/choices':
                     names = body.get('databases')
                     return self._send(HTTPStatus.OK, {'choices': app.dictionary_list(names if isinstance(names, list) else None)})
+                if self.path == '/api/input/mark':
+                    return self._send(HTTPStatus.OK, app.last_mark(body))
+                if self.path == '/api/input/info':
+                    return self._send(HTTPStatus.OK, app.input_info(body))
                 if self.path == '/api/browse':
                     kind = body.get('kind')
                     if kind not in ('input', 'style'):

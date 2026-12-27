@@ -3,12 +3,14 @@ import hashlib
 import html
 from pathlib import Path
 import re
+import warnings
 from string import Formatter
 
-from app.lexin_scraper import audio_filename, normalize_headword
+from app.lexin_scraper import MARKERS, audio_filename, normalize_headword
 
-KINDS = ('normal', 'type', 'sentence', 'gap', 'listen', 'reverse')  # Order fixes the Anki model IDs: only append.
+KINDS = ('normal', 'type', 'sentence', 'gap', 'listen', 'reverse', 'direct')  # Order fixes the Anki model IDs: only append.
 LOOKUP_KINDS = ('normal', 'reverse')  # Looked up in the dictionaries; the others are exercises.
+WORD_AUDIO_KINDS = (*LOOKUP_KINDS, 'direct')  # Spoken by audio.word (Lexin's own recordings first), the others by Google.
 EXERCISE_FIELDS = ['ID', 'Question', 'Answer', 'Front', 'Back', 'Sound', 'Info']
 GAP_MARKER = re.compile(r'\[(?:…|\.\.\.)\]')
 
@@ -45,6 +47,7 @@ DEFAULTS = {
     'gap': dict(title='Fill in the blank', instruction='Complete the sentence in {answer_language}.', audio=True, tag='gap'),
     'listen': dict(title='Listening practice', instruction='Listen and repeat in {answer_language}.', audio=True, tag='listen'),
     'reverse': dict(title='Recall practice', instruction='What is this in {answer_language}?', audio=True, tag='reverse'),
+    'direct': dict(title='', instruction='', audio=True, tag='direct'),
 }
 
 
@@ -54,7 +57,7 @@ def lookup_word(record):
 
 
 def split_answers(text):
-    """The words of a reverse card's Answer, with ; (or the Persian ؛) between them: "rask; fort"."""
+    """The words of a reverse or direct card's Answer, with ; (or the Persian ؛) between them: "rask; fort"."""
     words = {}
     for part in re.split('[;؛]', text):
         if part.strip():
@@ -136,10 +139,10 @@ def language_settings(config):
 
 
 def card_languages(config, kind):
-    """(question, answer) languages of an exercise card. A reverse card's answer comes from the dictionaries, so it is
+    """(question, answer) languages of an exercise card. A reverse or direct card's answer comes from the dictionaries, so it is
     in language.source; its question is in the other language of [practice]."""
     question, answer = language_settings(config)
-    if kind != 'reverse':
+    if kind not in ('reverse', 'direct'):
         return question, answer
     source = config.section('language')['source'].lower()
     same = lambda code: {'nb': 'no', 'nn': 'no'}.get(code, code) == {'nb': 'no', 'nn': 'no'}.get(source, source)
@@ -196,6 +199,8 @@ def validate_cards(data):
 
 
 TEXT_SUFFIXES = ('.txt',)
+# openpyxl says it would drop a workbook's drop-down lists when it saves it. Input workbooks are only read with it.
+warnings.filterwarnings('ignore', message='.* extension is not supported and will be removed', category=UserWarning)
 
 
 def is_text_input(config):
@@ -253,6 +258,25 @@ def read_text_records(config):
     return records, []
 
 
+def duplicate_key(kind, question, answer, question_lang, answer_lang):
+    """Rows with the same key are one card (input.deduplicate)."""
+    if kind == 'normal':
+        return kind, normalize_headword(question)
+    key = kind, normalize_headword(question), question_lang, answer_lang
+    if kind == 'reverse':  # One meaning can ask for several words (fast: rask, fort), each its own card.
+        key = (*key, normalize_headword(split_answers(answer)[0]))
+    return key
+
+
+def join_direct(record, answer, tags, meaning):
+    """Another row with the meaning of a direct card adds its answers, tags and note to that card."""
+    record['Answer'] = '; '.join(split_answers(record['Answer'] + ';' + answer))
+    record['Tags'] = list(dict.fromkeys([*record['Tags'], *tags]))
+    if meaning and meaning not in record['Meaning'].split('\n'):
+        record['Meaning'] = '\n'.join(filter(None, (record['Meaning'], meaning)))
+        record['Joined'] = True  # Its text is no longer that of one cell, so neither is its formatting.
+
+
 def read_records(config):
     import pandas as pd
     from app.app_config import ConfigError
@@ -260,8 +284,9 @@ def read_records(config):
     if is_text_input(config):
         return read_text_records(config)
     try:
+        # Cells as they are: pandas would take the words null and nan for empty cells and the tag 01 for a number.
         frame = pd.read_excel(config.resolve(settings['file']), sheet_name=settings['sheet'],
-                              header=0 if settings['header'] else None)
+                              header=0 if settings['header'] else None, dtype=object, keep_default_na=False, na_values=[''])
         column = settings['word_column']
         position = column if type(column) is int else frame.columns.get_loc(column)
         if not 0 <= position < len(frame.columns):
@@ -273,7 +298,7 @@ def read_records(config):
             return ''
         value = row.iloc[position + offset]
         return '' if pd.isna(value) else str(value).strip()
-    records, skipped, seen = [], [], set()
+    records, skipped, seen, direct = [], [], set(), {}
     question_lang, answer_lang = language_settings(config)
     first_row, last_row = settings.get('first_row', 0), settings.get('last_row', 0)
     last_line = 0
@@ -297,6 +322,8 @@ def read_records(config):
             reason = 'Write the words of a reverse card in one line, with ; between them'
         elif kind == 'reverse' and not split_answers(answer):
             reason = 'Required answer is blank'
+        elif kind == 'direct' and answer and (len(answer.splitlines()) != 1 or not split_answers(answer)):
+            reason = 'Write the words of a direct card in one line, with ; between them, or leave Answer blank'
         elif kind == 'gap':
             try:
                 gap_answers(question, answer)
@@ -305,14 +332,18 @@ def read_records(config):
         if reason:
             skipped.append({'row': line, 'word': question, 'source': 'input', 'message': reason})
             continue
-        key = (kind, normalize_headword(question), question_lang, answer_lang) if kind != 'normal' else (kind, normalize_headword(question))
-        if kind == 'reverse':  # One meaning can ask for several words (fast: rask, fort), each its own card.
-            key = (*key, normalize_headword(split_answers(answer)[0]))
+        key = duplicate_key(kind, question, answer, question_lang, answer_lang)
+        if key in direct:  # A direct card shows all the answers to its meaning.
+            join_direct(direct[key], answer, card_tags(config, kind, tags), meaning)
+            direct[key]['LastRow'] = line, question  # Where a finished run got to (main.mark_last_row).
+            continue
         if settings['deduplicate'] and key in seen:
             continue
         seen.add(key)
         records.append(dict(Words=question, Kind=kind, Answer=answer, Meaning=meaning, Tags=card_tags(config, kind, tags), InputRow=line,
                             **subdeck(config, tags)))
+        if kind == 'direct':
+            direct[key] = records[-1]
         if settings['max_words'] and len(records) >= settings['max_words']:
             break
     if not records and not skipped:
@@ -338,7 +369,7 @@ def read_records(config):
         except Exception as exc:
             raise ConfigError(f'Cannot read Excel meaning formatting: {exc}') from exc
         for record in records:
-            if record['InputRow'] in formats:
+            if record['InputRow'] in formats and not record.pop('Joined', False):
                 record['MeaningRuns'] = formats[record['InputRow']]
     if settings.get('order', 'excel') == 'random':
         import random
@@ -348,7 +379,7 @@ def read_records(config):
 
 def identity(row, config):
     """What makes a note the same one at the next import. A reverse card with several words goes by the first one, so
-    words can be added after it later."""
+    words can be added after it later; a direct card by its meaning alone, so its answers can change."""
     qlang, alang = card_languages(config, row['Kind'])
     content = '\0'.join((row['Kind'], qlang, alang, normalize_headword(row['Words']),
                          *([normalize_headword((row.get('Answers') or [row['Answer']])[0])] if row['Kind'] == 'reverse' else [])))
@@ -367,8 +398,11 @@ def meaning_html(row, config=None):
     else:
         from app.excel_formatting import formatted_question
         text = formatted_question({'Words': row['Meaning'], 'QuestionRuns': row.get('MeaningRuns')})
-    return ('<div class="gt-container custom-meaning-container"><div class="gt-title">meaning</div>'
-            '<hr class="gt-separator"><div class="source-content" dir="auto">' + text + '</div></div>')
+    title = str(config.data.get('meaning', {}).get('title', 'meaning')).strip() if config is not None else 'meaning'
+    heading = f'<div class="gt-title" dir="auto">{html.escape(title)}</div><hr class="gt-separator">' if title else ''
+    if title == 'meaning':
+        heading = heading.replace(' dir="auto"', '')
+    return ('<div class="gt-container custom-meaning-container">' + heading + '<div class="source-content" dir="auto">' + text + '</div></div>')
 
 
 def cached_exercise_audio(text, language, ctx):
@@ -399,9 +433,43 @@ def exercise_audio(text, language, ctx):
     return ctx.register_audio(path)
 
 
+def render_direct(row, config):
+    """A meaning on the front and only its words on the back, one line each with its recording (row['Sounds'])."""
+    from app.excel_formatting import formatted_question
+    from app.search_index import has_persian
+    settings, (qlang, alang) = options(config, 'direct'), card_languages(config, 'direct')
+    if has_persian(row['Words']) and direction(qlang) == 'ltr':  # A Persian meaning among English ones.
+        qlang = 'fa'
+    qname, aname = language_name(config, qlang), language_name(config, alang)
+    answers = split_answers(row['Answer'])
+    sounds = row.get('Sounds') or [''] * len(answers)
+    title = f'<div class="gt-title">{html.escape(settings["title"])}</div>' if settings['title'] else ''
+    instruction = settings['instruction'].format(question_language=qname, answer_language=aname)
+    row['FrontField'] = (
+        '<div class="gt-container exercise-container direct-card" dir="ltr">' + title
+        + f'<div class="exercise-language">{html.escape(qname)} → {html.escape(aname)}</div>'
+        + (f'<div class="exercise-instruction">{html.escape(instruction)}</div>' if instruction else '')
+        + f'<div class="exercise-question" dir="{direction(qlang)}" lang="{qlang}">{formatted_question(row)}</div>'
+        + (f'<div class="exercise-hint">{len(answers)} words</div>' if len(answers) > 1 else '') + '</div>')
+    lines = []
+    for answer, sound in zip(answers, sounds):
+        first, _, rest = answer.partition(' ')
+        text = (f'<span class="direct-article">{html.escape(first)}</span> {html.escape(rest)}'
+                if rest and alang in ('no', 'nb', 'nn') and first.casefold() in MARKERS else html.escape(answer))
+        lines.append(f'<div class="direct-row"><div class="exercise-answer" dir="{direction(alang)}" lang="{alang}">{text}</div>'
+                     + (f'<div class="exercise-audio">{sound}</div>' if sound else '') + '</div>')
+    row['BackField'] = ('<div class="gt-container exercise-container direct-card direct-answers' + (' direct-one' if len(lines) == 1 else '')
+                        + '">' + ''.join(lines) + '</div>' + meaning_html(row, config))
+    row['Identity'] = identity(row, config)
+    row['AnswerDirection'] = direction(alang)
+    return row
+
+
 def render_exercise(row, config, parts=None):
     """Front and back of an exercise card. parts: the looked-up rows of a reverse card with several words."""
     kind = row['Kind']
+    if kind == 'direct':
+        return render_direct(row, config)
     settings = options(config, kind)
     qlang, alang = card_languages(config, kind)
     qname, aname = language_name(config, qlang), language_name(config, alang)
@@ -451,12 +519,17 @@ def render_exercise(row, config, parts=None):
     row['BackField'] = meaning_html(row, config) + back
     if kind == 'reverse':  # The word and its recording first, then its dictionary card as on a normal card's back.
         from app.anki_exporter import card_content, display_sources
+        cards = [''.join(card_content(part, name, config) for name in display_sources(config)) for part in parts or [row]]
         if parts:  # All the words on top, each with its recording; then their dictionary cards, word by word.
-            back = '<div class="gt-container exercise-container">' + ''.join(
-                f'<div class="exercise-answer" dir="{direction(alang)}" lang="{alang}">{html.escape(part["Answer"])}</div>'
-                f'<div class="exercise-audio">{part.get("Sound", "")}</div>' for part in parts) + '</div>'
-        row['BackField'] = back + meaning_html(row, config) + ''.join(
-            card_content(part, name, config) for part in parts or [row] for name in display_sources(config))
+            from app.form_notes import word_jump, word_target
+            words = [html.escape(part['Answer']) for part in parts]
+            if len(parts) > 1 and options(config, 'normal').get('form_links', True):  # A tap on a word goes to its cards.
+                words = [word_jump(number, word) if card else word for number, (word, card) in enumerate(zip(words, cards), 1)]
+                cards = [word_target(number) + card if card else '' for number, card in enumerate(cards, 1)]
+            back = '<div class="gt-container exercise-container word-list">' + ''.join(
+                f'<div class="exercise-answer" dir="{direction(alang)}" lang="{alang}">{word}</div>'
+                f'<div class="exercise-audio">{part.get("Sound", "")}</div>' for part, word in zip(parts, words)) + '</div>'
+        row['BackField'] = back + meaning_html(row, config) + ''.join(cards)
     row['Identity'] = identity(row, config)
     row['AnswerDirection'] = direction(alang)
     return row

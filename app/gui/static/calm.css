@@ -103,7 +103,7 @@
   & .chips select, & .chips input { border-radius: 8px; }
 
   /* Dictionaries, decks and database rows: lines instead of boxes; their other actions show on hover. */
-  & .sources, & .deck-list, & .db-rows, & .workers-list { gap: 0; }
+  & .sources, & .db-rows, & .workers-list { gap: 0; }
   & .source { border: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
   & .source:last-child { border-bottom: 0; }
   & .source-head { padding: 11px 0; }
@@ -112,12 +112,10 @@
   & .source-rank { background: none; font-weight: 500; font-size: 13px; }
   & .source.on .source-rank { background: var(--accent-soft); color: var(--accent); }
   & .source-body { border: 0; padding-inline: 38px 0; }
-  & .deck-row { border: 0; border-radius: 8px; background: none; min-height: 42px; }
-  & .deck-row:hover { background: var(--fill); }
-  & .deck-row.active { background: var(--accent-soft); }
+  & .deck-tile { border-color: transparent; background: var(--fill); }
+  & .deck-tile.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   & .deck-name { font-weight: 500; }
   & .badge { background: var(--fill); color: var(--muted); font-weight: 550; border-radius: 6px; }
-  & .deck-row.active .badge { background: none; color: var(--accent); }
   & .badge.ok { background: var(--ok-soft); color: var(--ok); }
   & .badge.warn { background: var(--warn-soft); color: var(--warn); }
   & .badge.info { background: var(--blue-soft); color: var(--blue); }
@@ -267,8 +265,8 @@
 
 /* Row actions appear when the row is pointed at or used from the keyboard (always on touch screens). */
 @media (hover: hover) {
-  :root[data-theme="calm"] :is(.deck-actions, .db-actions, .source-tools > .icon-btn) { opacity: 0; transition: opacity .12s; }
-  :root[data-theme="calm"] :is(.deck-row, .db-row, .source):is(:hover, :focus-within, .open) :is(.deck-actions, .db-actions, .source-tools > .icon-btn) { opacity: 1; }
+  :root[data-theme="calm"] :is(.db-actions, .source-tools > .icon-btn) { opacity: 0; transition: opacity .12s; }
+  :root[data-theme="calm"] :is(.db-row, .source):is(:hover, :focus-within, .open) :is(.db-actions, .source-tools > .icon-btn) { opacity: 1; }
   :root[data-theme="calm"] .source:is(:hover, :focus-within) .source-tools > .icon-btn:disabled { opacity: .3; }
 }
 

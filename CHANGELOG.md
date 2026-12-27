@@ -1,5 +1,20 @@
 # Release notes
 
+## v5.31.0 — 2026-12-27
+
+- **New card type `direct`** (*Direct reverse*): a meaning on the front (*know*) and only its words on the back (*å vite*, *å kjenne*, *å kunne*), one line each with its recording. Write them in Answer with `;` between them, or leave Answer empty: the program then takes them from the Lexin words already saved, the more common ones first, and the log shows which. Rows with the same meaning become one card. It is a new note type; existing cards do not change.
+- **Go on from where you stopped**: every run that makes a deck remembers the last word it did, for workbooks and text files; *Continue after the last word done* on the Input page sets First row below it. Optional `input.mark_last_row` (off by default) also colours that row green in the workbook.
+- **File info** on the Input page: how many words a file has, the first and last one, how far you got, how many are new, card types, tags, sheets and rows with a problem.
+- **Saved decks** are shown as tiles, with a search box for a long list; a new deck can get a random ID, and an ID or name already used is refused. Importing settings keeps every deck saved here.
+- **Reverse cards with several words**: a tap on a word goes to its dictionary card, and the arrow goes back.
+- **The heading over your own meaning** can be changed or left out for each run: `meaning.title` (*Heading on the card*).
+- **Icon and Start menu**: `Add to Start menu.bat` makes a shortcut with the program's icon, also for the taskbar.
+- **Fixed**: the words *null* and *nan* in a workbook were taken for empty cells, a tag `01` could become `1.0`, and a meaning `1` was read as `1.0`.
+- **Fixed**: the arrow back to the list was an empty box on phones whose font lacks it; it is now drawn.
+- **Fixed**: harmless workbook warnings no longer fill the log.
+- Known limitations: only Norwegian (Bokmål) answers are found by the program, and only for meanings Lexin gives as a word's main meaning; check them in the log. A workbook made from an older template needs `direct` added to its list of types (Sheet2, A6). The new buttons and the direct card were seen in a browser, not yet inside Anki or AnkiDroid.
+- Tested: 543 unit tests, `--check`, flash-cards' 58 tests; a deck of direct cards made from a full copy of a 2.4 GB database, its recordings read back from the `.apkg`; the card in all seven styles, light and dark, at phone width; a coloured copy of a workbook opened and saved in Excel; the new buttons clicked in a browser.
+
 ## v5.30.0 — 2026-12-23
 
 - **Go from the log to a setting**: in the settings window, every line of Check (and of the summary a run starts with) goes to its setting when clicked: the page opens and the setting is marked for a moment. A line with several values has a link for most of them: each dictionary, the file, the sheet and the rows, both languages, each tag. A setting named in an error message (`input.file`) is a link too.

@@ -48,7 +48,8 @@ def source_label(name):
 def audio_line(sound, warnings=(), enabled=True):
     """'♪ Audio  Lexin recording · lexin_no_hus_….mp3'; warnings about a recording that was replaced by
     another one are folded into the line (Lexin has no recording). Returns the warnings still to show."""
-    name = sound[7:-1] if sound.startswith('[sound:') else sound
+    names = sound.count('[sound:')  # A direct card has one for each answer.
+    name = sound.split(']')[0][7:] if names else sound
     replaced = [w for w in warnings if w['source'].endswith('_audio')] if name else []
     if name:
         kind = ('Lexin recording' if name.startswith('lexin_') else 'Google text-to-speech'
@@ -56,7 +57,8 @@ def audio_line(sound, warnings=(), enabled=True):
                 else 'Oxford recording' if name.startswith('oxford_')
                 else 'Cambridge recording' if name.startswith('cambridge_') else 'Recording')
         note = ' (Lexin has no recording)' if any(w['source'] == 'lexin_audio' for w in replaced) else ''
-        line('♪', 'Audio', f'{kind}{note} · {name}')
+        more = f' and {names - 1} more' if names > 1 else ''
+        line('♪', 'Audio', f'{kind}{note} · {name}{more}')
     else:
         line('♪', 'Audio', 'none available' if enabled else 'off')
     return [w for w in warnings if w not in replaced]

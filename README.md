@@ -22,7 +22,7 @@ Anki Card Generator is a free, open-source Python program for language learners.
 
 - **14 sources**, including Lexin, Bokmålsordboka, Oxford, Cambridge and Fastdic, for Norwegian and English words; Google Translate, pictures and text-to-speech for other languages
 - **Pronunciation** from dictionary recordings or Google text-to-speech
-- **Six card types**: vocabulary, typing, speaking, listening, fill in the blank and recall
+- **Seven card types**: vocabulary, typing, speaking, listening, fill in the blank and two kinds of recall
 - **Seven card styles**, each in light and dark
 - **Inflected forms**: *gikk* finds *gå*, and a word that can be several things lists them all; tap one to go to its entry
 - **Settings window** in English and Persian, so you don't have to edit files
@@ -46,6 +46,8 @@ python -m playwright install chromium
 ```powershell
 python main.py --gui
 ```
+
+On Windows, double-click `Add to Start menu.bat` once to get an **Anki Card Generator** shortcut with its own icon, here and in the Start menu. To keep it on the taskbar, right-click it in the Start menu and choose **Pin to taskbar**. Its console window starts minimized; closing it closes the program. After moving the folder, run the file again.
 
 **4. Import the deck.** Open the `.apkg` file from the `Output` folder in Anki or AnkiDroid.
 

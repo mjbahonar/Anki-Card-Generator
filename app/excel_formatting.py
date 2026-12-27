@@ -102,6 +102,7 @@ def read_question_formats(config, records, column, field='Words', include_normal
     if Path(path).suffix.lower() == '.xls':
         return _xls_formats(path, config.section('input')['sheet'], records, column, field, include_normal)
     from openpyxl import load_workbook
+    from app.excel_mark import COLOURS
     from openpyxl.cell.rich_text import CellRichText, TextBlock
     workbook = load_workbook(path, data_only=True, rich_text=True)
     try:
@@ -114,7 +115,7 @@ def read_question_formats(config, records, column, field='Words', include_normal
                 continue
             cell = worksheet.cell(record['InputRow'], column + 1)
             base = _font_style(cell.font, theme, default)
-            if cell.fill.patternType == 'solid':
+            if cell.fill.patternType == 'solid' and cell.fill.fgColor.rgb not in COLOURS:  # Not the last-row mark.
                 background = _color(cell.fill.fgColor, theme, explicit=True)
                 if background:
                     base['background-color'] = background

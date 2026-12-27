@@ -200,6 +200,13 @@ LIST = re.compile(r'<div class="lexin-form-note described" dir="ltr">((?:<div>(?
 LINE = re.compile(r'<div>(.*?)</div>', re.S)
 JUMP = ("var e=this.closest('.lexin-form-note');do e=e.nextElementSibling;"
         "while(e?e.getAttribute('data-form')!=='%d':false);if(e)e.scrollIntoView();this.blur()")
+# Drawn, not the character ↑: many phones have no such letter in the card's font and show a box.
+ARROW = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" '
+         'stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"></path></svg>')
+WORD_JUMP = ("var e=this.closest('.word-list');do e=e.nextElementSibling;"
+             "while(e?e.getAttribute('data-word')!=='%d':false);if(e)e.scrollIntoView();this.blur()")
+WORD_BACK = ("var e=this.closest('.form-target');do e=e.previousElementSibling;"
+             "while(e?!e.classList.contains('word-list'):false);if(e)e.scrollIntoView();this.blur()")
 BACK = ("var e=this.closest('.form-target');do e=e.previousElementSibling;"
         "while(e?!e.classList.contains('described'):false);if(e)e.scrollIntoView();this.blur()")
 
@@ -234,11 +241,22 @@ def link_forms(content):
                      for line, position in zip(lines, positions))
     out, last = [content[:found.start()], '<div class="lexin-form-note described" dir="ltr">', linked, '</div>'], 0
     for position, number in numbers.items():
-        arrow = (f'<button type="button" class="form-back" aria-label="Back to the list" onclick="{BACK}">↑</button>'
+        arrow = (f'<button type="button" class="form-back" aria-label="Back to the list" onclick="{BACK}">{ARROW}</button>'
                  if position else '')  # The first entry is right below the list.
         out += [after[last:position], f'<div class="form-target" data-form="{number}">{arrow}</div>']
         last = position
     return ''.join(out) + after[last:]
+
+
+def word_jump(number, text):
+    """A word of the list on a reverse card with several words: a tap goes to its dictionary cards."""
+    return f'<button type="button" class="form-jump" onclick="{WORD_JUMP % number}">{text}</button>'
+
+
+def word_target(number):
+    """Where word_jump goes, with the arrow back to the list."""
+    return (f'<div class="form-target" data-word="{number}"><button type="button" class="form-back" '
+            f'aria-label="Back to the list" onclick="{WORD_BACK}">{ARROW}</button></div>')
 
 
 def page_links(content):

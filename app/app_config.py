@@ -79,10 +79,12 @@ def load_config(path, check_files=True):
                 raise ConfigError(f'Missing {section}.{key}')
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
                      'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead'} if section == 'runtime' else
-                    {'order', 'first_row', 'last_row'} if section == 'input' else {'word'} if section == 'audio' else
+                    {'order', 'first_row', 'last_row', 'mark_last_row'} if section == 'input' else {'word'} if section == 'audio' else
                     {'saved_decks', 'tags', 'show_tags', 'subdecks', 'subdeck_tags', 'compact_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
             raise ConfigError(f'Unknown setting in [{section}]: {set(data[section]) - set(keys) - optional}')
+    if type(data['input'].get('mark_last_row', False)) is not bool:
+        raise ConfigError('input.mark_last_row must be true or false: colour the last row a run did in the workbook')
     if type(data['output'].get('skip_not_found', True)) is not bool:
         raise ConfigError('output.skip_not_found must be true or false')
     cache = data.setdefault('dictionary_cache', {'enabled': True, 'path': 'Cache/dictionaries.sqlite3', 'refresh': False})
@@ -92,9 +94,10 @@ def load_config(path, check_files=True):
             or not cache.get('path', 'Cache/dictionaries.sqlite3').strip()):
         raise ConfigError('dictionary_cache requires enabled/refresh booleans and a non-empty path')
     meaning = data.setdefault('meaning', {'enabled': True})
-    if (not isinstance(meaning, dict) or set(meaning) - {'enabled', 'html'}
+    if (not isinstance(meaning, dict) or set(meaning) - {'enabled', 'html', 'title'}
+            or not isinstance(meaning.get('title', ''), str)
             or type(meaning.get('enabled', True)) is not bool or type(meaning.get('html', False)) is not bool):
-        raise ConfigError('meaning.enabled and meaning.html must be true or false')
+        raise ConfigError('meaning.enabled and meaning.html must be true or false, and meaning.title text')
     monitor = data.setdefault('monitor', {})  # Worker tests and Telegram reports in the GUI (app.gui.monitor).
     if not isinstance(monitor, dict) or set(monitor) - {'test_every_minutes', 'report_every_minutes',
                                                         'telegram_chat_id', 'telegram_proxy'}:

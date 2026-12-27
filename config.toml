@@ -20,6 +20,7 @@ refresh = false                # true fetches again; set back to false for reuse
 [meaning]
 enabled = true                 # false hides personal meanings for every card type
 html = false                   # true reads Meaning cells as HTML (tables, links, <br>); Excel formatting is then ignored
+title = "meaning"              # Heading over the personal meaning on the card back; empty = no heading
 
 # ======================================================================
 # 01. LANGUAGES
@@ -56,6 +57,7 @@ order = "excel"                # excel = worksheet order; random = shuffle on ea
 max_words = 0                  # 0 = all valid records
 first_row = 0                  # First Excel row to read (row number in Excel); 0 = from the top
 last_row = 0                   # Last Excel row to read; 0 = to the end. Wrong values stop the run
+mark_last_row = false           # true = after a run, the last row it did is coloured green in the workbook
 
 # ======================================================================
 # 03. DICTIONARY SOURCES
@@ -179,6 +181,12 @@ title = "Recall practice"
 instruction = "What is this in {answer_language}?"
 tag = "reverse"
 audio = true                   # Pronunciation on the back only
+
+[cards.direct]                 # Word = the meaning ("know"), Answer = its words ("å vite; å kjenne") or empty: found in the saved Lexin words
+title = ""
+instruction = ""
+tag = "direct"
+audio = true                   # Pronunciation of every answer, on the back only
 
 # ======================================================================
 # 05. AUDIO
