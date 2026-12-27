@@ -56,6 +56,9 @@ CHOICES = {
     'output.formats': ('ordered', ['xlsx', 'csv', 'apkg', 'html', 'json', 'report']),
 }
 FILE_FIELDS = {'input.file': ('.xlsx', '.xlsm', '.xls', '.txt'), 'style.file': ('.css',)}
+# Paths with only a Browse button beside them, by what the button chooses (GuiApp.browse).
+PATH_FIELDS = {'audio.directory': 'folder', 'output.directory': 'folder', 'media.anki_directory': 'folder',
+               'dictionary_cache.path': 'database', 'runtime.browser': 'browser'}
 LONG_TEXT = {'info.text'}
 # Settings that take a name or a zero-based number (sheet name or index, column header or index).
 NAME_OR_INDEX = {'input.sheet', 'input.word_column'}
@@ -121,6 +124,8 @@ def _field(path, item):
     if dotted in FILE_FIELDS:
         field['mode'] = 'file'
         field['extensions'] = list(FILE_FIELDS[dotted])
+    if dotted in PATH_FIELDS and kind == 'str':
+        field['mode'], field['browse'] = 'path', PATH_FIELDS[dotted]
     return field
 
 
@@ -150,6 +155,7 @@ def _groups(table, path):
 ADDED_SETTINGS = (
     ('input', 'mark_last_row', False, 'true = after a run, the last row it did is coloured green in the workbook'),
     ('meaning', 'title', 'meaning', 'Heading over the personal meaning on the card back; empty = no heading'),
+    ('runtime', 'browser', '', '"" = the Chromium the program downloads; chrome or msedge = the one on this computer; or a browser\'s path'),
     ('media', 'copy', True, "Copy the cards' audio and images into anki_directory; false = never"),
     ('cards.normal', 'form_links', True, 'lyst: a tap on "is the neuter form of lys" on the card goes to that entry; false = plain text'),
     ('anki', 'tags', '', 'Tags for every card of the deck, with commas between them: "Kapittel3, A2"'),

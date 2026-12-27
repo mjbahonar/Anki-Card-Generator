@@ -78,13 +78,15 @@ def load_config(path, check_files=True):
             if key not in data[section]:
                 raise ConfigError(f'Missing {section}.{key}')
         optional = ({'source_timeout_seconds', 'parallel_lookups', 'worker_proxies', 'random_delay',
-                     'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead'} if section == 'runtime' else
+                     'rate_limit_wait_minutes', 'rate_limit_wait_seconds', 'rate_limit_retries', 'lookahead', 'browser'} if section == 'runtime' else
                     {'order', 'first_row', 'last_row', 'mark_last_row'} if section == 'input' else {'word'} if section == 'audio' else
                     {'saved_decks', 'tags', 'show_tags', 'subdecks', 'subdeck_tags', 'compact_decks'} if section == 'anki' else {'skip_not_found'} if section == 'output' else set())
         if section != 'sources' and set(data[section]) - set(keys) - optional:
             raise ConfigError(f'Unknown setting in [{section}]: {set(data[section]) - set(keys) - optional}')
     if type(data['input'].get('mark_last_row', False)) is not bool:
         raise ConfigError('input.mark_last_row must be true or false: colour the last row a run did in the workbook')
+    if not isinstance(data['runtime'].get('browser', ''), str):
+        raise ConfigError('runtime.browser must be "" (the downloaded Chromium), chrome, msedge or the path of a browser')
     if type(data['output'].get('skip_not_found', True)) is not bool:
         raise ConfigError('output.skip_not_found must be true or false')
     cache = data.setdefault('dictionary_cache', {'enabled': True, 'path': 'Cache/dictionaries.sqlite3', 'refresh': False})
@@ -217,8 +219,9 @@ def load_config(path, check_files=True):
     if data['audio']['english_accent'] not in ['us', 'uk']:
         raise ConfigError('audio.english_accent must be us or uk')
     from app.anki_exporter import COMPACT_MODEL_ID
+    from app.exercises import KINDS
     base = data.get('practice', {}).get('model_id_base', 1559328500)
-    if compact and (data['anki']['model_id'] == COMPACT_MODEL_ID or type(base) is int and base <= COMPACT_MODEL_ID < base + 5):
+    if compact and (data['anki']['model_id'] == COMPACT_MODEL_ID or type(base) is int and base <= COMPACT_MODEL_ID < base + len(KINDS) - 1):
         raise ConfigError(f'anki.compact_decks: the compact note type needs ID {COMPACT_MODEL_ID} for itself; '
                           'change anki.model_id or practice.model_id_base')
     if data['anki']['model_id'] in [1559328410, 1559328412, 1559328440, 1559328450]:

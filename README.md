@@ -30,24 +30,21 @@ Anki Card Generator is a free, open-source Python program for language learners.
 
 ## Quick start
 
-You need [Python 3.11 or newer](https://www.python.org/downloads/). Download or clone this repository and open a terminal in its folder.
+Download or clone this repository.
 
-**1. Install** (once)
-
-```powershell
-python -m pip install -r requirements.txt
-python -m playwright install chromium
-```
-
-**2. Add your words.** Copy `Template.xlsx` to `Input.xlsx` and write your words under `Word`. The other columns are optional.
-
-**3. Open the settings window** and press **Run**.
+**1. Start it.** On Windows, double-click `Start.bat`. On other systems, or in a terminal, install [Python 3.11 or newer](https://www.python.org/downloads/) and run this in the program's folder:
 
 ```powershell
 python main.py --gui
 ```
 
-On Windows, double-click `Add to Start menu.bat` once to get an **Anki Card Generator** shortcut with its own icon, here and in the Start menu. To keep it on the taskbar, right-click it in the Start menu and choose **Pin to taskbar**. Its console window starts minimized; closing it closes the program. After moving the folder, run the file again.
+The first start downloads what is missing: the Python packages, then a browser for reading the dictionaries (Chromium, about 320 MB). `Start.bat` also offers to install Python if you don't have it. The **Setup** page of the window shows the progress. If you would rather use the Chrome or Edge you already have, press **Stop** there and choose it under *Browser to use*.
+
+**2. Add your words.** On the Setup page, press **Make it from the template** and write your words under `Word` in the new `Input.xlsx`. The other columns are optional. You can also choose a file of your own.
+
+**3. Press Run.**
+
+The Setup page also has every file and folder the program uses (database, audio, output, Anki media, card style), and switches for an icon in the Start menu or on the desktop. To keep it on the taskbar, right-click it in the Start menu and choose **Pin to taskbar**. Its console window starts minimized; closing it closes the program.
 
 **4. Import the deck.** Open the `.apkg` file from the `Output` folder in Anki or AnkiDroid.
 

@@ -407,7 +407,7 @@ def audio_folder(folder):
     return info
 
 
-SITE_URLS = {  # Home pages the proxy test opens, one per dictionary.
+SITE_URLS = {  # Home pages, one per dictionary: opened by the proxy test, linked on the Dictionaries page.
     'lexin': 'https://lexin.oslomet.no/', 'fastdic': 'https://fastdic.com/',
     'oxford': 'https://www.oxfordlearnersdictionaries.com/', 'cambridge': 'https://dictionary.cambridge.org/',
     'dict_com': 'https://www.dict.com/', 'faraazin': 'https://www.faraazin.ir/', 'b_amooz': 'https://dic.b-amooz.com/',

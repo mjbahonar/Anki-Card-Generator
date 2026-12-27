@@ -20,6 +20,7 @@ const ICONS = {
   advanced: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   dictionary: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/><circle cx="11.5" cy="9.5" r="3"/><path d="m14 12 2.5 2.5"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  setup: '<path d="M12 3v11m0 0-4-4m4 4 4-4"/><rect x="3" y="16" width="18" height="5" rx="1.5"/><path d="M17 18.5h.01"/>',
   other: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
 };
 // Flags for the interface language picker, drawn inline (flag emoji do not render on Windows).
@@ -194,7 +195,7 @@ async function load(keepBanner = false) {
   $('#language-picker').hidden = info.languages.length < 2;
 
   state.schema = info.schema;
-  info.schema.tabs.push({ id: 'dictionary', groups: [] }, { id: 'database', groups: [] }); // Not part of config.toml.
+  info.schema.tabs.push({ id: 'dictionary', groups: [] }, { id: 'database', groups: [] }, { id: 'setup', groups: [] }); // Not part of config.toml.
   state.fields.clear(); state.baseline.clear(); state.values.clear(); state.invalid.clear();
   for (const tab of info.schema.tabs) for (const group of tab.groups) for (const field of group.fields) {
     const key = dotted(field.path);
@@ -274,6 +275,7 @@ function renderPage() {
   const page = $('#page');
   document.querySelector('.content')?.classList.toggle('content-wide', tab.id === 'dictionary');
   // The calm theme shows the run log beside the settings; these two pages use the whole width themselves.
+  if (tab.id === 'setup') { document.body.dataset.page = 'settings'; page.replaceChildren(renderSetup()); return; }
   document.body.dataset.page = tab.id === 'dictionary' || tab.id === 'database' ? tab.id : 'settings';
   if (tab.id === 'dictionaries') page.replaceChildren(renderSources(tab));
   else if (tab.id === 'database') page.replaceChildren(renderDatabase());
@@ -386,6 +388,7 @@ function textControl(field, id, value) {
       options.map((option) => el('option', { value: option, text: t('option.' + option, {}, option), selected: option === value })));
   }
   if (field.mode === 'file') return fileControl(field, id, value);
+  if (field.mode === 'path') return pathControl(field, id, value);
   const suggestions = field.mode === 'suggest' ? field.options : null;
   const input = el('input', { id, type: 'text', value, spellcheck: 'false', oninput: (e) => setValue(field, e.target.value) });
   if (!suggestions || !suggestions.length) return input;
@@ -417,6 +420,45 @@ function fileInfo(info) {
     ...(info.skipped > info.problems.length ? ['…'] : [])].join('\n')]);
   return el('dl', { class: 'file-info' }, rows.flatMap(([key, value]) => [
     el('dt', { text: t(key) }), el('dd', { dir: 'auto', class: key === 'info.skipped' ? 'bad' : '', text: value })]));
+}
+
+// A folder, the database or the browser: its path, a Browse button and whether it is there.
+function pathControl(field, id, value) {
+  const status = el('span', { class: 'file-status', 'aria-live': 'polite' });
+  const browser = field.browse === 'browser';
+  const check = async () => {
+    const path = input.value.trim();
+    const name = browser && (!path || ['chrome', 'msedge'].includes(path.toLowerCase()));  // Not a path.
+    if (!path || name) { status.textContent = ''; return; }
+    try {
+      const found = await api('GET', '/api/path?check=' + encodeURIComponent(path));
+      if (path !== input.value.trim()) return;  // Changed meanwhile.
+      const right = found.exists && found.folder === (field.browse === 'folder');
+      status.className = 'file-status ' + (right ? 'ok' : browser || found.exists ? 'bad' : '');
+      status.textContent = right ? t('file.found') + (found.bytes ? ' · ' + formatBytes(found.bytes) : '')
+        : found.exists ? t(field.browse === 'folder' ? 'path.not_folder' : 'path.not_file')
+          : t(browser ? 'path.missing' : 'path.new');  // Folders and the database are made when they are first needed.
+    } catch (e) { status.textContent = e.error; }
+  };
+  let timer = null;
+  const put = (next) => { input.value = next; setValue(field, next); showPick(); check(); };
+  const input = el('input', { id, type: 'text', value, spellcheck: 'false', dir: 'ltr', placeholder: browser ? t('browser.placeholder') : '',
+    oninput: (e) => { setValue(field, e.target.value); showPick(); clearTimeout(timer); timer = setTimeout(check, 350); } });
+  const pick = browser ? el('div', { class: 'segmented style-pick', role: 'group' }) : null;
+  const showPick = () => pick?.replaceChildren(...['', 'chrome', 'msedge'].map((name) => {
+    const on = input.value.trim().toLowerCase() === name;
+    return el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), text: t('browser.' + (name || 'chromium')), onclick: () => put(name) });
+  }));
+  const browse = el('button', { type: 'button', class: 'btn small', text: t('file.browse'), onclick: async () => {
+    browse.disabled = true;
+    try {
+      const result = await api('POST', '/api/browse', { kind: field.browse, current: ['', 'chrome', 'msedge'].includes(input.value) ? '' : input.value });
+      if (result.path) put(result.path);
+    } catch (e) { banner('error', e.error); } finally { browse.disabled = false; }
+  } });
+  showPick();
+  check();
+  return el('div', { class: 'file-control' }, pick, el('div', { class: 'file-row' }, input, browse), status);
 }
 
 function fileControl(field, id, value) {
@@ -690,7 +732,9 @@ function renderSources(tab) {
         el('div', { class: 'source-text' },
           el('span', { class: 'source-name', text: groupTitle(group) }),
           enabledField && enabledField.help ? el('span', { class: 'source-desc',
-            text: t('help.' + dotted(enabledField.path), {}, enabledField.help) }) : null),
+            text: t('help.' + dotted(enabledField.path), {}, enabledField.help) }) : null,
+          (state.info.site_urls || {})[name] ? el('a', { class: 'source-site', dir: 'ltr', href: state.info.site_urls[name], target: '_blank', rel: 'noopener noreferrer',
+            title: t('source.site'), text: state.info.site_urls[name].replace(/^https:\/\/(www\.)?|\/$/g, '') }) : null),
         el('div', { class: 'source-tools' },
           el('button', { class: 'icon-btn', title: t('source.up'), 'aria-label': t('source.up'), disabled: index === 0, html: CHEVRON_UP, onclick: () => move(-1) }),
           el('button', { class: 'icon-btn', title: t('source.down'), 'aria-label': t('source.down'), disabled: index === total - 1, html: CHEVRON_DOWN, onclick: () => move(1) }),
@@ -934,6 +978,61 @@ function renderTelegram() {
         el('div', { class: 'cache-row' }, save, message), status));
   }).catch((e) => card.replaceChildren(el('div', { class: 'card-body', text: e.error || String(e) })));
   return card;
+}
+
+// ---------------------------------------------------------------- setup page
+// What the program needs, in one place: downloads, paths and the shortcuts with its icon (app/first_run.py).
+const SETUP_PATHS = ['input.file', 'dictionary_cache.path', 'audio.directory', 'output.directory', 'media.anki_directory', 'style.file'];
+function renderSetup() {
+  const wrap = el('div', { class: 'setup' });
+  const needs = el('div', { class: 'card' }), icons = el('div', { class: 'card' });
+  const head = (key, hint) => el('div', { class: 'card-head' }, el('h2', { text: t(key) }), hint ? el('span', { class: 'hint', text: hint }) : null);
+  const field = (key) => state.fields.has(key) ? renderField(state.fields.get(key)) : null;
+  const row = (title, ok, text, help, ...controls) => el('div', { class: 'field' },
+    el('div', { class: 'field-label' }, el('label', { text: title })),
+    el('div', { class: 'field-control' }, el('div', { class: 'cache-row' }, el('span', { class: 'file-status ' + (ok ? 'ok' : 'bad'), text }), ...controls)),
+    help ? el('div', { class: 'field-help', text: help }) : null);
+  const drawIcons = (shortcuts) => {
+    const places = Object.keys(shortcuts);
+    icons.hidden = !places.length;
+    icons.replaceChildren(head('setup.icon'), el('div', { class: 'card-body' }, places.map((where) => {
+      const input = el('input', { id: 'shortcut-' + where, type: 'checkbox', checked: shortcuts[where], onchange: async () => {
+        input.disabled = true;
+        try { drawIcons((await api('POST', '/api/setup/shortcut', { where, on: input.checked })).shortcuts); }
+        catch (e) { input.checked = !input.checked; input.disabled = false; banner('error', e.error); }
+      } });
+      return el('div', { class: 'field' }, el('div', { class: 'field-label' }, el('label', { for: 'shortcut-' + where, text: t('setup.icon_' + where) })),
+        el('div', { class: 'field-control' }, el('label', { class: 'switch' }, input, el('span'))),
+        el('div', { class: 'field-help', text: t('setup.icon_' + where + '_help') }));
+    })));
+  };
+  const fill = async () => {
+    let s;
+    try { s = await api('GET', '/api/setup'); } catch (e) { needs.replaceChildren(el('div', { class: 'card-body', text: e.error || String(e) })); return; }
+    const missing = s.packages.filter((p) => !p.ok);
+    const list = el('div', { class: 'setup-packages', dir: 'ltr' }, s.packages.map((p) => el('span', { class: 'form-chip' + (p.ok ? '' : ' bad'), text: p.name + (p.version && p.version !== '?' ? ' ' + p.version : '') })));
+    const download = el('button', { type: 'button', class: 'btn primary small', text: t('setup.download'), disabled: state.job.running, 'data-idle': true, onclick: () => start('setup') });
+    const makeInput = el('button', { type: 'button', class: 'btn small', text: t('setup.make_input'), onclick: async () => {
+      makeInput.disabled = true;
+      try { const made = await api('POST', '/api/setup/input', {}); renderPage(); banner('ok', t('setup.input_made', { name: made.name })); }
+      catch (e) { banner('error', e.error); makeInput.disabled = false; }
+    } });
+    const used = s.browser ? s.browser_ok : Boolean(s.chromium);
+    needs.replaceChildren(head('setup.needs', used && !missing.length ? t('setup.ready') : t('setup.not_ready')), el('div', { class: 'card-body' },
+      row(t('setup.python'), true, s.python, s.python_path),
+      row(t('setup.packages'), !missing.length, missing.length ? t('setup.missing', { names: missing.map((p) => p.name).join(', ') }) : t('setup.all_installed', { count: s.packages.length }), '', missing.length ? download : null),
+      list,
+      row(t('setup.chromium'), Boolean(s.chromium) || used, s.chromium ? t('setup.downloaded') : t(used ? 'setup.not_needed' : 'setup.not_downloaded'), s.chromium || t('setup.chromium_help'),
+        s.chromium || missing.length ? null : download),
+      field('runtime.browser'),
+      s.input_missing ? row(t('setup.input'), false, t('setup.input_missing', { name: s.input_missing }), t('setup.input_help'), makeInput) : null));
+    drawIcons(s.shortcuts);
+  };
+  needs.append(el('div', { class: 'card-body db-loading', text: t('setup.checking') }));
+  icons.hidden = true;
+  wrap.append(needs, el('div', { class: 'card' }, head('setup.paths'), el('div', { class: 'card-body' }, SETUP_PATHS.map(field))), icons);
+  fill();
+  return wrap;
 }
 
 function renderSettingsFile() {
@@ -2018,8 +2117,10 @@ function renderLexinAudio() {
 
 const PARALLEL_JOBS = ['run', 'fetch_lexin', 'fetch_lexin_audio']; // As in server.py: workers can change while they run.
 
+const jobStopped = (job) => job.returncode === 2 && (PARALLEL_JOBS.includes(job.kind) || job.kind === 'setup');
 function finishText(job) {
   if (job.returncode === 0) return t('status.done');
+  if (job.kind === 'setup' && jobStopped(job)) return t('status.download_stopped');
   if (job.returncode === 2 && PARALLEL_JOBS.includes(job.kind)) return t(job.kind === 'run' ? 'status.stopped' : 'status.fetch_stopped');
   return t('status.failed', { code: job.returncode });
 }
@@ -2054,7 +2155,7 @@ function refreshChrome() {
   $('#progress').hidden = !(running && progress);
   if (running) {
     dot.className = 'dot busy';
-    let text = state.job.stopping ? t('status.stopping') : state.job.kind === 'check' ? t('status.checking') : t('status.running');
+    let text = state.job.stopping ? t('status.stopping') : state.job.kind === 'check' ? t('status.checking') : state.job.kind === 'setup' ? t('status.downloading') : t('status.running');
     if (progress && !state.job.stopping) {
       text = t('status.progress', progress);
       $('#progress-bar').style.width = (100 * progress.current / progress.total) + '%';
@@ -2067,7 +2168,7 @@ function refreshChrome() {
     dot.className = 'dot dirty';
     $('#status').textContent = t('status.unsaved', { count });
   } else if (state.job.kind && state.job.returncode) {
-    dot.className = state.job.returncode === 2 && PARALLEL_JOBS.includes(state.job.kind) ? 'dot dirty' : 'dot bad';
+    dot.className = jobStopped(state.job) ? 'dot dirty' : 'dot bad';
     $('#status').textContent = finishText(state.job);
   } else {
     dot.className = 'dot';
@@ -2284,7 +2385,7 @@ async function poll() {
     if (job.running) { state.poller = setTimeout(poll, 500); return; }
     state.poller = null;
     if (job.kind && job.returncode) showLog(true);
-    if (state.tab === 'database') renderPage();
+    if (state.tab === 'database' || (state.tab === 'setup' && job.kind === 'setup')) renderPage();
   } catch (error) {
     state.poller = setTimeout(poll, 2000);
     $('#log-status').textContent = error.error;
@@ -2301,6 +2402,7 @@ function takeToken() {
   const match = location.hash.match(/token=([\w-]+)/);
   if (match) {
     sessionStorage.setItem('gui.token', match[1]);
+    if (new URLSearchParams(location.search).get('page') === 'setup') { state.tab = 'setup'; showLog(true); }  // First start: the download is going on.
     history.replaceState(null, '', location.pathname);
   }
   state.token = sessionStorage.getItem('gui.token') || '';

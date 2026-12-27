@@ -144,6 +144,8 @@ model_id = 1559328451
 - **Security.** The server listens on localhost only. API requests need a random per-session token from the printed link, and requests from other hosts or web origins are refused.
 - **Languages.** English and Persian (فارسی). Pick the language at the bottom of the side bar; the choice is remembered. Persian is right-to-left and uses the Vazirmatn font from `fonts/` (OFL); paths, codes and IDs stay left-to-right. English text is in `app/gui/i18n.py`, Persian in `app/gui/strings_fa.py`; to add a language, add a module like `strings_fa.py` and register it at the end of `i18n.py`. Missing keys fall back to English. Messages from `main.py` (log, validation errors) stay English.
 
+`main.py` checks `requirements.txt` before its other imports (`app/first_run.py`, standard library only) and installs with pip only the packages this Python lacks, never the whole list, so versions other programs use stay. `python main.py --setup` (or `--setup packages` / `--setup browser`) does the downloads without the window. When `runtime.browser` is empty and Playwright's Chromium is missing, `--gui` starts its download and opens the Setup page; Stop ends it. `add-shortcut.ps1 -Folder <folder> -Python <python.exe>` makes one shortcut, as the page's switches do.
+
 The GUI needs `tomlkit` (included in `requirements.txt`). It does not change `app.api`, the card output or the Anki schema.
 
 ## Troubleshooting
@@ -158,7 +160,7 @@ Each word shows `OK`, `EMPTY` or `FAIL` for each source, its elapsed time and au
 | --- | --- |
 | A dictionary is missing | Its `enabled` setting, language compatibility and the run's `*_errors.json` report |
 | Google translation is empty | HTTP 429 or another source error; wait before retrying or disable this source |
-| Browser unavailable | Run `python -m playwright install chromium` in the same Python environment |
+| Browser unavailable | Press Download on the Setup page or run `python main.py --setup browser`; or set `runtime.browser` to `chrome`, `msedge` or a browser's path |
 | Wrong words or input error | `input.file`, `sheet`, `header` and `word_column`; run `python main.py --check` |
 | A source stops returning content | The site's availability or changed markup; other sources can still complete |
 

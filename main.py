@@ -1,5 +1,8 @@
 """Unified application. Edit config.toml, then run python main.py."""
 import argparse
+if __name__ == '__main__':  # The first run downloads the packages the imports below need.
+    from app.first_run import ensure_packages
+    ensure_packages()
 from collections import Counter
 import signal
 from contextlib import nullcontext
@@ -974,6 +977,8 @@ def main(argv=None):
                             'database file alone holds them (the folders are left as they are)')
     modes.add_argument('--export-styles', action='store_true',
                        help='Write every card style whole into "Styles/For Anki", to paste into Anki by hand')
+    modes.add_argument('--setup', nargs='?', const='all', choices=['all', 'packages', 'browser'],
+                       help='Download what the program needs and does not have yet: Python packages and the browser')
     modes.add_argument('--gui', action='store_true', help='Open the settings window for config.toml')
     parser.add_argument('--dry-run', action='store_true', help='With --split-audio, only show what would move')
     parser.add_argument('--limit', type=int, metavar='N', help='With --fetch-lexin-audio, about this many forms')
@@ -995,7 +1000,7 @@ def main(argv=None):
     if args.source and args.clear_cache is None and args.refresh_word is None:
         parser.error('--source requires --clear-cache or --refresh-word')
     if args.database_only and (args.check or args.gui or args.clear_cache is not None or args.clear_source_cache
-                               or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin or args.fetch_lexin_audio
+                               or args.setup or args.refresh_word is not None or args.refresh_offline or args.fetch_lexin or args.fetch_lexin_audio
                                or args.upgrade_cache or args.split_audio or args.build_search_index or args.pack_audio):
         parser.error('--database-only is a kind of run; it cannot be combined with another mode')
     if args.limit is not None and (not args.fetch_lexin_audio or args.limit < 1):
@@ -1008,6 +1013,10 @@ def main(argv=None):
         # The GUI's Stop button sends Ctrl+Break on Windows; treat it like Ctrl+C so finished words are saved.
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
     try:
+        if args.setup:
+            from app.first_run import setup
+            with StopRequest() as stopping:
+                return setup(args.setup, lambda: stopping.requested or bool(stopping.file and stopping.file.exists()))
         if args.gui:
             try:
                 from app.gui.server import serve

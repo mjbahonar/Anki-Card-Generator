@@ -140,6 +140,7 @@ class GuiApp:
         self._dictionaries = {}  # Database path -> (file stamp, dictionaries saved in it).
         self.indexing = {}  # Database name -> what the search indexer is doing there (shown on the Dictionary page).
         self.worker_tests = []  # The run monitor's last test of each worker (app.gui.monitor).
+        self._chromium = None  # Folder of the downloaded browser once found; looking for it takes a second.
 
     # Tasks -----------------------------------------------------------------
     def look(self):
@@ -302,13 +303,74 @@ class GuiApp:
     def style_names(self):
         return {name: style_name(self.config_path.parent / name) for name in self.style_files()}
 
+    BROWSE = {  # What /api/browse can choose: the dialog's title and file types.
+        'input': ('Choose a workbook or a text file', ('Word lists (Excel or text)', '*.xlsx *.xlsm *.xls *.txt')),
+        'style': ('Choose a style sheet', ('Style sheets', '*.css')),
+        'database': ('Choose a database', ('SQLite databases', '*.sqlite3 *.sqlite *.db')),
+        'browser': ('Choose a browser (Chrome, Edge or another Chromium)', *([('Programs', '*.exe')] if os.name == 'nt' else [])),
+        'folder': ('Choose a folder',),
+    }
+
+    def setup_state(self):
+        """What the Setup page shows: packages, browser, files and folders, shortcuts (app.first_run)."""
+        from app import first_run
+        settings = self._settings()
+        if not self._chromium:
+            self._chromium = first_run.chromium_ready()
+        file = self.resolve(settings.get('input', {}).get('file', '')) if settings.get('input', {}).get('file') else None
+        return {'python': sys.version.split()[0], 'python_path': sys.executable, 'packages': first_run.packages(),
+                'chromium': self._chromium, 'browsers': first_run.installed_browsers(),
+                'browser': str(settings.get('runtime', {}).get('browser', '') or ''),
+                'browser_ok': self.browser_ok(settings), 'shortcuts': first_run.shortcuts(),
+                'input_missing': file.name if file and not file.is_file() and file.suffix.lower() == '.xlsx' else ''}
+
+    def browser_ok(self, settings=None):
+        """Whether the browser runtime.browser names is there."""
+        from app import first_run
+        chosen = str((settings or self._settings()).get('runtime', {}).get('browser', '') or '').strip()
+        if not chosen:
+            if not self._chromium:
+                self._chromium = first_run.chromium_ready()
+            return bool(self._chromium)
+        if chosen.lower() in first_run.BROWSERS:
+            return chosen.lower() in first_run.installed_browsers()
+        return self.resolve(chosen).is_file()
+
+    def path_state(self, value):
+        """{'exists', 'folder', 'bytes'} of a path as the form has it."""
+        path = self.resolve(value) if value.strip() else None
+        found = bool(path and path.exists())
+        return {'exists': found, 'folder': bool(found and path.is_dir()),
+                'bytes': path.stat().st_size if found and path.is_file() else 0}
+
+    def make_input(self):
+        """The first word list: a copy of Template.xlsx under the name in input.file. Never replaces a file."""
+        path = self.resolve(self._settings()['input']['file'])
+        if path.suffix.lower() != '.xlsx':
+            raise ValueError('The input file must end with .xlsx')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('xb') as stream:
+            stream.write((self.launcher.parent / 'Template.xlsx').read_bytes())
+        return path.name
+
+    def first_download(self):
+        """At the start of the window: download the browser when the one to use is Chromium and it is not there."""
+        try:
+            if not str(self._settings().get('runtime', {}).get('browser', '') or '').strip() and not self.browser_ok():
+                self.start('setup', ['--setup', 'browser'])
+                return True
+        except (OSError, ValueError, RuntimeError):
+            pass
+        return False
+
     def browse(self, kind, current=''):
         """Native "Open file" dialog on this computer; returns a path relative to config.toml when possible."""
         import tkinter as tk
         from tkinter import filedialog
-        types = ([('Word lists (Excel or text)', '*.xlsx *.xlsm *.xls *.txt'), ('All files', '*.*')] if kind == 'input'
-                 else [('Style sheets', '*.css'), ('All files', '*.*')])
-        start = self.resolve(current).parent if current else self.config_path.parent
+        title, *types = self.BROWSE[kind]
+        start = self.resolve(current) if current else self.config_path.parent
+        if kind != 'folder':
+            start = start.parent
         if not start.is_dir():
             start = self.config_path.parent
         with self.dialog_lock:
@@ -316,8 +378,11 @@ class GuiApp:
             try:
                 root.withdraw()
                 root.attributes('-topmost', True)
-                chosen = filedialog.askopenfilename(parent=root, initialdir=str(start), filetypes=types,
-                                                    title='Choose a workbook or a text file' if kind == 'input' else 'Choose a style sheet')
+                if kind == 'folder':
+                    chosen = filedialog.askdirectory(parent=root, initialdir=str(start), title=title)
+                else:
+                    chosen = filedialog.askopenfilename(parent=root, initialdir=str(start), title=title,
+                                                        filetypes=[*types, ('All files', '*.*')])
             finally:
                 root.destroy()
         if not chosen:
@@ -616,13 +681,14 @@ class GuiApp:
 
     def state(self, language):
         from app import __version__
+        from app.gui.tools import SITE_URLS
         from app.sources import SOURCE_SPECS
         return {'strings': i18n.strings(language), 'languages': i18n.languages(),
                 'config_path': str(self.config_path), 'app_version': __version__,
                 'schema': config_doc.describe(self.config_path), 'input_files': self.input_files(),
                 'style_files': self.style_files(), 'style_names': self.style_names(),
                 'cache_sources': list(SOURCE_SPECS), 'source_titles': {name: spec.title for name, spec in SOURCE_SPECS.items()},
-                'job': self.job_state()}
+                'site_urls': SITE_URLS, 'job': self.job_state()}
 
     def open_folder(self, what):
         settings = self._settings()
@@ -739,6 +805,10 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK if found else HTTPStatus.NOT_FOUND, found or {'error': 'Not found'})
                 if route == '/api/job':
                     return self._send(HTTPStatus.OK, app.job_state(int(params.get('since', 0))))
+                if route == '/api/setup':
+                    return self._send(HTTPStatus.OK, app.setup_state())
+                if route == '/api/path':
+                    return self._send(HTTPStatus.OK, app.path_state(params.get('check', '')))
                 if route == '/api/monitor':
                     from app.gui import monitor
                     return self._send(HTTPStatus.OK, monitor.card_state(app))
@@ -796,6 +866,8 @@ def make_handler(app, port_holder):
                         if body.get('which') not in ('missing', 'input', 'all'):
                             raise ValueError('Unknown choice of forms')
                         extra = ['--fetch-lexin-audio', body['which']]
+                    elif kind == 'setup':
+                        extra = ['--setup']
                     elif kind == 'upgrade_cache':
                         extra = ['--upgrade-cache']
                     elif kind == 'clear_cache':
@@ -902,9 +974,14 @@ def make_handler(app, port_holder):
                     return self._send(HTTPStatus.OK, app.input_info(body))
                 if self.path == '/api/browse':
                     kind = body.get('kind')
-                    if kind not in ('input', 'style'):
+                    if kind not in app.BROWSE:
                         raise ValueError('Unknown file kind')
                     return self._send(HTTPStatus.OK, {'path': app.browse(kind, str(body.get('current') or ''))})
+                if self.path == '/api/setup/shortcut':
+                    from app.first_run import set_shortcut
+                    return self._send(HTTPStatus.OK, {'shortcuts': set_shortcut(body.get('where'), body.get('on') is True)})
+                if self.path == '/api/setup/input':
+                    return self._send(HTTPStatus.OK, {'name': app.make_input()})
                 if self.path == '/api/open':
                     app.open_folder(body.get('what'))
                     return self._send(HTTPStatus.OK, {})
@@ -931,8 +1008,13 @@ def create_server(config_path, launcher, port=0):
 def serve(config_path, launcher, port=0, open_browser=True):
     server, app = create_server(config_path, launcher, port)
     url = f'http://127.0.0.1:{server.server_address[1]}/#token={app.token}'
+    downloading = app.first_download()
+    if downloading:
+        url = url.replace('/#', '/?page=setup#')
     print(f'Settings GUI: {url}\nKeep this window open while you use the GUI. Press Ctrl+C here to close it.', flush=True)
     app.start_indexer()
+    if downloading:
+        print('Downloading the browser the program needs; its progress is in the window.', flush=True)
     if open_browser:
         webbrowser.open(url)
     try:

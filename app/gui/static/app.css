@@ -601,3 +601,10 @@ mark.dict-hit-mark { background: var(--accent-soft); color: var(--accent); font-
   .worker > select, .worker > .proxy-address, .worker > .worker-direct, .worker > .proxy-url, .worker > .worker-test { grid-column: 2; }
   .worker-test { justify-content: flex-start; }
 }
+.setup { display: grid; gap: inherit; }
+.setup > .card + .card { margin-top: 0; }
+.setup-packages { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 14px; }
+.setup-packages .form-chip { font-size: 12px; }
+.setup-packages .form-chip.bad { color: var(--bad); }
+.source-site { font-size: 12px; color: var(--muted); width: fit-content; }
+.source-site:hover { color: var(--accent); }

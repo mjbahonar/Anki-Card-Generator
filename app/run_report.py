@@ -360,8 +360,9 @@ def write_report(config, console_report, rows, input_skips, errors, paths, failu
     page_html = build_html(config, summary, outcomes, sources, status, console_report.started_at, elapsed,
                            [*paths, pdf, png], input_skips, database_only, subdecks)
     from playwright.sync_api import sync_playwright
+    from app.first_run import browser_options
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+        browser = playwright.chromium.launch(headless=True, **browser_options(config))
         try:
             page = browser.new_page(viewport={'width': 850, 'height': 1200}, device_scale_factor=2)
             page.set_content(page_html, wait_until='load')

@@ -145,7 +145,7 @@ If you used an older version, run these once:
 | Problem | What to do |
 | --- | --- |
 | Unsure about the settings | Run `python main.py --check` |
-| The browser is missing | Run `python -m playwright install chromium` again |
+| The browser is missing | Press **Download** on the Setup page, choose Chrome or Edge there, or run `python main.py --setup` |
 | A dictionary failed | The other results are still saved. See `Output/*_errors.json`, then run again |
 | Words are missing from the deck | No dictionary had them; check the spelling. `output.skip_not_found = false` keeps them |
 

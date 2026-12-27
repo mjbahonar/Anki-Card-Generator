@@ -1,5 +1,16 @@
 # Release notes
 
+## v5.32.0 — 2026-12-27
+
+- **The first start downloads what the program needs**: missing Python packages, then the browser that reads the dictionaries. Only what is missing is installed. On Windows, the new `Start.bat` opens the program and offers to install Python when there is none. `python main.py --setup` does the same without the window.
+- **New Setup page** in the settings window: what is installed and what is missing with a Download button, every file and folder the program uses with a Browse button (word list, database, audio, output, Anki media, card style), and a button that makes the first `Input.xlsx` from the template.
+- **Use a browser you already have**: new optional `runtime.browser` (empty = the downloaded Chromium, as before; `chrome`, `msedge` or a path). With Chrome or Edge nothing needs to be downloaded.
+- **Icon switches**: turn the icon on or off in the Start menu, on the desktop and in the program's folder.
+- The Dictionaries page links to each dictionary's website.
+- **Fixed**: with compact decks, a `practice.model_id_base` that gave the `direct` card type the compact note type's ID was not refused.
+- Known limitations: packages are installed into the Python that starts the program. Folders and icons that belong to another computer have to be chosen again after importing settings. Icons and the Python offer are for Windows only; macOS and Linux were not tried.
+- Tested: 571 unit tests, `--check`, flash-cards' 58 tests; a first run in an empty Python environment (packages and browser really downloaded), then a one-word Lexin deck with that browser and with Edge; a stopped download; the Setup page clicked through in English and seen in Persian and at phone width; `Start.bat` with Python, with only the `py` launcher and without Python. The Python installation itself (winget) was not run. During the test Lexin's recordings did not arrive, also with v5.31.0, so those decks were made without audio.
+
 ## v5.31.0 — 2026-12-27
 
 - **New card type `direct`** (*Direct reverse*): a meaning on the front (*know*) and only its words on the back (*å vite*, *å kjenne*, *å kunne*), one line each with its recording. Write them in Answer with `;` between them, or leave Answer empty: the program then takes them from the Lexin words already saved, the more common ones first, and the log shows which. Rows with the same meaning become one card. It is a new note type; existing cards do not change.

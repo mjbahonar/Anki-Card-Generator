@@ -1,0 +1,2 @@
+# Windows runs batch files reliably only with CRLF line ends, also in the ZIP download.
+*.bat text eol=crlf
