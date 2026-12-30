@@ -122,7 +122,8 @@
     & .runbar-actions { flex-wrap: wrap; gap: 4px; }
     & .head-actions { margin-inline-end: 0; }
     & .segmented button { min-width: 28px; padding-inline: 6px; }
-    & .log-panel { inset: 0 0 calc(var(--nav) + 100px); height: auto; border: 0; border-bottom: 1px solid var(--line); }
+    & .log-panel { inset: 0 0 calc(var(--nav) + 73px); height: auto; border: 0; border-bottom: 1px solid var(--line); }
+    & body:has(#save:not(:disabled)) .log-panel { bottom: calc(var(--nav) + 109px); }  /* The bar has Save and Discard too. */
     & .field { grid-template-columns: minmax(0, 1fr); }
     & .segmented { flex-wrap: wrap; }
   }

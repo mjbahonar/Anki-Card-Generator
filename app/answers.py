@@ -115,6 +115,7 @@ def from_words(records, config):
     language = config.section('language')['source']
     path = config.resolve(config.data.get('dictionary_cache', {}).get('path', 'Cache/dictionaries.sqlite3'))
     answers = {}  # Found while deciding; kept for the card, as a search in a large database takes a moment.
+    searched = []
 
     def is_word(text):
         if has_persian(text):
@@ -126,8 +127,9 @@ def from_words(records, config):
                 return True
         except sqlite3.Error:
             pass
-        if not answers:
+        if not searched:  # Said once.
             print('Looking in the saved words for the meanings on direct cards ...', flush=True)
+        searched.append(text)
         try:
             answers[text] = saved_answers(config, text)
         except ValueError:

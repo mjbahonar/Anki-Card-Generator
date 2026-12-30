@@ -545,7 +545,7 @@ function chips(field) {
   items.forEach((item, index) => {
     wrap.append(el('span', { class: 'chip' },
       field.mode === 'ordered' ? el('span', { class: 'n', text: String(index + 1) }) : null,
-      optionName(item),
+      field.options ? optionName(item) : item,  // Your own tags stay as you wrote them.
       field.mode === 'ordered' && index > 0 ? el('button', {
         type: 'button', title: t('list.move_left'), 'aria-label': t('list.move_left'),
         text: document.documentElement.dir === 'rtl' ? '›' : '‹',
@@ -625,7 +625,8 @@ function renderWorkers(countField, proxyField) {
         onclick: () => { setValue(countField, n); draw(); },
       }, el('strong', { text: String(n) }), el('span', { text: n === 1 ? t('workers.speed_1') : t('workers.speed_short', { n }) }))));
     // Workers in use first; the others only when asked for (10 rows are long).
-    const shown = Math.max(count, Math.min(MAX_WORKERS, Number(card.dataset.shown) || 0));
+    // One with a wrong address is always shown, as it keeps the settings from being saved.
+    const shown = Math.max(count, Math.min(MAX_WORKERS, Number(card.dataset.shown) || 0), parsed.findLastIndex((p) => !proxyValid(p)) + 1);
     const rows = parsed.map((p, i) => workerRow(p, i, i < count, { store, redraw: () => { store(); draw(); } }))
       .filter((_, i) => i < shown);
     const testAll = el('button', { type: 'button', class: 'btn small', text: t('workers.test_all'), title: t('workers.test_all_help'),

@@ -72,6 +72,7 @@ class DirectTests(InputCase):
 
     def test_a_run_makes_the_cards_and_says_why_one_is_left_out(self):
         self.lexin()
+        self.data['input'].pop('mark_last_row', None)  # The settings of whoever runs the tests may have it on.
         self.data['sources']['lexin']['enabled'] = False  # No dictionary to look xyzzy up in as a word.
         self.sheet([['know', 'direct'], ['fast', 'direct', 'A', 'rask'], ['xyzzy', 'direct'], ['fast', 'direct', 'B', 'fort; rask', 'note']])
         output = self.run_main()
@@ -126,6 +127,16 @@ class DirectTests(InputCase):
             output = self.run_main()
         self.assertIn('Left out: tiende', output)
         self.assertIn('Words saved: 1/2', output)
+
+    def test_only_the_direct_card_of_a_failed_word_is_reported_as_left_out(self):
+        self.lexin()
+        self.data['output']['formats'] = ['json', 'report']
+        self.sheet([['first', 'reverse', '', 'første'], ['første', 'direct'], ['qqa', 'direct'], ['qqb', 'direct']])
+        with patch('main.dictionary_content', side_effect=RuntimeError('net::ERR_CONNECTION_CLOSED')), \
+                patch('app.run_report.write_report', return_value=[]) as written:
+            output = self.run_main()
+        self.assertEqual([(e['kind'], e['saved']) for e in written.call_args.args[1].words], [('reverse', True)] + [('reverse', False)] * 3)
+        self.assertEqual(output.count('Looking in the saved words'), 1)
 
     def test_rows_with_one_meaning_are_one_card(self):
         self.sheet([['fast', 'direct', 'A', 'rask', 'one'], ['Fast', 'direct', 'B', 'fort؛ rask', 'two'], ['fast', 'reverse', '', 'rask']])

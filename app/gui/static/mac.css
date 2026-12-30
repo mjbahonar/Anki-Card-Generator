@@ -186,6 +186,7 @@
   :root[data-theme="mac"] {
     --side: rgba(240, 240, 245, .95);
     & .tab svg { width: 24px; height: 24px; padding: 4px; }
+    & .tab { padding-block: 2px; gap: 2px; }
     & .card-head { flex-wrap: wrap; gap: 4px 10px; }
   }
 }

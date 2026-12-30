@@ -325,13 +325,13 @@ class GuiApp:
                 'input_missing': file.name if file and not file.is_file() and file.suffix.lower() == '.xlsx' else ''}
 
     def browser_ok(self, settings=None):
-        """Whether the browser runtime.browser names is there."""
+        """Whether the browser runtime.browser names is there; None when that could not be checked."""
         from app import first_run
         chosen = str((settings or self._settings()).get('runtime', {}).get('browser', '') or '').strip()
         if not chosen:
             if not self._chromium:
                 self._chromium = first_run.chromium_ready()
-            return bool(self._chromium)
+            return None if self._chromium is None else bool(self._chromium)
         if chosen.lower() in first_run.BROWSERS:
             return chosen.lower() in first_run.installed_browsers()
         return self.resolve(chosen).is_file()
@@ -356,7 +356,7 @@ class GuiApp:
     def first_download(self):
         """At the start of the window: download the browser when the one to use is Chromium and it is not there."""
         try:
-            if not str(self._settings().get('runtime', {}).get('browser', '') or '').strip() and not self.browser_ok():
+            if not str(self._settings().get('runtime', {}).get('browser', '') or '').strip() and self.browser_ok() is False:
                 self.start('setup', ['--setup', 'browser'])
                 return True
         except (OSError, ValueError, RuntimeError):

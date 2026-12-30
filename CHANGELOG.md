@@ -1,5 +1,17 @@
 # Release notes
 
+## v5.33.1 — 2026-12-30
+
+A second review of v5.33.0; no new features.
+
+- **Fixed**: when Python could not say whether the program's browser is installed (seen once on a busy computer), the window took it for missing and started the 300 MB download. It now asks again, and downloads by itself only when the browser is known to be missing.
+- **Fixed**: a wrong proxy address of a worker that is not in use kept the settings from being saved without being visible. That worker is now shown.
+- **Fixed**: the run report could mark a `reverse` card as left out when a `direct` card of the same word was.
+- **Fixed**: the line *Looking in the saved words* was repeated for every unknown word on a `direct` row.
+- **Fixed**: on a phone, the log left a strip of the page uncovered, and the page names of the macOS look were cut off at the bottom.
+- Known limitations: as in v5.33.0. Why the browser check failed that once is not known; it could not be made to happen again.
+- Tested: 583 unit tests, `--check`, flash-cards' 58 tests; a deck of 13 unusual rows (two words in one cell, capitals, *å*, spaces, words no dictionary has) made with Lexin; the window at phone width in all three looks.
+
 ## v5.33.0 — 2026-12-30
 
 - **`direct` cards from the word alone**: write only the Norwegian word (*første*) and leave Answer empty. The card asks its meaning (*first*); the back has the word, its recording and its whole dictionary card. A word with several meanings gets a line for each. A meaning in Word (*know*, or Persian) still gives a card with only its words, as in v5.31.0.

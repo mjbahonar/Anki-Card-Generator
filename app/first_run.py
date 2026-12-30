@@ -104,12 +104,19 @@ def chromium_folders():
 
 
 def chromium_ready():
-    """The folder of the downloaded Chromium, or '' when a part of it is missing."""
-    try:
-        folders = chromium_folders()
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    if not folders or not all((folder / 'INSTALLATION_COMPLETE').is_file() for folder in folders):
+    """The folder of the downloaded Chromium, '' when a part of it is missing, None when Playwright did not say where
+    it should be (a busy computer): not known to be missing, so the window does not download it by itself."""
+    folders = []
+    for _ in range(2):
+        try:
+            folders = chromium_folders()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if folders:
+            break
+    if not folders:
+        return None
+    if not all((folder / 'INSTALLATION_COMPLETE').is_file() for folder in folders):
         return ''
     return str(folders[0])
 

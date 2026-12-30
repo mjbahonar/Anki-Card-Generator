@@ -118,6 +118,11 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual(first_run.chromium_ready(), '')
                 (parts[1] / 'INSTALLATION_COMPLETE').touch()
                 self.assertEqual(first_run.chromium_ready(), str(parts[0]))
+            for answers in ([[], parts], [OSError('busy'), parts]):  # Asked once more.
+                with mock.patch.object(first_run, 'chromium_folders', side_effect=answers):
+                    self.assertEqual(first_run.chromium_ready(), str(parts[0]))
+        with mock.patch.object(first_run, 'chromium_folders', return_value=[]):
+            self.assertIsNone(first_run.chromium_ready())
 
 
 class BrowserChoiceTests(unittest.TestCase):
@@ -192,6 +197,11 @@ class SetupPageTests(unittest.TestCase):
             start.assert_called_once()
         with mock.patch.object(first_run, 'chromium_ready', return_value='C:/x'), mock.patch.object(self.app, 'start') as start:
             self.set('runtime', 'browser = "msedge"', 'browser = ""')
+            self.assertFalse(self.app.first_download())
+            start.assert_not_called()
+
+    def test_nothing_is_downloaded_when_the_check_itself_fails(self):
+        with mock.patch.object(first_run, 'chromium_ready', return_value=None), mock.patch.object(self.app, 'start') as start:
             self.assertFalse(self.app.first_download())
             start.assert_not_called()
 

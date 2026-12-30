@@ -381,6 +381,8 @@ def run(config, context_factory=SourceContext, database_only=False):
                 print(f'\n[{number}/{len(words)}] {word}' + ('  (direct)' if record.get('FromWord') else f'  (reverse: {record["Words"]})' if record['Kind'] == 'reverse' else ''),
                       flush=True)
                 report.word(number, word, record['Kind'])
+                if record.get('FromWord') and report.words:
+                    report.words[-1]['from_word'] = True
                 errors_before, rows_before = len(context.errors), len(rows)
                 try:
                     row = {**record, **{name: '' for name in SOURCE_SPECS}, 'Info': card_footer(record, config)}
@@ -568,7 +570,7 @@ def run(config, context_factory=SourceContext, database_only=False):
     for row in [] if database_only else [row for row in rows if row.get('FromWord') and not row['Words'].strip()]:
         rows.remove(row)  # Its dictionary failed, also at the second try: no meaning for the front.
         for entry in report.words:
-            if entry['word'] == row['Answer'] and entry['kind'] == 'reverse':
+            if entry['word'] == row['Answer'] and entry.get('from_word'):  # Not a reverse row with the same word.
                 entry.update(saved=False, note='No meaning for the front; left out')
         context.issue(row['Answer'], 'direct', 'Left out of the deck: no meaning was found for the front; run it again')
         print(f'  Left out: {row["Answer"]} (its meaning could not be looked up; run it again)', flush=True)
