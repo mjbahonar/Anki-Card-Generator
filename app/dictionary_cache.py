@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 import sqlite3
 import threading
+import time
 import zlib
 
 from app.lexin_scraper import LEXIN_TRANSLATIONS, clean_entry, inflected_forms, normalize_headword
@@ -83,6 +84,38 @@ TRANSLATION_SQL = ("CASE WHEN source != 'lexin' THEN '' "
 def indirect_bases(content):
     """Base words of an indirect result, e.g. ['gå'] for gikk; [] for a direct result."""
     return list(dict.fromkeys(html.unescape(m) for m in FORM_NOTE.findall(content or '')))
+
+
+def holds(path, digest):
+    """Whether path is there with these contents; False too while another worker is writing it."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    except OSError:
+        return False
+
+
+def write_file(path, data):
+    """Write a recording or image whole. Several workers may need the same file at once: each writes its own temporary
+    file, and one that finds the file already in place (or open) leaves it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f'{path.name}.{os.getpid()}-{threading.get_ident()}.tmp')
+    try:
+        temporary.write_bytes(data)
+        for wait in (0.05, 0.2, 0.5, None):
+            try:
+                temporary.replace(path)
+                return
+            except PermissionError:  # Windows: another worker is reading or replacing it.
+                if wait is None:
+                    raise
+                try:
+                    if path.read_bytes() == data:
+                        return
+                except OSError:
+                    pass
+                time.sleep(wait)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 ENTRY_START = '<div class="gt-container'
@@ -227,6 +260,7 @@ class DictionaryCache:
         db = sqlite3.connect(self.path, timeout=60)
         try:
             db.execute('PRAGMA foreign_keys = ON')
+            db.create_function('fold', 1, lambda text: str(text).casefold(), deterministic=True)
             db.executescript('''
             CREATE TABLE IF NOT EXISTS results (
                 key TEXT PRIMARY KEY, source TEXT NOT NULL, word TEXT NOT NULL,
@@ -386,8 +420,8 @@ class DictionaryCache:
         """SQL WHERE clause (on alias r) for a word search, dictionary and found/not-found status."""
         where, args = [], []
         if query.strip():
-            where.append("r.word LIKE ? ESCAPE '!'")
-            args.append('%' + query.strip().replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%')
+            where.append('instr(fold(r.word), ?) > 0')  # LIKE ignores case in a-z only: not in Å, Æ and Ø.
+            args.append(query.strip().casefold())
         if source:
             where.append('r.source = ?')
             args.append(source)
@@ -558,6 +592,19 @@ class DictionaryCache:
             db.close()
         return before, self.path.stat().st_size
 
+    def word_keys(self, word, source=None):
+        """[(key, source)] of every cached variant of a normalized word."""
+        if not self.path.is_file():
+            return []
+        normalized = normalize_headword(word)
+        db = self.connect()
+        try:
+            rows = db.execute('SELECT key, source, word FROM results' + (' WHERE source=?' if source else ''),
+                              (source,) if source else ()).fetchall()
+        finally:
+            db.close()
+        return [(key, name) for key, name, stored_word in rows if normalize_headword(stored_word) == normalized]
+
     def delete_word(self, word, source=None):
         """Remove every cached variant for a normalized word; keep local media files."""
         if not self.path.is_file():
@@ -631,11 +678,8 @@ class DictionaryCache:
                     continue  # Archives stay in the database (archived()): no copy on disk.
                 folder = ctx.audio_dir if kind == 'audio' else ctx.images_dir
                 path = folder / filename
-                if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                    folder.mkdir(parents=True, exist_ok=True)
-                    temporary = path.with_suffix(path.suffix + '.tmp')
-                    temporary.write_bytes(data)
-                    temporary.replace(path)
+                if not holds(path, digest):
+                    write_file(path, data)
                 if kind != 'archive':
                     ctx.register_media(path)
             content = self._expand(db, row[0])

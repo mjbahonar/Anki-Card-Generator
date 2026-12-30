@@ -413,6 +413,9 @@ class V4Tests(unittest.TestCase):
         self.config.section('output')['formats'] = ['json']
         with patch('main.dictionary_content', side_effect=KeyboardInterrupt):
             self.assertEqual(run(self.config), 2)
+        self.assertEqual(list(self.directory.glob('*_partial.json')), [])  # Nothing was found yet: no blank card.
+        with patch('main.dictionary_content', return_value='<p>book</p>'), patch('main.select_audio', side_effect=KeyboardInterrupt):
+            self.assertEqual(run(self.config), 2)
         report = json.loads(next(self.directory.glob('*_partial.json')).read_text(encoding='utf-8'))
         self.assertEqual(report['words'][0]['Words'], 'bok')
 

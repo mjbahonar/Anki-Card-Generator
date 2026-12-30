@@ -34,6 +34,19 @@ def requests_proxies(proxy):
     return {'http': proxy, 'https': proxy}
 
 
+def browser_proxy(proxy):
+    """proxy= for Playwright's browser, which ignores a user name and password inside the address."""
+    from urllib.parse import unquote, urlsplit
+    parts = urlsplit(proxy)
+    if parts.username is None:
+        return {'server': proxy}
+    if parts.scheme.lower().startswith('socks'):
+        raise ValueError('The browser cannot use a SOCKS5 proxy with a password; use an http:// address of that proxy, '
+                         'or a local proxy program without a password')
+    return {'server': f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[1]}",
+            'username': unquote(parts.username), 'password': unquote(parts.password or '')}
+
+
 def apply_proxy(context, proxy):
     """Send a SourceContext's requests and browser through proxy ('' = direct). Call before its first lookup."""
     context.proxy = proxy
@@ -53,6 +66,7 @@ def switch_proxy(context, proxy):
         except Exception:
             pass
     context.browser = context.playwright = None
+    context.browser_error = None  # Perhaps the old proxy was the reason.
 
 
 class LiveProxies:

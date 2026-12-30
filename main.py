@@ -56,6 +56,23 @@ def html_preview(rows, config):
     return output + body + theme_script + '</body></html>'
 
 
+def write_xlsx(frame, path):
+    """The table as a workbook with every value as text: "=..." is no formula, and characters a cell cannot hold are left out."""
+    import pandas as pd
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    texts = lambda value: ILLEGAL_CHARACTERS_RE.sub('', value) if isinstance(value, str) else value
+    with pd.ExcelWriter(path, engine='openpyxl') as writer:
+        frame.apply(lambda column: column.map(texts)).to_excel(writer, index=False)
+        for cells in writer.book.active.iter_rows(min_row=2):
+            for cell in cells:
+                if cell.data_type == 'f':
+                    cell.data_type = 's'
+    long = int(frame.apply(lambda column: column.map(lambda value: isinstance(value, str) and len(value) > 32767)).sum().sum())
+    if long:
+        print(f'  WARN  {long} text(s) are longer than an Excel cell can hold and are cut in the .xlsx file; '
+              'the deck and the other files have them whole', flush=True)
+
+
 def export_outputs(rows, config, stem, context, recovery=False):
     import pandas as pd
     rows = joined_rows(rows, config)
@@ -73,7 +90,7 @@ def export_outputs(rows, config, stem, context, recovery=False):
             if format_name == 'csv':
                 frame.to_csv(temporary, index=False, encoding='utf-8-sig')
             elif format_name == 'xlsx':
-                frame.to_excel(temporary, index=False)
+                write_xlsx(frame, temporary)
             elif format_name == 'json':
                 temporary.write_text(json.dumps({'version': VERSION, 'language': config.section('language'),
                                                 'errors': context.errors, 'words': rows}, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -170,10 +187,11 @@ class StopRequest:
             self.skip_file.unlink(missing_ok=True)
 
 
-def retry_refused(retry_later, config, context, report, stop):
+def retry_refused(retry_later, config, context, report, stop, rows=(), skip_empty=False):
     """End of a run: look up once more the dictionaries that failed for a word (HTTP 429 too many requests,
     a dropped connection ...), before the files are written. What still fails stays out of that card only (the
-    word is kept) and is not saved, so the next run looks it up again."""
+    word is kept) and is not saved, so the next run looks it up again. A word that turns out to be in no dictionary leaves
+    rows, as in the run itself (skip_empty)."""
     if not retry_later:
         return
     context.skip_check = None  # These words are finished; Stop still works.
@@ -182,11 +200,11 @@ def retry_refused(retry_later, config, context, report, stop):
         stop.check()
         earlier = [e for e in context.errors if e['word'] == word and e['source'] == name]
         context.errors[:] = [e for e in context.errors if e not in earlier]  # The second try's outcome replaces them.
-        content = ''
+        content, before, answered = '', len(context.errors), False
         try:
             with context.source_budget():
                 found = dictionary_content(name, word, number, context)
-            content = found
+            content, answered = found, not any(e['source'] == name and e['message'] != NO_ENTRY for e in context.errors[before:])
         except Exception as exc:
             context.issue(word, name, exc)
         if content:
@@ -198,6 +216,20 @@ def retry_refused(retry_later, config, context, report, stop):
             report.counts[name]['OK'] += 1
             entry['sources'][name].update(status='OK', detail='found on the second try')
             line('✓', source_label(name), f'{word}: found on the second try')
+        elif answered:  # The dictionary works again and does not have the word.
+            if len(context.errors) == before:
+                context.issue(word, name, NO_ENTRY)
+            report.counts[name]['FAIL'] -= 1
+            report.counts[name]['EMPTY'] += 1
+            entry['sources'][name].update(status='EMPTY', detail=NO_ENTRY, not_found=True)
+            line('–', source_label(name), f'{word}: not in this dictionary (second try)')
+            if (skip_empty and not row.get('Meaning') and any(kept is row for kept in rows)
+                    and all(source['status'] == 'EMPTY' for source in entry['sources'].values())):
+                rows[:] = [kept for kept in rows if kept is not row]
+                hint = did_you_mean(context, word)
+                context.issue(word, 'not_found', 'Left out of the deck: no dictionary has this word' + hint)
+                line('✗', 'Left out', 'no dictionary has this word, so no card is made' + hint)
+                entry.update(saved=False, note='Not found; left out' + hint)
         else:
             if not any(e['word'] == word and e['source'] == name for e in context.errors):
                 context.errors.extend(earlier)
@@ -546,7 +578,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                 if number < len(words) and fresh:  # Only after asking a site; saved results need no pause.
                     time.sleep(word_pause(config))
             completed = len(records)
-            retry_refused(retry_later, config, context, report, stop)
+            retry_refused(retry_later, config, context, report, stop, rows, skip_empty)
     except KeyboardInterrupt:
         interrupted = True
         print('Stopped; saving completed and partial words.', flush=True)
@@ -562,6 +594,10 @@ def run(config, context_factory=SourceContext, database_only=False):
             context.close()
         except Exception as exc:
             context.issue('', 'cleanup', exc)
+    if ((interrupted or fatal) and rows and 'Sound' not in rows[-1] and not rows[-1].get('Meaning')
+            and not any(rows[-1].get(name) for name in active)):  # Stopped before any dictionary had answered:
+        rows.pop()  # a card without content would replace a good one in Anki.
+        report.skip('Stopped before it was looked up')
     for row in rows:
         row.setdefault('Sound', '')
         if row['Kind'] == 'reverse' and 'Identity' not in row:  # Stopped during this word's lookups.
@@ -909,7 +945,7 @@ def fetch_each(config, words, fetch):
                 state['count'] = requested_workers(state['count'])
                 for number in range(state['count']):
                     if number not in threads or (number in closed and not threads[number].is_alive()
-                                                 and state['next'] < len(words) and not halt.is_set()):
+                                                 and (state['next'] < len(words) or again) and not halt.is_set()):
                         closed.discard(number)  # A closed worker can be asked for again.
                         threads[number] = threading.Thread(target=work, args=(number,), daemon=True)
                         threads[number].start()
@@ -930,8 +966,8 @@ def fetch_each(config, words, fetch):
 
 
 def refresh_word(config_path, word, source=None, translation=None):
-    """Forget one word's cached results (all settings variants) and fetch it again now. translation (Lexin
-    only): just that Lexin language's results are forgotten and fetched, the other languages stay."""
+    """Fetch one word again now and put the new results in place of its cached ones (all settings variants). What
+    cannot be fetched keeps its saved result. translation (Lexin only): just that Lexin language."""
     from app import api
     from app.dictionary_cache import DictionaryCache
     word = word.strip()
@@ -940,25 +976,42 @@ def refresh_word(config_path, word, source=None, translation=None):
     config = load_config(config_path, check_files=False)  # No workbook needed for one word.
     config.data['sources'].get('lexin', {})['offline_forms'] = False  # "Look it up again" means ask Lexin.
     cache = config.data['dictionary_cache']
+    store = DictionaryCache(config.resolve(cache['path']))
     if translation:
         config.data['sources'].setdefault('lexin', {})['translation'] = translation
-        store = DictionaryCache(config.resolve(cache['path']))
-        removed = store.delete_keys([row['key'] for row in store.search(word, 'lexin', limit=10_000)['rows']
-                                     if row['word'] == word and row['translation'] == translation])
+        saved = [(row['key'], 'lexin') for row in store.search(word, 'lexin', limit=10_000)['rows']
+                 if row['word'] == word and row['translation'] == translation]
     else:
-        removed = DictionaryCache(config.resolve(cache['path'])).delete_word(word, source)
-    print(f'Removed {removed} cached results for {word!r} ({source or "all sources"}).', flush=True)
+        saved = store.word_keys(word, source)
     enabled = api.enabled_sources(config)
     names = [source] if source else enabled
     if source and source not in enabled:
-        print(f'{source} is not enabled in config.toml; it will be fetched the next time it is used.')
+        print(f'{source} is not enabled in config.toml; turn it on to look the word up again. Nothing was changed.')
         return 0
     if not cache.get('enabled', True):
         print('The dictionary cache is disabled, so the new result is not saved.')
     print(f'Looking up {word!r}: {", ".join(names)}', flush=True)
+    cache['refresh'] = True  # Ask the dictionaries, whatever is saved.
+    written, own_cache = {}, None  # Dictionary -> keys saved now.
     with api.Lookup(config) as lookup:
+        own_cache = getattr(getattr(lookup, '_context', None), 'dictionary_cache', None)
+        if own_cache is not None:
+            put = own_cache.put
+
+            def record(key, name, *values):
+                put(key, name, *values)
+                written.setdefault(name, set()).add(key)
+            own_cache.put = record
         result = lookup.word(word, sources=names, audio=False)
-    store = DictionaryCache(config.resolve(cache['path']))
+    # The old results go only where a new one took their place.
+    done = {item.name for item in result.sources if (item.name in written if own_cache is not None
+                                                     else item.status != 'fail' and cache.get('enabled', True))}
+    removed = store.delete_keys([key for key, name in saved if name in done and key not in written.get(name, ())])
+    removed += sum(name in done and key in written.get(name, ()) for key, name in saved)
+    print(f'Removed {removed} cached results for {word!r} ({source or "all sources"}).', flush=True)
+    kept = sorted({name for _, name in saved if name in names and name not in done})
+    if kept:
+        print(f'Kept the saved result of {", ".join(kept)}: no new one could be saved.', flush=True)
     for item in result.sources:
         print(f'  {item.status.upper():<5} {item.name}' + (f' | {item.message}' if item.message else ''), flush=True)
         if item.status == 'empty' and any(row['word'] == word for row in
@@ -978,7 +1031,7 @@ def main(argv=None):
     modes.add_argument('--clear-source-cache', metavar='SOURCE', choices=list(SOURCE_SPECS),
                        help='Delete every cached result of one dictionary and shrink the cache file')
     modes.add_argument('--refresh-word', metavar='WORD',
-                       help="Delete one word's cached results and look it up again now (enabled dictionaries)")
+                       help="Look one word up again now (enabled dictionaries) and replace its cached results")
     modes.add_argument('--refresh-offline', action='store_true',
                        help='Look up every answer built offline from saved entries again in Lexin')
     modes.add_argument('--fetch-lexin', metavar='LANGUAGE', choices=['persian', 'ukrainian'],

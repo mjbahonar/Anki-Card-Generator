@@ -1937,16 +1937,19 @@ async function renderSearch(card, reset) {
     dbAction('/api/db/delete_matching', { q: db.q, source: db.source, status: db.status },
       t('db.delete_matching_confirm', { count: db.total, filters }));
   });
+  let asked = 0;
   const run = async (more) => {
+    const request = ++asked;
     db.q = input.value.trim(); db.source = source.value; db.status = status.value;
     const offset = more ? db.rows.length : 0;
     if (!more) showIndex(db.q);
     try {
       const result = await api('GET', `/api/db/search?q=${encodeURIComponent(db.q)}&source=${encodeURIComponent(db.source)}&status=${db.status}&offset=${offset}`);
+      if (request !== asked) return;  // A slower answer to an earlier search.
       db.rows = more ? db.rows.concat(result.rows) : result.rows;
       db.total = result.total;
       drawRows();
-    } catch (e) { list.replaceChildren(el('div', { class: 'empty', text: e.error })); }
+    } catch (e) { if (request === asked) list.replaceChildren(el('div', { class: 'empty', text: e.error })); }
   };
   // The form index: which saved base word an inflected form belongs to (gikk -> gå).
   const showIndex = async (q) => {

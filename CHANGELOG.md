@@ -1,5 +1,22 @@
 # Release notes
 
+## v5.33.2 — 2026-12-30
+
+A review of the whole program; no new features.
+
+- **Fixed**: *Fetch again* (and `--refresh-word`) deleted the saved result before looking the word up, so it was lost when the dictionary could not be reached. The saved result now stays until a new one is saved.
+- **Fixed**: stopping a run before any dictionary had answered for a word left a blank card for it in the partial deck, which could replace a good card in Anki.
+- **Fixed**: a word whose lookup failed at first and that the second try showed to be in no dictionary was reported as *failed again* and kept as a blank card. It is now left out, as other unknown words are.
+- **Fixed**: fetching many words could wait forever when the number of workers was lowered and raised again near the end.
+- **Fixed**: several workers that needed the same recording at once could get a *permission denied* error.
+- **Fixed**: the user name and password of an `http://` proxy did not reach the browser. The browser cannot use a SOCKS5 proxy with a password; the program now says so.
+- **Fixed**: an Excel cell with a gradient colour stopped the run.
+- **Fixed**: in the `.xlsx` output, a text beginning with `=` became a formula, and invisible control characters made the file fail. Texts too long for an Excel cell are now reported.
+- **Fixed**: the run report showed `reverse` cards as *exercise card* and hid what their dictionaries answered.
+- **Fixed**: the search of the Database page did not match *Å*, *Æ* and *Ø* with small letters, and a slow answer to an earlier search could replace the newer one.
+- Known limitations: as in v5.33.1. The cards were not tried inside Anki or AnkiDroid.
+- Tested: 597 unit tests, `--check`, flash-cards' 58 tests; a browser lookup through a local proxy with a password. The fix for slow search answers was not tried in a browser.
+
 ## v5.33.1 — 2026-12-30
 
 A second review of v5.33.0; no new features.

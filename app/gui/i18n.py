@@ -456,7 +456,7 @@ STRINGS = {
         'db.view': 'Show details',
         'db.files': 'files',
         'db.fetch_again': 'Fetch again',
-        'db.fetch_again_help': 'Delete this word for this dictionary and look it up now',
+        'db.fetch_again_help': 'Look this word up again now and replace what is saved. If it cannot be looked up, the saved result stays.',
         'db.delete': 'Delete',
         'db.delete_confirm': 'Delete the cached {source} result for "{word}"? It is fetched again the next time it is needed. Audio and image files in your folders are kept.',
         'db.preview': 'Cached card content',

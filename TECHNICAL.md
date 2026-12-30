@@ -272,7 +272,7 @@ SELECT word, source, saved_at, sound FROM results ORDER BY source, word;
 
 When Lexin answers and the word is not in it — the page says *Ingen treff*, or none of the inspected results is an exact headword match — the cache stores a "not found" result (empty content) and later runs skip the lookup instead of waiting for the browser again. The run shows `EMPTY` followed by `CACHE not in lexin (saved earlier)`. It never expires. Timeouts, network or browser errors are never saved as "not found"; with `variant = "both"`, both variants must answer "not found". Changing Lexin settings (for example `entries` or `variant`) gives a separate cache entry, so the word is checked again.
 
-To check a word again: `python main.py --refresh-word WORD [--source SOURCE]` deletes its cached results and looks it up now with the enabled dictionaries; `--clear-cache WORD` only deletes; `refresh = true` rechecks everything; the GUI's **Database** page can forget all "not found" results of a dictionary.
+To check a word again: `python main.py --refresh-word WORD [--source SOURCE]` looks it up now with the enabled dictionaries and replaces its cached results (a dictionary that cannot be reached keeps the saved one); `--clear-cache WORD` only deletes; `refresh = true` rechecks everything; the GUI's **Database** page can forget all "not found" results of a dictionary.
 
 ### Database page in the GUI
 

@@ -115,7 +115,7 @@ def read_question_formats(config, records, column, field='Words', include_normal
                 continue
             cell = worksheet.cell(record['InputRow'], column + 1)
             base = _font_style(cell.font, theme, default)
-            if cell.fill.patternType == 'solid' and cell.fill.fgColor.rgb not in COLOURS:  # Not the last-row mark.
+            if getattr(cell.fill, 'patternType', None) == 'solid' and cell.fill.fgColor.rgb not in COLOURS:  # Not a gradient, nor the last-row mark.
                 background = _color(cell.fill.fgColor, theme, explicit=True)
                 if background:
                     base['background-color'] = background

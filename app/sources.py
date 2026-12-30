@@ -177,10 +177,8 @@ class SourceContext:
             return False
         if not data:
             return False
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(path.suffix + '.tmp')
-        temporary.write_bytes(data)
-        temporary.replace(path)
+        from app.dictionary_cache import write_file
+        write_file(path, data)
         self.kept_sounds.add(path.name)  # Already in the database.
         return True
 
@@ -474,12 +472,16 @@ class SourceContext:
                 self.playwright = sync_playwright().start()
             proxy = getattr(self, 'proxy', '')  # runtime.worker_proxies, set by app.parallel.apply_proxy.
             from app.first_run import browser_options
+            from app.parallel import browser_proxy
             self.browser = self.playwright.chromium.launch(
                 headless=self.config.section('runtime')['headless'], timeout=timeout * 1000,
-                **browser_options(self.config), **({'proxy': {'server': proxy}} if proxy else {}))
+                **browser_options(self.config), **({'proxy': browser_proxy(proxy)} if proxy else {}))
         except LaunchTimeout as exc:
             # A slow cold start must not disable every later browser source.
             raise TimeoutError(f'Browser launch timed out: {exc}') from exc
+        except ValueError as exc:  # browser_proxy: this proxy cannot be used with the browser.
+            self.browser_error = str(exc)
+            raise RuntimeError(self.browser_error) from exc
         except Exception as exc:
             self.browser_error = ('Browser unavailable; press Download on the Setup page, or run python main.py --setup '
                                   f'(python -m playwright install chromium), or set runtime.browser. {exc}')

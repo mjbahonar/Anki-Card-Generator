@@ -206,10 +206,11 @@ def build_html(config, summary, outcomes, sources, status, started_at, elapsed, 
     outputs = ''.join(f'<li>{_e(Path(p).name)}</li>' for p in paths) or '<li>—</li>'
 
     head_cells = ''.join(f'<th class="src">{_e(source_titles.get(n, n).split(" ·")[0])}</th>' for n in sources)
+    from app.exercises import LOOKUP_KINDS
     word_rows = []
     for o in outcomes:
         kind = '' if o['kind'] == 'normal' else f'<span class="kind">{_e(o["kind"])}</span>'
-        cells = ''.join(_cell(o['cells'].get(n, {'state': 'none'})) for n in sources) if o['kind'] == 'normal' \
+        cells = ''.join(_cell(o['cells'].get(n, {'state': 'none'})) for n in sources) if o['kind'] in LOOKUP_KINDS \
             else f'<td class="st none" colspan="{len(sources)}">{_e(o["note"] or "exercise card")}</td>'
         word_rows.append(f'<tr class="{"skipped" if not o["saved"] else ""}"><td class="num">{o["number"]}</td>'
                          f'<td class="w">{_e(o["word"])}{kind}</td>{cells}'
