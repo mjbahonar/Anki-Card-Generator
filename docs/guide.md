@@ -100,11 +100,12 @@ To update a deck, change the list, run again and import the new file. Keep the d
 | `gap` | Jeg bor i [...]. | Oslo | Filling in the blank |
 | `listen` | Jeg liker å lese bøker. | I like reading books. (optional) | Listening, then seeing the text |
 | `reverse` | to read | lese | Recalling the word; the back is its dictionary card |
+| `direct` | første | (empty) | Recalling the word: its meaning is found for the front, the word and its whole card are the back |
 | `direct` | know | å vite; å kjenne (optional) | Recalling the words; the back has only them |
 
 - For several blanks in one `gap` card, write one answer per line in the cell (Alt+Enter in Excel).
 - For several words on one `reverse` card, put `;` between them: *fast* → `rask; fort`.
-- A `direct` card works without an answer too: leave `Answer` empty and the program takes the words from the Lexin words you have saved (*know* → *å vite, å kjenne, å kunne*). The log shows what it chose; write `Answer` yourself when you want other words.
+- For a `direct` card you only need the Norwegian word: write *første* in `Word`, leave `Answer` empty, and the card asks *first*. If you write an English or Persian meaning instead, the program takes the words from the Lexin words you have saved (*know* → *å vite, å kjenne, å kunne*). The log shows what it chose; write `Answer` yourself when you want other words. A word that is both Norwegian and English (*fast*) counts as Norwegian while `Answer` is empty.
 - Set the exercise languages in `[practice]`.
 
 More rules: [exercise cards](../TECHNICAL.md#exercise-cards).

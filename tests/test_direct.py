@@ -1,4 +1,4 @@
-"""Direct reverse cards: a meaning on the front, only its words on the back, from Answer or the saved Lexin entries."""
+"""Direct reverse cards: a word alone (its meaning is looked up for the front), or a meaning with only its words on the back."""
 import contextlib
 import io
 import json
@@ -72,6 +72,7 @@ class DirectTests(InputCase):
 
     def test_a_run_makes_the_cards_and_says_why_one_is_left_out(self):
         self.lexin()
+        self.data['sources']['lexin']['enabled'] = False  # No dictionary to look xyzzy up in as a word.
         self.sheet([['know', 'direct'], ['fast', 'direct', 'A', 'rask'], ['xyzzy', 'direct'], ['fast', 'direct', 'B', 'fort; rask', 'note']])
         output = self.run_main()
         self.assertIn('å vite; å kjenne', output)
@@ -86,6 +87,45 @@ class DirectTests(InputCase):
         self.database(('bokmal-persian', entry('bok', 'substantiv hankjønn eller hunkjønn', 'کتاب', 'fa')))
         self.sheet([['کتاب', 'direct']])
         self.assertIn('en bok', self.run_main())
+
+    def words_run(self, rows, contents):
+        self.sheet(rows)
+        with patch('main.dictionary_content', side_effect=lambda name, word, number, context: contents.get(word, '')) as asked:
+            output = self.run_main()
+        saved = [json.loads(p.read_text(encoding='utf-8')) for p in self.folder.glob('*.json') if not p.stem.endswith('errors')]
+        cards = next((v for data in saved for v in data.values() if isinstance(v, list) and v and 'FrontField' in v[0]), [])
+        return output, cards, [call.args[1] for call in asked.call_args_list]
+
+    def test_a_norwegian_word_alone_gets_its_meaning_on_the_front_and_the_whole_card_on_the_back(self):
+        self.lexin()
+        tiende = entry('tiende', 'adjektiv', 'tenth') + entry('tie', 'verb', 'keep silent')
+        output, cards, asked = self.words_run(
+            [['tiende', 'direct', 'A'], ['gleder', 'direct'], ['know', 'direct'], ['uten', 'direct'], ['ingen', 'direct'], ['large', 'direct', '', 'stor']],
+            {'tiende': tiende, 'gleder': entry('glede', 'substantiv', 'joy') + entry('glede', 'verb', 'please'), 'uten': entry('uten', 'preposisjon', '')})
+        self.assertEqual(asked, ['tiende', 'gleder', 'uten', 'ingen'])  # know is a meaning; large has its answer.
+        self.assertEqual([card['Words'] for card in cards], ['tenth', 'joy\nplease', 'know', 'large'])
+        self.assertEqual([card['Answer'] for card in cards][:2], ['tiende', 'gleder'])
+        self.assertIn('tenth', cards[0]['FrontField'])
+        self.assertNotIn('tiende', cards[0]['FrontField'])
+        self.assertIn('tiende', cards[0]['BackField'])
+        self.assertIn('keep silent', cards[0]['BackField'])  # The whole dictionary card.
+        self.assertTrue({'A', 'direct'} <= set(cards[0]['Tags']))
+        self.assertIn('give no meaning for the front', output)
+        self.assertIn('no dictionary has this word', output)
+
+    def test_a_word_alone_stays_the_same_note_when_its_meaning_changes(self):
+        card = lambda html: render_exercise({'Kind': 'reverse', 'Words': 'x', 'Answer': 'første', 'Meaning': '', 'FromWord': True, 'lexin': html}, self.config)
+        one, two = card(entry('første', 'adjektiv', 'first')), card(entry('første', 'adjektiv', 'نخست', 'fa'))
+        self.assertEqual(one['Identity'], two['Identity'])
+        self.assertIn('dir="rtl"', two['FrontField'])
+
+    def test_a_word_whose_dictionary_failed_is_left_out_and_said(self):
+        self.lexin()
+        self.sheet([['tiende', 'direct'], ['know', 'direct']])
+        with patch('main.dictionary_content', side_effect=RuntimeError('net::ERR_CONNECTION_CLOSED')):
+            output = self.run_main()
+        self.assertIn('Left out: tiende', output)
+        self.assertIn('Words saved: 1/2', output)
 
     def test_rows_with_one_meaning_are_one_card(self):
         self.sheet([['fast', 'direct', 'A', 'rask', 'one'], ['Fast', 'direct', 'B', 'fort؛ rask', 'two'], ['fast', 'reverse', '', 'rask']])

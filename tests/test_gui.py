@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from app.app_config import ConfigError
 from app.gui import config_doc, i18n
-from app.gui.server import create_server
+from app.gui.server import LOOK, create_server
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -186,6 +186,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(app.look(), {'theme': 'classic', 'mode': 'dark', 'lang': 'fa'})
         self.assertIn(b'<html data-saved-theme="classic" data-saved-mode="dark" data-saved-lang="fa" ',
                       self.request('GET', '/')[1])
+
+    def test_every_theme_has_a_name_a_style_and_an_icon(self):
+        script = (ROOT / 'app/gui/static/theme.js').read_text(encoding='utf-8')
+        page = self.request('GET', '/')[1].decode('utf-8')
+        self.assertLess(page.index('app.css'), page.index('rail.css'))  # The layout, before the themes that use it.
+        self.assertLess(page.index('rail.css'), page.index('calm.css'))
+        self.assertEqual(self.request('GET', '/static/rail.css', token=False)[0], 200)
+        for theme in LOOK['theme'].split('|'):
+            self.assertIn(f"'{theme}'", script.split('const THEMES = ')[1].split(';')[0])
+            self.assertRegex(script, rf'(?m)^    {theme}: ')
+            for language in ('en', 'fa'):
+                self.assertIn('look.theme.' + theme, i18n.strings(language))
+            if theme != 'classic':  # app.css, the base, is the classic theme.
+                self.assertIn(f'/static/{theme}.css', page)
+                status, css = self.request('GET', f'/static/{theme}.css', token=False)
+                self.assertEqual(status, 200)
+                self.assertIn(f'data-theme="{theme}"'.encode(), css)
 
     def test_quick_look_changes_are_all_kept(self):
         wanted = {'theme': 'classic', 'mode': 'light', 'log': 'open', 'lang': 'fa'}

@@ -113,6 +113,20 @@ code { font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-siz
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
 h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; font-weight: 680; }
 .page-head p { margin: 4px 0 0; color: var(--muted); }
+.head-actions { display: flex; align-items: center; gap: 8px; }
+.finder { position: relative; width: 230px; }
+.finder input { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; }
+.finder .lang-menu { inset: calc(100% + 6px) 0 auto auto; width: max(100%, 340px); max-height: 60vh; overflow-y: auto; z-index: 30; }
+[dir="rtl"] .finder .lang-menu { inset: calc(100% + 6px) auto auto 0; }
+[dir="rtl"] .finder input { text-align: right; direction: rtl; }
+.finder li { justify-content: space-between; gap: 14px; }
+.finder li strong { font-weight: 560; }
+.finder li span { font-size: 12.5px; opacity: .75; text-align: end; }
+.finder .lang-menu li[aria-selected="true"]::after { content: none; }
+.finder li.none { cursor: default; color: var(--muted); }
+.language-field { display: flex; align-items: center; gap: 12px; }
+.language-field input[type="text"] { width: 110px; flex: none; }
+.language-name { color: var(--muted); }
 .page { display: grid; gap: 16px; }
 .banner { border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; border: 1px solid; }
 .banner.error { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); color: var(--bad); }
@@ -131,7 +145,7 @@ h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; font-weight: 680; }
 .field-label { display: grid; gap: 2px; }
 .field-label label { font-weight: 560; }
 .field-label .key { color: var(--muted); font-size: 11.5px; font-family: "Cascadia Code", Consolas, monospace; opacity: .8; }
-.field-help { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; margin-top: -2px; }
+.field-help { grid-column: 1 / -1; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: -2px; }
 .field.changed .field-label label::after { content: ""; display: inline-block; width: 7px; height: 7px;
   margin-inline-start: 7px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
 .field.invalid input, .field.invalid textarea { border-color: var(--bad); }
@@ -330,7 +344,7 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 .db-media { display: flex; flex-wrap: wrap; gap: 6px; }
 .db-media code { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
 .db-empty, .db-loading { color: var(--muted); padding: 14px 0; }
-@media (max-width: 860px) { .db-row { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 860px) { .db-row { grid-template-columns: 1fr 1fr; } .db-table { display: block; position: relative; overflow-x: auto; } }
 .forms-body { display: grid; gap: 10px; padding-top: 14px; padding-bottom: 14px; }
 .forms-body input { max-width: 360px; }
 .forms-result { display: grid; gap: 8px; }
@@ -351,7 +365,17 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
   .sidebar-foot { display: none; }
   .field { grid-template-columns: 1fr; }
   .runbar { height: auto; flex-wrap: wrap; padding: 10px 14px; }
+  .runbar-actions :is(#save, #revert):disabled, .runbar-actions:has(#save:disabled) .sep { display: none; }
+  .page-head { flex-wrap: wrap; }
+  .head-actions { flex: 1 1 100%; }
+  .finder { flex: 1; width: auto; }
   .progress { display: none; }
+}
+@media (max-width: 560px) {
+  #open-output, .source-tools > .icon-btn:disabled { display: none; }
+  .source-head, .card-head { flex-wrap: wrap; }
+  .source-text { flex: 1 1 170px; }
+  .source-tools { margin-inline-start: auto; }
 }
 
 /* Word-list export and database file */
@@ -361,6 +385,11 @@ dialog::backdrop { background: rgba(10, 12, 25, .45); backdrop-filter: blur(2px)
 
 /* Theme and light/dark buttons at the foot of the sidebar; both are also on the Appearance page. */
 .look-buttons { display: flex; gap: 6px; }
+.look-buttons .lang-select { display: flex; flex: 1; min-width: 0; }
+.look-buttons .lang-menu { inset-inline: 0 auto; min-width: 170px; }
+.look-buttons .lang-select:last-child .lang-menu { inset-inline: auto 0; }
+.look-buttons .lang-menu :is(img, svg) { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.look-buttons .lang-menu span { white-space: nowrap; }
 .look-btn { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line);
   border-radius: 9px; background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12.5px; font-weight: 560; }
 .look-btn:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
@@ -596,7 +625,7 @@ mark.dict-hit-mark { background: var(--accent-soft); color: var(--accent); font-
 .proxy-result.bad { color: var(--bad); }
 .proxy-result.busy { color: var(--muted); }
 .workers-foot { margin: 0; }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .worker { grid-template-columns: 34px 1fr; }
   .worker > select, .worker > .proxy-address, .worker > .worker-direct, .worker > .proxy-url, .worker > .worker-test { grid-column: 2; }
   .worker-test { justify-content: flex-start; }

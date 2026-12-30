@@ -89,9 +89,19 @@ function el(tag, attrs = {}, ...children) {
   for (const child of children.flat()) if (child !== null && child !== undefined) node.append(child);
   return node;
 }
+// The name of a language code in the window's language: no -> Norwegian; '' for a code that is none.
+function languageName(code) {
+  try {
+    const name = new Intl.DisplayNames([state.lang || 'en'], { type: 'language', fallback: 'none' }).of(code.trim());
+    return name ? name.replace(/^./, (c) => c.toUpperCase()) : '';
+  } catch { return ''; }
+}
 function fieldLabel(field) {
+  if (dotted(field.path.slice(0, -1)) === 'audio.word') return languageName(field.key) || humanize(field.key);
   return t('field.' + dotted(field.path), {}, state.strings['field.' + field.key] ?? humanize(field.key));
 }
+// google_tts -> Google voice, lexin -> Lexin; other values (xlsx) as they are.
+const optionName = (value) => t('option.' + value, {}, state.strings['source.' + value] ?? value);
 function groupTitle(group) {
   const id = dotted(group.path);
   if (group.path[0] === 'sources') return t('source.' + group.path[1], {}, humanize(group.path[1]));
@@ -191,7 +201,10 @@ async function load(keepBanner = false) {
   renderLanguagePicker(info.languages);
   renderLookButtons();
   $('#log').dataset.empty = t('log.empty');
-  if (look.theme === 'calm' && look.logOpen) showLog(true);
+  $('#find').placeholder = t('find.placeholder');
+  $('#find').setAttribute('aria-label', t('find.placeholder'));
+  $('#find').title = t('find.placeholder') + ' (Ctrl+K)';
+  if (look.rail && look.logOpen) showLog(true);
   $('#language-picker').hidden = info.languages.length < 2;
 
   state.schema = info.schema;
@@ -230,16 +243,17 @@ function renderLanguagePicker(languages) {
   }));
 }
 
-function toggleLanguageMenu(open) {
-  const menu = $('#language-menu');
+// A list that opens from a button: the interface language, the theme and light/dark.
+function toggleMenu(select, open) {
+  const menu = select.querySelector('.lang-menu');
   const show = open ?? menu.hidden;
   menu.hidden = !show;
-  $('#language-button').setAttribute('aria-expanded', String(show));
+  select.querySelector('[aria-haspopup]').setAttribute('aria-expanded', String(show));
   if (show) (menu.querySelector('[aria-selected="true"]') || menu.firstElementChild)?.focus();
 }
 
 async function chooseLanguage(code) {
-  toggleLanguageMenu(false);
+  toggleMenu($('#language-button').parentElement, false);
   if (code === state.lang) return;
   if (dirtyCount() && !(await confirmBox(t('confirm.reload')))) return;
   state.lang = code;
@@ -253,6 +267,7 @@ function render() { renderTabs(); renderPage(); refreshChrome(); }
 
 function renderTabs() {
   const nav = $('#tabs');
+  const scrolled = nav.scrollLeft;  // Narrow windows: the pages are a row that scrolls.
   nav.replaceChildren(...state.schema.tabs.map((tab) => {
     let extra = null;
     if (tabDirty(tab)) extra = el('span', { class: 'changed', title: t('status.unsaved', { count: '' }) });
@@ -266,6 +281,7 @@ function renderTabs() {
     }, el('span', { html: `<svg viewBox="0 0 24 24">${ICONS[tab.id] || ICONS.other}</svg>`, style: 'display:contents' }),
     el('span', { text: t('tab.' + tab.id, {}, humanize(tab.id)) }), extra);
   }));
+  nav.scrollLeft = scrolled;
 }
 
 function renderPage() {
@@ -274,7 +290,7 @@ function renderPage() {
   $('#page-desc').textContent = t('tab.' + tab.id + '.desc', {}, '');
   const page = $('#page');
   document.querySelector('.content')?.classList.toggle('content-wide', tab.id === 'dictionary');
-  // The calm theme shows the run log beside the settings; these two pages use the whole width themselves.
+  // Themes with a rail show the run log beside the settings; these two pages use the whole width themselves.
   if (tab.id === 'setup') { document.body.dataset.page = 'settings'; page.replaceChildren(renderSetup()); return; }
   document.body.dataset.page = tab.id === 'dictionary' || tab.id === 'database' ? tab.id : 'settings';
   if (tab.id === 'dictionaries') page.replaceChildren(renderSources(tab));
@@ -394,7 +410,12 @@ function textControl(field, id, value) {
   if (!suggestions || !suggestions.length) return input;
   const listId = id + '-list';
   input.setAttribute('list', listId);
-  return el('div', {}, input, el('datalist', { id: listId }, suggestions.map((s) => el('option', { value: s }))));
+  const language = /^(language\.|practice\.\w+_language$)/.test(dotted(field.path));
+  const options = el('datalist', { id: listId }, suggestions.map((s) => el('option', { value: s, label: language ? languageName(s) : undefined })));
+  if (!language) return el('div', {}, input, options);
+  const name = el('span', { class: 'language-name', 'aria-live': 'polite', text: languageName(value) });
+  input.addEventListener('input', () => { name.textContent = languageName(input.value); });
+  return el('div', { class: 'language-field' }, input, name, options);
 }
 
 // The word list as the form has it now, saved or not.
@@ -435,7 +456,7 @@ function pathControl(field, id, value) {
       if (path !== input.value.trim()) return;  // Changed meanwhile.
       const right = found.exists && found.folder === (field.browse === 'folder');
       status.className = 'file-status ' + (right ? 'ok' : browser || found.exists ? 'bad' : '');
-      status.textContent = right ? t('file.found') + (found.bytes ? ' · ' + formatBytes(found.bytes) : '')
+      status.textContent = right ? t(field.browse === 'folder' ? 'path.folder_found' : 'file.found') + (found.bytes ? ' · ' + formatBytes(found.bytes) : '')
         : found.exists ? t(field.browse === 'folder' ? 'path.not_folder' : 'path.not_file')
           : t(browser ? 'path.missing' : 'path.new');  // Folders and the database are made when they are first needed.
     } catch (e) { status.textContent = e.error; }
@@ -524,7 +545,7 @@ function chips(field) {
   items.forEach((item, index) => {
     wrap.append(el('span', { class: 'chip' },
       field.mode === 'ordered' ? el('span', { class: 'n', text: String(index + 1) }) : null,
-      item,
+      optionName(item),
       field.mode === 'ordered' && index > 0 ? el('button', {
         type: 'button', title: t('list.move_left'), 'aria-label': t('list.move_left'),
         text: document.documentElement.dir === 'rtl' ? '›' : '‹',
@@ -542,7 +563,7 @@ function chips(field) {
       wrap.append(el('select', {
         'aria-label': t('list.add'),
         onchange: (e) => { if (e.target.value) update([...items, e.target.value]); },
-      }, el('option', { value: '', text: t('list.add') }), rest.map((option) => el('option', { value: option, text: option }))));
+      }, el('option', { value: '', text: t('list.add') }), rest.map((option) => el('option', { value: option, text: optionName(option) }))));
     }
   } else {
     wrap.append(el('input', {
@@ -606,7 +627,7 @@ function renderWorkers(countField, proxyField) {
     // Workers in use first; the others only when asked for (10 rows are long).
     const shown = Math.max(count, Math.min(MAX_WORKERS, Number(card.dataset.shown) || 0));
     const rows = parsed.map((p, i) => workerRow(p, i, i < count, { store, redraw: () => { store(); draw(); } }))
-      .filter((_, i) => i < Math.max(shown, count, 5));
+      .filter((_, i) => i < shown);
     const testAll = el('button', { type: 'button', class: 'btn small', text: t('workers.test_all'), title: t('workers.test_all_help'),
       onclick: () => card.querySelectorAll('.worker:not(.idle) .worker-test button').forEach((b) => b.click()) });
     const more = rows.length < MAX_WORKERS ? el('button', { type: 'button', class: 'btn small ghost', text: t('workers.show_all'),
@@ -855,15 +876,19 @@ const LOOK_ICONS = {
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>',
   dark: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
 };
-const nextOf = (list, value) => list[(list.indexOf(value) + 1) % list.length];
 function renderLookButtons() {
+  const drawn = (icon) => el('span', { html: `<svg viewBox="0 0 24 24" aria-hidden="true">${LOOK_ICONS[icon]}</svg>`, style: 'display:contents' });
   const button = (name, icon, options) => {
     const value = t(`look.${name}.${look[name]}`);
     const title = `${t('look.' + name)}: ${value}`;
-    return el('button', { type: 'button', class: 'look-btn', title, 'aria-label': title,
-      onclick: () => { look.set(name, nextOf(options, look[name])); $(`#look-buttons .look-btn[data-look="${name}"]`)?.focus(); },
-      'data-look': name }, el('span', { html: `<svg viewBox="0 0 24 24" aria-hidden="true">${LOOK_ICONS[icon]}</svg>`, style: 'display:contents' }),
-    el('span', { text: value }));
+    const choose = (option) => { look.set(name, option); $(`#look-buttons .look-btn[data-look="${name}"]`)?.focus(); };  // Drawn again, closed.
+    return el('div', { class: 'lang-select' },
+      el('button', { type: 'button', class: 'look-btn', title, 'aria-label': title, 'data-look': name, 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+        onclick: (e) => toggleMenu(e.currentTarget.parentElement) }, drawn(icon), el('span', { text: value })),
+      el('ul', { class: 'lang-menu', role: 'listbox', 'aria-label': t('look.' + name), hidden: true }, options.map((option) => el('li', {
+        role: 'option', tabindex: '-1', 'aria-selected': String(option === look[name]), 'data-value': option, onclick: () => choose(option),
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(option); } },
+      }, name === 'theme' ? el('img', { src: look.icon(option), alt: '' }) : drawn(option), el('span', { text: t(`look.${name}.${option}`) })))));
   };
   $('#look-buttons').replaceChildren(button('theme', 'theme', look.THEMES), button('mode', look.mode, look.MODES));
 }
@@ -886,23 +911,23 @@ look.onChange(() => {
   updateFolds();
 });
 
-// Calm theme: a click on a section's title folds it. Folded sections are remembered for this browser session.
+// Themes with a rail: a click on a section's title folds it. Folded sections are remembered for this browser session.
 const folded = new Set(JSON.parse(sessionStorage.getItem('gui.folded') || '[]'));
 const foldKey = (head) => state.tab + ':' + (head.querySelector('h2')?.textContent || '');
 function updateFolds() {
-  const calm = look.theme === 'calm';
+  const folds = look.rail;
   document.querySelectorAll('#page .card > .card-head').forEach((head) => {
     const title = head.querySelector('h2');
     if (!title) return;
-    const shut = calm && folded.has(foldKey(head));
+    const shut = folds && folded.has(foldKey(head));
     head.parentElement.classList.toggle('folded', shut);
     for (const [name, value] of [['role', 'button'], ['tabindex', '0'], ['aria-expanded', String(!shut)]]) {
-      if (calm) title.setAttribute(name, value); else title.removeAttribute(name);
+      if (folds) title.setAttribute(name, value); else title.removeAttribute(name);
     }
   });
 }
 function toggleFold(event) {
-  if (look.theme !== 'calm') return;
+  if (!look.rail) return;
   const head = event.target.closest('#page .card > .card-head');
   if (!head || event.target.closest('button, a, input, select, label')) return;
   const key = foldKey(head);
@@ -2218,8 +2243,8 @@ async function start(kind, extra = {}) {
     state.job = job;
     state.logNext = 0;
     $('#log').textContent = '';
-    // Calm: the bar at the bottom shows the progress; the log opens by itself only for Check and for errors (poll).
-    showLog(look.theme === 'classic' || look.logOpen || kind === 'check');
+    // With a rail: the bar at the bottom shows the progress; the log opens by itself only for Check and for errors (poll).
+    showLog(!look.rail || look.logOpen || kind === 'check');
     refreshChrome();
     poll();
   } catch (error) {
@@ -2268,6 +2293,63 @@ function goToSetting(wanted) {
   if (target.id !== 'page') target.classList.add('goto-mark');
   target.querySelector('.field-control :is(input, select, textarea), input, select, button')?.focus({ preventScroll: true });
 }
+
+// ---------------------------------------------------------------- find a setting (Ctrl+K)
+const plainText = (text) => String(text || '').toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ');
+function findSettings(query) {
+  const wanted = plainText(query).split(/\s+/).filter(Boolean);
+  if (!wanted.length) return [];
+  const all = [...state.fields].filter(([key]) => !key.startsWith('monitor.') && !/^sources\..*\.enabled$/.test(key)).map(([key, field]) => {
+    const group = groupTitle({ path: field.path.slice(0, -1) });
+    return { key, label: fieldLabel(field), group, more: `${key} ${t('help.' + key, {}, field.help)}` };
+  });
+  for (const name of state.order) all.push({ key: 'sources.' + name, label: groupTitle({ path: ['sources', name] }), group: t('tab.dictionaries'), more: name });
+  all.push({ key: 'monitor', label: t('telegram.title'), group: t('tab.advanced'), more: 'telegram monitor' });
+  const score = (item) => {
+    const label = plainText(item.label), group = plainText(item.group), more = plainText(item.more);
+    let sum = 0;
+    for (const word of wanted) {
+      const points = label.startsWith(word) ? 4 : label.includes(word) ? 3 : group.includes(word) ? 2 : more.includes(word) ? 1 : 0;
+      if (!points) return 0;
+      sum += points;
+    }
+    return sum + (wanted.some((word) => group.startsWith(word)) ? 0.5 : 0);
+  };
+  return all.map((item) => ({ ...item, score: score(item) })).filter((item) => item.score && settingTab(item.key))
+    .sort((a, b) => b.score - a.score).slice(0, 8);
+}
+function setUpFinder() {
+  const input = $('#find'), list = $('#find-list');
+  let at = 0;
+  const mark = () => [...list.children].forEach((item, i) => {
+    item.setAttribute('aria-selected', String(i === at));
+    if (i === at && item.id) { input.setAttribute('aria-activedescendant', item.id); item.scrollIntoView({ block: 'nearest' }); }
+  });
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const choose = (key) => { input.value = ''; close(); goToSetting(key); };
+  const draw = () => {
+    if (!input.value.trim()) { close(); return; }
+    const found = findSettings(input.value);
+    at = 0;
+    list.replaceChildren(...(found.length ? found.map((item, i) => el('li', { id: 'find-' + i, role: 'option', 'data-key': item.key,
+      onmousedown: (e) => { e.preventDefault(); choose(item.key); } }, el('strong', { text: item.label }), el('span', { text: item.group })))
+      : [el('li', { class: 'none', text: t('find.none') })]));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    mark();
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('focus', draw);
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { input.value = ''; close(); return; }
+    const items = [...list.children].filter((item) => item.dataset.key);
+    if (list.hidden || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; mark(); }
+    if (e.key === 'Enter') { e.preventDefault(); choose(items[at].dataset.key); }
+  });
+}
+
 const hasSetting = (key) => Boolean(state.fields.has(key) || key === 'monitor' || (key.startsWith('sources.') && state.order.includes(key.slice(8))));
 function settingLink(text, key) {
   if (!key || !hasSetting(key)) return text;
@@ -2446,20 +2528,27 @@ async function boot() {
   $('#close-log').addEventListener('click', () => { look.keepLog(false); showLog(false); });
   $('#clear-log').addEventListener('click', () => { $('#log').textContent = ''; });
   $('#open-output').addEventListener('click', () => api('POST', '/api/open', { what: 'output' }).catch((e) => banner('error', e.error)));
-  $('#language-button').addEventListener('click', () => toggleLanguageMenu());
-  document.addEventListener('click', (e) => { if (!e.target.closest('.lang-select')) toggleLanguageMenu(false); });
-  $('#language-menu').addEventListener('keydown', (e) => {
-    const items = [...$('#language-menu').children];
+  $('#language-button').addEventListener('click', (e) => toggleMenu(e.currentTarget.parentElement));
+  document.addEventListener('click', (e) => document.querySelectorAll('.lang-select').forEach((select) => {
+    if (!select.contains(e.target)) toggleMenu(select, false);
+  }));
+  document.addEventListener('keydown', (e) => {
+    const menu = e.target.closest?.('.lang-menu');
+    if (!menu) return;
+    const items = [...menu.children];
     const index = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { toggleLanguageMenu(false); $('#language-button').focus(); }
+    if (e.key === 'Escape') { toggleMenu(menu.parentElement, false); menu.parentElement.querySelector('[aria-haspopup]').focus(); }
+    if (e.key === 'Tab') toggleMenu(menu.parentElement, false);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       items[(index + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
     }
   });
+  setUpFinder();
   window.addEventListener('beforeunload', (e) => { if (dirtyCount()) e.preventDefault(); });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!$('#save').disabled) save(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); $('#find').focus(); $('#find').select(); }
   });
   try {
     await load();

@@ -25,7 +25,7 @@ Anki Card Generator is a free, open-source Python program for language learners.
 - **Seven card types**: vocabulary, typing, speaking, listening, fill in the blank and two kinds of recall
 - **Seven card styles**, each in light and dark
 - **Inflected forms**: *gikk* finds *gå*, and a word that can be several things lists them all; tap one to go to its entry
-- **Settings window** in English and Persian, so you don't have to edit files
+- **Settings window** in English and Persian, with three looks (Calm, Classic and macOS), so you don't have to edit files
 - **Saved lookups**: a word that was found once is not downloaded again
 
 ## Quick start

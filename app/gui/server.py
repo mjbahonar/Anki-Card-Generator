@@ -31,12 +31,12 @@ from app.gui import config_doc, i18n
 from app.parallel import MAX_WORKERS
 
 STATIC = Path(__file__).with_name('static')
-STATIC_FILES = {'index.html': 'text/html', 'app.css': 'text/css', 'calm.css': 'text/css',
+STATIC_FILES = {'index.html': 'text/html', 'app.css': 'text/css', 'rail.css': 'text/css', 'calm.css': 'text/css', 'mac.css': 'text/css',
                 'app.js': 'text/javascript', 'theme.js': 'text/javascript'}
 # Persian interface font (OFL), shared with the cards: fonts/ next to main.py.
 FONT_FILES = {'Vazirmatn.ttf': '_Vazirmatn.ttf', 'Vazirmatn-Bold.ttf': '_Vazirmatn-Bold.ttf'}
 # The window's own look, kept in Cache/gui.json (the browser's storage changes with the port or can be cleared).
-LOOK = {'theme': 'calm|classic', 'mode': 'auto|light|dark', 'log': 'open|closed', 'lang': '[a-z]{2,3}'}
+LOOK = {'theme': 'calm|classic|mac', 'mode': 'auto|light|dark', 'log': 'open|closed', 'lang': '[a-z]{2,3}'}
 PROGRESS = re.compile(r'^\[(\d+)/(\d+)\] (.*)$')
 FETCH_STATUS = re.compile(r'^(?:OK|EMPTY|FAIL)\s+(.*?)(?: \| .*)?$')  # --fetch-lexin: "[3/9] FAIL  bok | why".
 MAX_LINES = 20000

@@ -381,6 +381,8 @@ def identity(row, config):
     """What makes a note the same one at the next import. A reverse card with several words goes by the first one, so
     words can be added after it later; a direct card by its meaning alone, so its answers can change."""
     qlang, alang = card_languages(config, row['Kind'])
+    if row.get('FromWord'):  # Its meaning comes from the dictionaries and can change; the word cannot.
+        return hashlib.sha256('\0'.join(('direct word', alang, normalize_headword(row['Answer']))).encode('utf-8')).hexdigest()
     content = '\0'.join((row['Kind'], qlang, alang, normalize_headword(row['Words']),
                          *([normalize_headword((row.get('Answers') or [row['Answer']])[0])] if row['Kind'] == 'reverse' else [])))
     return hashlib.sha256(content.encode('utf-8')).hexdigest()
@@ -472,6 +474,11 @@ def render_exercise(row, config, parts=None):
         return render_direct(row, config)
     settings = options(config, kind)
     qlang, alang = card_languages(config, kind)
+    if row.get('FromWord'):  # Only the word was given: its meaning is asked.
+        from app.answers import word_meaning
+        from app.search_index import has_persian
+        row['Words'] = word_meaning(row, config)
+        qlang = 'fa' if has_persian(row['Words']) else qlang
     qname, aname = language_name(config, qlang), language_name(config, alang)
     instruction = settings['instruction'].format(question_language=qname, answer_language=aname)
     label = f'{qname} → {aname}' if kind in ('type', 'sentence', 'reverse') else aname

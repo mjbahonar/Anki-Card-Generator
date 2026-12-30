@@ -1,0 +1,129 @@
+/* Layout of the calm and macOS themes: navigation rail | page | run log (a narrow column at the side that can be closed);
+   sections that fold. In narrow windows the navigation is a bar at the bottom. Loaded after app.css and applied only with
+   <html data-layout="rail"> (theme.js); calm.css and mac.css, loaded after it, give the colours and shapes. */
+:root[data-layout="rail"] {
+  --rail: 92px; --log: clamp(330px, 27vw, 470px); --measure: 900px; --runbar: 60px;
+}
+
+:root[data-layout="rail"] {
+  /* ------------------------------------------------------------ navigation rail */
+  & .shell { grid-template-columns: var(--rail) minmax(0, 1fr); padding-bottom: 0; }
+  & .sidebar { height: 100vh; padding: 14px 8px 12px; gap: 12px; background: var(--side); }
+  & .brand { justify-content: center; padding: 0; }
+  & .brand > div:last-child { display: none; }
+  & .logo { width: 30px; height: 30px; }
+  & .tabs { gap: 2px; scrollbar-width: none; }
+  & .tab { position: relative; flex: none; flex-direction: column; gap: 3px; padding: 8px 2px 7px; border-radius: 8px;
+    font-size: 12px; line-height: 1.25; font-weight: 500; text-align: center; }
+  & .tab > span { max-width: 100%; overflow-wrap: anywhere; }
+  & .tab svg { width: 20px; height: 20px; stroke-width: 1.500; }
+  & .tab .count { display: none; }
+  & .tab .changed { position: absolute; top: 8px; inset-inline-end: 20px; margin: 0; }
+  & .sidebar-foot { padding: 0; gap: 6px; justify-items: center; }
+  & .config-path, & #language-label, & .lang-current .lang-name, & .lang-caret, & .look-btn span:last-child { display: none; }
+  & .look-buttons { gap: 4px; }
+  & .look-buttons .lang-select { flex: none; }
+  & .look-buttons .lang-select .lang-menu { inset-inline: 0 auto; }
+  & .look-btn { flex: none; width: 34px; height: 34px; padding: 0; justify-content: center; border: 0; border-radius: 8px;
+    background: none; color: var(--muted); }
+  & .look-btn:hover, & .look-btn[aria-expanded="true"] { background: var(--fill); color: var(--text); }
+  & .look-btn svg { stroke-width: 1.500; }
+  & .lang-current { width: 44px; height: 32px; padding: 0; justify-content: center; border: 0; border-radius: 8px; background: none; }
+  & .lang-current:hover, & .lang-current[aria-expanded="true"] { background: var(--fill); }
+  & .lang-menu { inset-inline: 0 auto; min-width: 170px; border-radius: 8px; box-shadow: none; background: var(--bg); font-size: 14px; }
+
+  /* ------------------------------------------------------------ settings column */
+  & .content { max-width: none; padding: 20px 24px calc(var(--runbar) + 28px); }
+  & .content > * { max-width: var(--measure); margin-inline: auto; }
+  & body:not([data-page="settings"]) { --measure: 1240px; }
+  & .page-head { margin-bottom: 8px; align-items: center; }
+  & .head-actions { margin-inline-end: -14px; }
+  & .finder .lang-menu { inset: calc(100% + 6px) 0 auto auto; }
+  &[dir="rtl"] .finder .lang-menu { inset: calc(100% + 6px) auto auto 0; }
+  & .page-head p { font-size: 13px; margin-top: 2px; }
+  & .card-head { padding: 14px 0 12px; gap: 10px; border: 0; cursor: pointer; }
+  & .card-head:has(> h2)::after { content: ""; width: 7px; height: 7px; flex: none; margin-inline: auto 5px; transform: rotate(45deg) translate(-2px, -2px);
+    border: solid var(--muted); border-width: 0 1.500px 1.500px 0; transition: transform .15s; }
+  & .card.folded > .card-head::after { transform: rotate(-45deg); }
+  &[dir="rtl"] .card.folded > .card-head::after { transform: rotate(135deg); }
+  & .card.folded > :not(.card-head), & .card.folded > .card-head > .btn { display: none; }
+  & .workers-card .card-head > .btn { margin-inline-start: auto; }
+  & .workers-card .card-head:has(> .btn)::after { margin-inline-start: 0; }
+  & .field { padding: 9px 0; border: 0; gap: 3px 18px; grid-template-columns: minmax(150px, 40%) minmax(0, 1fr); }
+  & .field-label .key { font-size: 12px; opacity: 1; display: none; }
+  & .field:hover .field-label .key, & .field:focus-within .field-label .key { display: block; }
+  & .segmented { border: 0; border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: nowrap; }
+  & .segmented button { min-width: 32px; padding: 5px 8px; border-radius: 6px; }
+  & .segmented button span { display: none; }
+  & .worker { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 12px 0;
+    grid-template-columns: 30px minmax(0, 1fr); gap: 8px 12px; }
+  & .worker > select, & .worker > .proxy-address, & .worker > .worker-direct, & .worker > .proxy-url, & .worker > .worker-test { grid-column: 2; justify-content: flex-start; }
+  & .workers-list { container-type: inline-size; }
+  & .worker-badge { width: 28px; height: 28px; font-size: 13px; font-weight: 550; }
+
+  /* ------------------------------------------------------------ run bar and log */
+  & .runbar { inset-inline-start: var(--rail); background: var(--bg); backdrop-filter: none; gap: 12px; }
+  & .runbar-status { font-size: 13px; }
+  & .runbar .btn { padding-inline: 12px; font-size: 14px; }
+  & .log-panel { bottom: var(--runbar); background: var(--bg); color: var(--text); border: 0;
+    border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  & .log-head { border-color: var(--line); padding: 12px 16px 12px 24px; }
+  &[dir="rtl"] .log-head { padding: 12px 24px 12px 16px; }
+  & #log { padding: 14px 20px; font-size: 12.500px; line-height: 1.6; }
+  & #log .rule { display: block; height: 1px; margin: 8px 0 -10px; overflow: hidden; background: var(--line); color: transparent; }
+  & #toggle-log[aria-expanded="true"] { background: var(--fill); color: var(--text); }
+  & #log:empty::before { content: attr(data-empty); color: var(--muted); font: 14.500px/1.6 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  &[lang="fa"] #log:empty::before { display: block; direction: rtl; text-align: right; font-family: "Vazirmatn", "Segoe UI", system-ui, sans-serif; }
+
+  /* ------------------------------------------------------------ dictionary page */
+  & .content.content-wide { max-width: none; margin-inline: 0; }
+  & .dict { max-width: none; margin: 0; }
+}
+
+/* A worker fits on one line when its list is wide enough. */
+@container (min-width: 660px) {
+  :root[data-layout="rail"] .worker { grid-template-columns: 30px minmax(110px, 1fr) 145px minmax(200px, 1.5fr) minmax(110px, 1fr); }
+  :root[data-layout="rail"] .worker > :is(select, .proxy-address, .worker-direct, .proxy-url, .worker-test) { grid-column: auto; }
+}
+
+/* Row actions appear when the row is pointed at or used from the keyboard (always on touch screens). */
+@media (hover: hover) {
+  :root[data-layout="rail"] :is(.db-actions, .source-tools > .icon-btn) { opacity: 0; transition: opacity .12s; }
+  :root[data-layout="rail"] :is(.db-row, .source):is(:hover, :focus-within, .open) :is(.db-actions, .source-tools > .icon-btn) { opacity: 1; }
+  :root[data-layout="rail"] .source:is(:hover, :focus-within) .source-tools > .icon-btn:disabled { opacity: .3; }
+}
+
+/* The run log is a narrow column at the side, the same on every page; it can be closed and is closed at first. */
+@media (min-width: 861px) {
+  :root[data-layout="rail"] {
+    & .log-panel { inset-block: 0 var(--runbar); inset-inline: auto 0; width: var(--log); height: auto;
+      border-top: 0; border-inline-start: 1px solid var(--line); background: var(--side); z-index: 9; }
+    & .log-head { padding: 20px 20px 10px; border: 0; }
+    & #log { padding: 6px 20px 16px; }
+  }
+}
+@media (min-width: 1100px) {  /* Room for both: the page makes way. Below this the log lies over the page's edge. */
+  :root[data-layout="rail"] body.log-open .content { width: auto; margin-inline-end: var(--log); }
+}
+
+/* Narrow windows: the navigation is a bar at the bottom, the run bar sits on top of it. */
+@media (max-width: 860px) {
+  :root[data-layout="rail"] {
+    --rail: 0px; --nav: 62px;
+    & .shell { grid-template-columns: minmax(0, 1fr); }
+    & .sidebar { position: fixed; inset: auto 0 0 0; height: var(--nav); padding: 5px 6px; z-index: 12; border: 0; border-top: 1px solid var(--line); }
+    & .brand { display: none; }
+    & .tabs { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; justify-content: safe space-between; }
+    & .tab { min-width: 68px; padding: 5px 4px; }
+    & .tab > span { line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    & .content { padding: 16px 16px calc(var(--nav) + 130px); }
+    & .runbar { bottom: var(--nav); padding: 8px 12px; gap: 6px 10px; }
+    & .runbar-status { flex-basis: 100%; }
+    & .runbar-actions { flex-wrap: wrap; gap: 4px; }
+    & .head-actions { margin-inline-end: 0; }
+    & .segmented button { min-width: 28px; padding-inline: 6px; }
+    & .log-panel { inset: 0 0 calc(var(--nav) + 100px); height: auto; border: 0; border-bottom: 1px solid var(--line); }
+    & .field { grid-template-columns: minmax(0, 1fr); }
+    & .segmented { flex-wrap: wrap; }
+  }
+}

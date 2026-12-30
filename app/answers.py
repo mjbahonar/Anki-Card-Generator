@@ -1,5 +1,5 @@
-"""The words for a meaning, from the saved Lexin entries: know -> å vite; å kjenne; å kunne. For "direct" cards whose
-Answer cell is empty. Nothing is asked from a website."""
+"""Direct cards whose Answer cell is empty. A word (første) is looked up like any other and its meaning becomes the front
+(from_words, word_meaning); a meaning (know) gets its words from the saved Lexin entries: å vite; å kjenne; å kunne."""
 import re
 import sqlite3
 
@@ -91,6 +91,82 @@ def find_answers(path, meaning, language, limit=LIMIT):
     chosen = sorted((head for head in best if best[head] >= max(best.values()) * FAR), key=lambda head: -best[head])[:limit]
     # lys is an adjective and a noun: one answer, without an article that would fit only one of them.
     return [f'{next(iter(found[head]))} {head}' if len(found[head]) == 1 and next(iter(found[head])) else head for head in chosen]
+
+
+def is_saved_word(path, word):
+    """Is this a headword or an inflected form in the saved Lexin entries?"""
+    db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=10)
+    try:
+        # A few headwords have no form row.
+        return any(db.execute(query, (word,)).fetchone() for query in (
+            'SELECT 1 FROM entry_forms WHERE form = ? LIMIT 1', 'SELECT 1 FROM entries WHERE headword_key = ? LIMIT 1'))
+    finally:
+        db.close()
+
+
+def from_words(records, config):
+    """The records, with each direct card that gives only a word of language.source turned into a looked-up reverse card:
+    FromWord marks that its front, the meaning, comes from the dictionaries. A meaning (Persian, or English that is no
+    saved Norwegian word but has saved answers) stays a direct card."""
+    from app.anki_exporter import display_sources
+    from app.lexin_scraper import normalize_headword, split_lookup
+    if not display_sources(config):
+        return records
+    language = config.section('language')['source']
+    path = config.resolve(config.data.get('dictionary_cache', {}).get('path', 'Cache/dictionaries.sqlite3'))
+    answers = {}  # Found while deciding; kept for the card, as a search in a large database takes a moment.
+
+    def is_word(text):
+        if has_persian(text):
+            return language == 'fa'
+        if language not in ('no', 'nb'):
+            return True
+        try:
+            if path.is_file() and is_saved_word(path, normalize_headword(split_lookup(text, language)[0])):
+                return True
+        except sqlite3.Error:
+            pass
+        if not answers:
+            print('Looking in the saved words for the meanings on direct cards ...', flush=True)
+        try:
+            answers[text] = saved_answers(config, text)
+        except ValueError:
+            return True  # Known as neither: the dictionaries are asked.
+        return False
+
+    result = []
+    for record in records:
+        if record['Kind'] == 'direct' and not record['Answer'] and is_word(record['Words']):
+            record = {**record, 'Kind': 'reverse', 'Answer': record['Words'], 'FromWord': True}
+            record.pop('QuestionRuns', None)  # The formatting of the word's cell, not of its meaning.
+        elif record['Kind'] == 'direct' and record['Words'] in answers and not record['Answer']:
+            record = {**record, 'FoundAnswers': answers[record['Words']]}
+        result.append(record)
+    return result
+
+
+def word_meaning(row, config):
+    """The front of a FromWord card: the main meanings in the first dictionary that has one, one line for each entry;
+    else the row's own Meaning. '' when there is none (yet)."""
+    from bs4 import BeautifulSoup
+    from app.anki_exporter import display_sources
+    from app.lexin_scraper import normalize_headword, split_lookup
+    from app.search_index import card_rows, lexin_rows
+    word = normalize_headword(split_lookup(row['Answer'], config.section('language')['source'])[0])
+    for name in display_sources(config):
+        content = str(row.get(name, '') or '')
+        if not content or name == 'images':
+            continue
+        if name == 'google_translate':
+            found = [node.get_text(' ', strip=True) for node in BeautifulSoup(content, 'html.parser').select('.source-content p')][:1]
+        else:
+            rows = [(text, meaning) for kind, text, meaning in (lexin_rows if name == 'lexin' else card_rows)(content) if kind == 'main']
+            own = [meaning for text, meaning in rows if normalize_headword(text) == word]  # tiende: not also tie, "keep silent".
+            found = own if any(own) else [meaning for _, meaning in rows]
+        found = list(dict.fromkeys(text.strip(' :') for text in found if text.strip(' :')))
+        if found:
+            return '\n'.join(found[:LIMIT])
+    return row.get('Meaning', '').strip()
 
 
 def saved_answers(config, meaning):

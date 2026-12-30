@@ -172,7 +172,7 @@ def template_bytes(folder):
                 ['sentence', 'Word in English and answer in the destination language'],
                 ['gap', 'A sentence with [...] and its missing word(s) in Answer'],
                 ['reverse', 'The meaning (to read) and, in Answer, the word itself (lese), or several (rask; fort), looked up in the dictionaries'],
-                ['direct', 'The meaning (know); the back has only the words. Answer: å vite; å kjenne, or empty to take them from the saved Lexin words']):
+                ['direct', 'Only the Norwegian word (første), Answer empty: its meaning is found for the front. Or a meaning (know) and its words in Answer (å vite; å kjenne)']):
         help_sheet.append(row)
     stream = io.BytesIO()
     book.save(stream)

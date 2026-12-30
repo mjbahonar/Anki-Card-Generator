@@ -172,7 +172,7 @@ instruction = "What is this in {answer_language}?"
 tag = "reverse"
 audio = true                   # Pronunciation on the back only
 '''),
-    ('cards', 'direct', 'reverse', '''[cards.direct]                 # Word = the meaning ("know"), Answer = its words ("å vite; å kjenne") or empty: found in the saved Lexin words
+    ('cards', 'direct', 'reverse', '''[cards.direct]                 # Word = a Norwegian word alone (its meaning is found for the front), or a meaning ("know") with its words in Answer or empty
 title = ""
 instruction = ""
 tag = "direct"

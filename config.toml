@@ -182,7 +182,7 @@ instruction = "What is this in {answer_language}?"
 tag = "reverse"
 audio = true                   # Pronunciation on the back only
 
-[cards.direct]                 # Word = the meaning ("know"), Answer = its words ("å vite; å kjenne") or empty: found in the saved Lexin words
+[cards.direct]                 # Word = only the word ("første"): its meaning is asked, its card is the back. A meaning ("know") works too; Answer = its words, or empty
 title = ""
 instruction = ""
 tag = "direct"

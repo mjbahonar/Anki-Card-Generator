@@ -62,6 +62,13 @@ class RunReportTests(unittest.TestCase):
         self.assertEqual(summary['per_source']['lexin'], {'found': 1, 'form': 1, 'not_found': 1, 'empty': 0,
                                                           'failed': 0, 'cached': 2, 'total': 3})
 
+    def test_a_word_left_out_does_not_take_the_next_words_row(self):
+        report, rows = sample_report()
+        report.words[0]['saved'] = False  # hus was left out, so it has no row.
+        outcomes = word_outcomes(report.words, rows[1:], ['lexin', 'oxford'])
+        self.assertEqual([o['cells']['lexin']['state'] for o in outcomes[:2]], ['found', 'form'])
+        self.assertEqual(outcomes[1]['cells']['lexin']['bases'], ['gå'])
+
     def test_html_has_summary_every_word_and_every_setting(self):
         report, rows = sample_report()
         outcomes = word_outcomes(report.words, rows, ['lexin', 'oxford'])

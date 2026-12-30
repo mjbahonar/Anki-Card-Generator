@@ -31,7 +31,8 @@ def word_outcomes(words, rows, sources):
     normal_rows = iter(row for row in rows if row.get('Kind', 'normal') in LOOKUP_KINDS)
     outcomes = []
     for record in words:
-        row = next(normal_rows, {}) if record['kind'] in LOOKUP_KINDS else {}
+        # A word left out has no row; taking the next word's would show that one's base words.
+        row = next(normal_rows, {}) if record['kind'] in LOOKUP_KINDS and record.get('saved', True) else {}
         cells = {}
         for name in sources:
             result = record['sources'].get(name)

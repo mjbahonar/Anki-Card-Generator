@@ -1,5 +1,18 @@
 # Release notes
 
+## v5.33.0 — 2026-12-30
+
+- **`direct` cards from the word alone**: write only the Norwegian word (*første*) and leave Answer empty. The card asks its meaning (*first*); the back has the word, its recording and its whole dictionary card. A word with several meanings gets a line for each. A meaning in Word (*know*, or Persian) still gives a card with only its words, as in v5.31.0.
+- **macOS look** for the settings window, light and dark, next to Calm and Classic. The look and light/dark are now chosen from a list.
+- **Find a setting**: a search box on every page (Ctrl+K). It finds a setting by its name, section or description, opens its page and marks it.
+- **Easier to read**: languages show their names, not only codes (*no · Norwegian*); choices and help texts use plain words instead of `config.toml` values; larger help text; only the workers in use are listed until you ask for the others.
+- **On a phone or in a narrow window**: a shorter bar at the bottom, and no page is wider than the window any more.
+- The icon of the browser tab matches the look.
+- **Fixed**: after a word that was left out of the deck, the run report could show another word's base form for the words that followed.
+- **Changed**: a word that is both Norwegian and English (*fast*) on a `direct` row with an empty Answer now counts as Norwegian. Write the answer yourself to ask the English meaning.
+- Known limitations: a `direct` card needs a dictionary that gives a translation; without one the word is left out, and the log says why. The cards were seen in a browser, not inside Anki or AnkiDroid; the macOS look was not tried on a Mac.
+- Tested: 581 unit tests, `--check`, flash-cards' 58 tests; a small deck with `direct` cards (a word, a meaning and an unknown word) made from saved Lexin words with their recordings; every page of the settings window in all three looks at phone and mid width in English, some also in Persian; every setting opened from the search box's list.
+
 ## v5.32.0 — 2026-12-27
 
 - **The first start downloads what the program needs**: missing Python packages, then the browser that reads the dictionaries. Only what is missing is installed. On Windows, the new `Start.bat` opens the program and offers to install Python when there is none. `python main.py --setup` does the same without the window.

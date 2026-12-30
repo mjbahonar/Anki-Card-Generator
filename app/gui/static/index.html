@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Anki Card Generator — Settings</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='6' width='20' height='22' rx='4' fill='%236366f1'/%3E%3Crect x='9' y='3' width='20' height='22' rx='4' fill='%23a5b4fc'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 2 26 26'%3E%3Cstyle%3E.a%7Bfill:%233a4643%7D.b%7Bfill:%23f0f2f1;stroke:%233a4643%7D@media(prefers-color-scheme:dark)%7B.a%7Bfill:%23c3cac7%7D.b%7Bfill:%23232728;stroke:%23c3cac7%7D%7D%3C/style%3E%3Crect class='a' x='4' y='7' width='17' height='21' rx='5'/%3E%3Crect class='b' x='12' y='3' width='15' height='19' rx='4' stroke-width='2'/%3E%3C/svg%3E">
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/rail.css">
   <link rel="stylesheet" href="/static/calm.css">
+  <link rel="stylesheet" href="/static/mac.css">
 </head>
 <body>
   <div class="shell">
@@ -42,6 +44,10 @@
           <p id="page-desc"></p>
         </div>
         <div class="head-actions">
+          <div class="finder">
+            <input id="find" type="search" role="combobox" aria-expanded="false" aria-controls="find-list" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+            <ul id="find-list" class="lang-menu" role="listbox" hidden></ul>
+          </div>
           <button id="reload" class="btn ghost" data-t="action.reload"></button>
         </div>
       </header>

@@ -233,9 +233,10 @@ def direct_answers(row, number, context, config):
     when there is no answer, so no card."""
     from app.answers import saved_answers
     from app.lexin_scraper import split_lookup
+    found = row.pop('FoundAnswers', None)
     if not row['Answer']:
         try:
-            row['Answer'] = '; '.join(saved_answers(config, row['Words']))
+            row['Answer'] = '; '.join(found or saved_answers(config, row['Words']))
         except ValueError as exc:
             context.issue(row['Words'], 'direct', exc)
             line('✗', 'Left out', str(exc))
@@ -283,7 +284,9 @@ def run(config, context_factory=SourceContext, database_only=False):
     mismatch = language_mismatch(config, records)
     if mismatch:
         raise ConfigError(mismatch)
-    cards, records = records, lookup_records(records)  # Several words in one reverse card are looked up one by one.
+    from app.answers import from_words, word_meaning
+    # Direct cards that give only the word are looked up too, for their meaning.
+    cards, records = records, lookup_records(from_words(records, config))  # Several words in one reverse card are looked up one by one.
     words, active = [lookup_word(record) for record in records], display_sources(config)
     for skipped_row in input_skips:
         print(f"SKIP Excel row {skipped_row['row']}: {skipped_row['message']}", flush=True)
@@ -375,7 +378,7 @@ def run(config, context_factory=SourceContext, database_only=False):
                 if proxy != getattr(context, 'proxy', ''):
                     switch_proxy(context, proxy)
                     print(f'  Worker 1: new connection ({shown_proxy(proxy)})', flush=True)
-                print(f'\n[{number}/{len(words)}] {word}' + (f'  (reverse: {record["Words"]})' if record['Kind'] == 'reverse' else ''),
+                print(f'\n[{number}/{len(words)}] {word}' + ('  (direct)' if record.get('FromWord') else f'  (reverse: {record["Words"]})' if record['Kind'] == 'reverse' else ''),
                       flush=True)
                 report.word(number, word, record['Kind'])
                 errors_before, rows_before = len(context.errors), len(rows)
@@ -474,6 +477,9 @@ def run(config, context_factory=SourceContext, database_only=False):
                     statuses = [source['status'] for source in report.words[-1]['sources'].values()] if report.words else []
                     left_out = bool(skip_empty and active and statuses and all(status == 'EMPTY' for status in statuses)
                                     and not row.get('Meaning'))  # Errors are not "not found": those words stay.
+                    no_front = bool(row.get('FromWord') and not left_out and 'FAIL' not in statuses and not database_only
+                                    and not word_meaning(row, config))  # Found, but without a translation to ask.
+                    left_out = left_out or no_front
                     previous = len(context.errors)
                     downloads = getattr(context, 'audio_downloads', 0)
                     if left_out:  # No recording for a word that is not in the deck.
@@ -503,7 +509,13 @@ def run(config, context_factory=SourceContext, database_only=False):
                         from app.exercises import language_name
                         hint = normal_options['instruction'].format(question_language=language_name(config, qlang), answer_language=language_name(config, alang))
                         row['FrontField'] = '<div class="gt-title">' + html.escape(normal_options['title']) + '</div><div class="exercise-instruction">' + html.escape(hint) + '</div>' + row['FrontField']
-                    if left_out:
+                    if no_front:
+                        rows.remove(row)
+                        reason = 'the enabled dictionaries give no meaning for the front; write it in Meaning'
+                        context.issue(word, 'direct', 'Left out of the deck: ' + reason)
+                        line('✗', 'Left out', reason)
+                        report.skip('No meaning for the front; left out')
+                    elif left_out:
                         rows.remove(row)
                         hint = did_you_mean(context, word)
                         context.issue(word, 'not_found', 'Left out of the deck: no dictionary has this word' + hint)
@@ -553,6 +565,13 @@ def run(config, context_factory=SourceContext, database_only=False):
         if row['Kind'] == 'reverse' and 'Identity' not in row:  # Stopped during this word's lookups.
             render_exercise(row, config)
         row.setdefault('FrontField', html.escape(row['Words']))
+    for row in [] if database_only else [row for row in rows if row.get('FromWord') and not row['Words'].strip()]:
+        rows.remove(row)  # Its dictionary failed, also at the second try: no meaning for the front.
+        for entry in report.words:
+            if entry['word'] == row['Answer'] and entry['kind'] == 'reverse':
+                entry.update(saved=False, note='No meaning for the front; left out')
+        context.issue(row['Answer'], 'direct', 'Left out of the deck: no meaning was found for the front; run it again')
+        print(f'  Left out: {row["Answer"]} (its meaning could not be looked up; run it again)', flush=True)
     if not rows:
         if context.errors:
             try:
